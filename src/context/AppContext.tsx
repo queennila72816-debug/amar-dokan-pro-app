@@ -48,6 +48,10 @@ import {
   InstallmentDurationMonths,
   InstallmentPaymentRecord,
   InstallmentProductItem,
+  BelowFloorApprovalRecord,
+  OfflineSaleQueueEntry,
+  NetworkSyncIndicatorState,
+  SyncBannerNotice,
 } from '../types';
 import {
   getCurrentYearMonth,
@@ -92,6 +96,17 @@ import {
 } from '../services/businessServices';
 import { comboOfferService } from '../services/comboOfferService';
 import { installmentService } from '../services/installmentService';
+import {
+  belowFloorService,
+  readLocalBelowFloorApprovals,
+  appendLocalBelowFloorApprovals,
+} from '../services/belowFloorService';
+import {
+  offlineSyncDb,
+  detectOfflineSaleConflicts,
+  generateOfflineInvoiceNumber,
+  generateOfflineTxId,
+} from '../utils/offlineSyncDb';
 import {
   calculateInstallmentSchedule,
   clampInstallmentDuration,
@@ -286,8 +301,11 @@ interface AppContextType {
     amount: number,
     paymentMethod: PaymentMethod,
     accountId: string,
-    note?: string
+    note?: string,
+    options?: { saleId?: string; clientTxId?: string }
   ) => Promise<void>;
+  updateSaleDueDate: (saleId: string, dueDate: string | null) => Promise<void>;
+  updateInstallmentDueDate: (agreementId: string, nextDueDate: string) => Promise<void>;
 
   // Installment Sales & Collections
   installmentAgreements: InstallmentAgreement[];
@@ -524,6 +542,24 @@ interface AppContextType {
   setAutoSyncEnabled: (enabled: boolean) => void;
   isOnline: boolean;
   syncNow: () => Promise<{ success: boolean; syncedAt: string | null; message: string }>;
+  refreshAllData: () => Promise<{ success: boolean; syncedAt: string | null; message: string }>;
+  belowFloorApprovals: BelowFloorApprovalRecord[];
+  reloadBelowFloorApprovals: () => Promise<void>;
+  offlineQueue: OfflineSaleQueueEntry[];
+  pendingOfflineCount: number;
+  isOfflineSyncing: boolean;
+  syncIndicatorState: NetworkSyncIndicatorState;
+  offlineSyncModalOpen: boolean;
+  setOfflineSyncModalOpen: (open: boolean) => void;
+  syncBannerNotice: SyncBannerNotice | null;
+  dismissSyncBannerNotice: () => void;
+  retryOfflineSale: (
+    offlineTxId: string,
+    options?: { force?: boolean; adminPin?: string }
+  ) => Promise<{ success: boolean; message: string }>;
+  flushOfflineSalesQueue: () => Promise<{ synced: number; failed: number; message: string }>;
+  discardOfflineSale: (offlineTxId: string) => Promise<void>;
+  clearSyncedOfflineSales: () => Promise<void>;
 }
 
 const AppContext = createContext<AppContextType | undefined>(undefined);
@@ -582,6 +618,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [marketplaceOrders, setMarketplaceOrders] = useState<MarketplaceComboOrder[]>([]);
   const [installmentAgreements, setInstallmentAgreements] = useState<InstallmentAgreement[]>([]);
   const [installmentPayments, setInstallmentPayments] = useState<InstallmentPaymentRecord[]>([]);
+  const [belowFloorApprovals, setBelowFloorApprovals] = useState<BelowFloorApprovalRecord[]>([]);
+  const [offlineQueue, setOfflineQueue] = useState<OfflineSaleQueueEntry[]>([]);
+  const [isOfflineSyncing, setIsOfflineSyncing] = useState<boolean>(false);
+  const [offlineSyncModalOpen, setOfflineSyncModalOpen] = useState<boolean>(false);
+  const [syncBannerNotice, setSyncBannerNotice] = useState<SyncBannerNotice | null>(null);
   const processedClientTxIdsRef = useRef<Map<string, Sale>>(new Map());
   const inFlightClientTxIdsRef = useRef<Set<string>>(new Set());
   const processedReturnTxIdsRef = useRef<Set<string>>(new Set());
@@ -627,6 +668,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     typeof navigator !== 'undefined' ? navigator.onLine : true
   );
   const syncInFlightRef = useRef<boolean>(false);
+  const offlineFlushInFlightRef = useRef<boolean>(false);
+  const wasOnlineRef = useRef<boolean>(typeof navigator !== 'undefined' ? navigator.onLine : true);
+
+  const pushSyncBanner = useCallback((tone: SyncBannerNotice['tone'], message: string) => {
+    setSyncBannerNotice({
+      id: `sync-notice-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      tone,
+      message,
+      createdAt: new Date().toISOString(),
+    });
+  }, []);
+
+  const dismissSyncBannerNotice = useCallback(() => {
+    setSyncBannerNotice(null);
+  }, []);
 
   const setAutoSyncEnabled = useCallback(
     (enabled: boolean) => {
@@ -643,15 +699,27 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    const handleOnline = () => setIsOnline(true);
-    const handleOffline = () => setIsOnline(false);
+    const handleOnline = () => {
+      setIsOnline(true);
+      if (!wasOnlineRef.current) {
+        wasOnlineRef.current = true;
+        pushSyncBanner('success', 'Internet Connected');
+      }
+    };
+    const handleOffline = () => {
+      setIsOnline(false);
+      if (wasOnlineRef.current) {
+        wasOnlineRef.current = false;
+        pushSyncBanner('warning', 'Internet Disconnected');
+      }
+    };
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
     return () => {
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
     };
-  }, []);
+  }, [pushSyncBanner]);
 
   useEffect(() => {
     if (!activeBusinessId) return;
@@ -813,7 +881,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // Helper: Selective fast reloads from Supabase so React state matches DB after atomic RPCs
   const refreshAfterSale = useCallback(async (businessId: string) => {
-    const [salesList, prods, custs, custTxs, accs, accTxs, moves] = await Promise.all([
+    const [salesList, prods, custs, custTxs, accs, accTxs, moves, approvals] = await Promise.all([
       salesService.fetchSales(businessId),
       productService.fetchProducts(businessId),
       customerService.fetchCustomers(businessId),
@@ -821,6 +889,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       financeService.fetchAccounts(businessId),
       financeService.fetchAccountTransactions(businessId).catch(() => []),
       inventoryService.fetchStockMovements(businessId).catch(() => []),
+      belowFloorService.fetchApprovals(businessId).catch(() => []),
     ]);
     setSales(salesList);
     setProducts(prods);
@@ -829,6 +898,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setAccounts(accs);
     setAccountTransactions(accTxs);
     setStockMovements(moves);
+    setBelowFloorApprovals(approvals);
   }, []);
 
   const refreshAfterPurchase = useCallback(async (businessId: string) => {
@@ -925,6 +995,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           uiMode: cachedBizSettings.uiMode || 'advanced',
           isConfigured: configured,
           logoUrl: resolvedLogo,
+          strictDiscountProtection:
+            typeof bizData.strict_discount_protection === 'boolean'
+              ? bizData.strict_discount_protection
+              : cachedBizSettings.strictDiscountProtection ?? false,
+          offlineSalesEnabled:
+            typeof bizData.offline_sales_enabled === 'boolean'
+              ? bizData.offline_sales_enabled
+              : cachedBizSettings.offlineSalesEnabled ?? true,
+          hasAdminOverridePin:
+            Boolean(bizData.admin_override_pin_hash) ||
+            Boolean(cachedBizSettings.hasAdminOverridePin),
           printerSettings: getPrinterSettings({
             ...cachedBizSettings,
             invoiceFormat: (bizData.invoice_format as any) || 'thermal',
@@ -990,6 +1071,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         employeesRes,
         activityRes,
         installmentsRes,
+        belowFloorRes,
+        protectionRes,
       ] = await Promise.allSettled([
         productService.fetchProducts(businessId),
         customerService.fetchCustomers(businessId),
@@ -1011,6 +1094,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         staffRbacService.fetchEmployees(businessId),
         staffRbacService.fetchActivityLogs(businessId),
         installmentService.fetchAll(businessId),
+        belowFloorService.fetchApprovals(businessId),
+        belowFloorService.fetchProtectionStatus(businessId),
       ]);
 
       const loadedSales = salesRes.status === 'fulfilled' ? salesRes.value : [];
@@ -1038,6 +1123,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setInstallmentAgreements(installmentsRes.value.agreements);
         setInstallmentPayments(installmentsRes.value.payments);
       }
+      if (belowFloorRes.status === 'fulfilled') {
+        setBelowFloorApprovals(belowFloorRes.value);
+      }
+      if (protectionRes.status === 'fulfilled' && protectionRes.value) {
+        const prot = protectionRes.value;
+        setSettings(prev => ({
+          ...prev,
+          strictDiscountProtection: prot.strictDiscountProtection,
+          offlineSalesEnabled: prot.offlineSalesEnabled,
+          hasAdminOverridePin: prot.hasAdminOverridePin,
+        }));
+      }
+      offlineSyncDb.listByBusiness(businessId).then(setOfflineQueue).catch(() => {});
 
       // Sellers depend on loadedSales for aggregate totals
       try {
@@ -1479,6 +1577,226 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [user, initializeUserBusiness]
   );
 
+  const reloadBelowFloorApprovals = useCallback(async () => {
+    const biz = activeBusinessId || 'default';
+    const list = await belowFloorService.fetchApprovals(biz).catch(() => []);
+    setBelowFloorApprovals(list);
+  }, [activeBusinessId]);
+
+  const pendingOfflineCount = offlineQueue.filter(e => e.syncStatus !== 'synced').length;
+
+  const syncIndicatorState: NetworkSyncIndicatorState = !isOnline
+    ? 'offline'
+    : isSyncing || isOfflineSyncing
+    ? 'syncing'
+    : pendingOfflineCount > 0
+    ? 'pending'
+    : 'online';
+
+  const flushOfflineSalesQueue = useCallback(async (): Promise<{
+    synced: number;
+    failed: number;
+    message: string;
+  }> => {
+    if (!isSupabaseConfigured || !user || !activeBusinessId) {
+      return { synced: 0, failed: 0, message: 'Cloud store not connected.' };
+    }
+    if (!isOnline || (typeof navigator !== 'undefined' && navigator.onLine === false)) {
+      return { synced: 0, failed: 0, message: 'Device is offline.' };
+    }
+    if (offlineFlushInFlightRef.current) {
+      return { synced: 0, failed: 0, message: 'Synchronization already in progress.' };
+    }
+
+    const queue = await offlineSyncDb.listByBusiness(activeBusinessId);
+    const pendingEntries = queue.filter(e => e.syncStatus === 'pending' || e.syncStatus === 'failed');
+    if (pendingEntries.length === 0) {
+      setOfflineQueue(queue);
+      return { synced: 0, failed: 0, message: 'No pending offline sales.' };
+    }
+
+    offlineFlushInFlightRef.current = true;
+    setIsOfflineSyncing(true);
+    let syncedCount = 0;
+    let failedCount = 0;
+
+    try {
+      const liveProds = await productService.fetchProducts(activeBusinessId).catch(() => products);
+
+      for (const entry of pendingEntries) {
+        const conflicts = detectOfflineSaleConflicts(entry, liveProds);
+        if (conflicts.length > 0) {
+          failedCount += 1;
+          await offlineSyncDb.updateEntry({
+            ...entry,
+            syncStatus: 'failed',
+            lastAttemptAt: new Date().toISOString(),
+            retryCount: entry.retryCount + 1,
+            conflicts,
+            errorDetails: conflicts[0].reason,
+          });
+          continue;
+        }
+
+        await offlineSyncDb.updateEntry({
+          ...entry,
+          syncStatus: 'syncing',
+          lastAttemptAt: new Date().toISOString(),
+        });
+        setOfflineQueue(await offlineSyncDb.listByBusiness(activeBusinessId));
+
+        try {
+          const result = await salesService.completeSale(entry.sale, activeBusinessId);
+          syncedCount += 1;
+          await offlineSyncDb.updateEntry({
+            ...entry,
+            syncStatus: 'synced',
+            syncedAt: new Date().toISOString(),
+            syncedSaleId: result.saleId || entry.sale.id,
+            conflicts: [],
+            errorDetails: undefined,
+          });
+        } catch (err: any) {
+          failedCount += 1;
+          await offlineSyncDb.updateEntry({
+            ...entry,
+            syncStatus: 'failed',
+            lastAttemptAt: new Date().toISOString(),
+            retryCount: entry.retryCount + 1,
+            errorDetails: formatSupabaseError(err, 'Synchronization failed.'),
+          });
+        }
+      }
+
+      const updatedQueue = await offlineSyncDb.listByBusiness(activeBusinessId);
+      setOfflineQueue(updatedQueue);
+
+      if (syncedCount > 0) {
+        await refreshAfterSale(activeBusinessId).catch(() => {});
+      }
+
+      if (failedCount === 0 && syncedCount > 0) {
+        pushSyncBanner('success', 'Synchronization completed successfully.');
+        return { synced: syncedCount, failed: 0, message: 'Synchronization completed successfully.' };
+      }
+      if (failedCount > 0) {
+        pushSyncBanner('error', 'Synchronization failed. Please retry.');
+        return {
+          synced: syncedCount,
+          failed: failedCount,
+          message: 'Synchronization failed. Please retry.',
+        };
+      }
+      return { synced: syncedCount, failed: failedCount, message: 'Queue updated.' };
+    } finally {
+      offlineFlushInFlightRef.current = false;
+      setIsOfflineSyncing(false);
+    }
+  }, [activeBusinessId, isOnline, products, pushSyncBanner, refreshAfterSale, user]);
+
+  const retryOfflineSale = useCallback(
+    async (
+      offlineTxId: string,
+      options?: { force?: boolean; adminPin?: string }
+    ): Promise<{ success: boolean; message: string }> => {
+      if (!isSupabaseConfigured || !user || !activeBusinessId) {
+        return { success: false, message: 'Cloud store is not available.' };
+      }
+      if (!isOnline || (typeof navigator !== 'undefined' && navigator.onLine === false)) {
+        return { success: false, message: 'Device is still offline.' };
+      }
+
+      const list = await offlineSyncDb.listByBusiness(activeBusinessId);
+      const entry = list.find(e => e.offlineTxId === offlineTxId);
+      if (!entry) {
+        return { success: false, message: 'Offline transaction not found.' };
+      }
+
+      setIsOfflineSyncing(true);
+      try {
+        const liveProds = await productService.fetchProducts(activeBusinessId).catch(() => products);
+        const conflicts = detectOfflineSaleConflicts(entry, liveProds);
+
+        if (conflicts.length > 0 && !options?.force) {
+          await offlineSyncDb.updateEntry({
+            ...entry,
+            syncStatus: 'failed',
+            conflicts,
+            errorDetails: conflicts[0].reason,
+          });
+          setOfflineQueue(await offlineSyncDb.listByBusiness(activeBusinessId));
+          pushSyncBanner('error', 'Synchronization failed. Please retry.');
+          return { success: false, message: conflicts[0].reason };
+        }
+
+        await offlineSyncDb.updateEntry({
+          ...entry,
+          syncStatus: 'syncing',
+          lastAttemptAt: new Date().toISOString(),
+        });
+        setOfflineQueue(await offlineSyncDb.listByBusiness(activeBusinessId));
+
+        let salePayload = entry.sale;
+        if (options?.adminPin && entry.sale.belowFloorApprovals?.length) {
+          const issued = await belowFloorService.issueApprovalTokenWithPin(
+            activeBusinessId,
+            options.adminPin,
+            entry.createdBy
+          );
+          salePayload = {
+            ...entry.sale,
+            approvalToken: issued.approvalToken,
+          };
+        }
+
+        const result = await salesService.completeSale(salePayload, activeBusinessId);
+        await offlineSyncDb.updateEntry({
+          ...entry,
+          syncStatus: 'synced',
+          syncedAt: new Date().toISOString(),
+          syncedSaleId: result.saleId || entry.sale.id,
+          conflicts: [],
+          errorDetails: undefined,
+        });
+        setOfflineQueue(await offlineSyncDb.listByBusiness(activeBusinessId));
+        await refreshAfterSale(activeBusinessId).catch(() => {});
+        pushSyncBanner('success', 'Synchronization completed successfully.');
+        return { success: true, message: 'Synchronization completed successfully.' };
+      } catch (err: any) {
+        const msg = formatSupabaseError(err, 'Synchronization failed. Please retry.');
+        await offlineSyncDb.updateEntry({
+          ...entry,
+          syncStatus: 'failed',
+          lastAttemptAt: new Date().toISOString(),
+          retryCount: entry.retryCount + 1,
+          errorDetails: msg,
+        });
+        setOfflineQueue(await offlineSyncDb.listByBusiness(activeBusinessId));
+        pushSyncBanner('error', 'Synchronization failed. Please retry.');
+        return { success: false, message: msg };
+      } finally {
+        setIsOfflineSyncing(false);
+      }
+    },
+    [activeBusinessId, isOnline, products, pushSyncBanner, refreshAfterSale, user]
+  );
+
+  const discardOfflineSale = useCallback(
+    async (offlineTxId: string) => {
+      if (!activeBusinessId) return;
+      await offlineSyncDb.removeEntry(offlineTxId);
+      setOfflineQueue(await offlineSyncDb.listByBusiness(activeBusinessId));
+      setSales(prev => prev.filter(s => s.offlineTxId !== offlineTxId));
+    },
+    [activeBusinessId]
+  );
+
+  const clearSyncedOfflineSales = useCallback(async () => {
+    if (!activeBusinessId) return;
+    await offlineSyncDb.clearSynced(activeBusinessId);
+    setOfflineQueue(await offlineSyncDb.listByBusiness(activeBusinessId));
+  }, [activeBusinessId]);
+
   const syncNow = useCallback(async (): Promise<{
     success: boolean;
     syncedAt: string | null;
@@ -1491,8 +1809,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         message: 'Supabase cloud database is not configured. Operating in local browser mode.',
       };
     }
-    if (!isOnline) {
-      const msg = 'Device appears offline. Cloud sync will resume automatically when online.';
+    if (!isOnline || (typeof navigator !== 'undefined' && navigator.onLine === false)) {
+      const msg = 'Internet Disconnected. Cannot refresh cloud data while offline.';
       setLastSyncError(msg);
       return { success: false, syncedAt: lastSyncAt, message: msg };
     }
@@ -1519,6 +1837,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (!validSession?.user) {
         throw new Error('Authentication session expired. Please sign in again.');
       }
+
+      // First flush any pending offline sales so refreshed reads include newly synced rows
+      await flushOfflineSalesQueue().catch(() => {});
+
       await Promise.all([
         loadBusinessData(activeBusinessId, activeBranchId),
         refreshSubscriptionForBusiness(activeBusinessId),
@@ -1539,7 +1861,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return {
         success: true,
         syncedAt: nowIso,
-        message: 'All store records synchronized with Supabase cloud.',
+        message: 'Data refreshed successfully without ending your session.',
       };
     } catch (err: any) {
       const msg = formatSupabaseError(err, 'Cloud synchronization failed.');
@@ -1555,9 +1877,31 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     activeBusinessId,
     activeBranchId,
     lastSyncAt,
+    flushOfflineSalesQueue,
     loadBusinessData,
     refreshSubscriptionForBusiness,
   ]);
+
+  const refreshAllData = useCallback(async () => {
+    const res = await syncNow();
+    if (res.success) {
+      pushSyncBanner('success', 'All records refreshed cleanly.');
+    } else if (res.message) {
+      pushSyncBanner('warning', res.message);
+    }
+    return res;
+  }, [syncNow, pushSyncBanner]);
+
+  // Automatically sync pending offline sales when connectivity restores
+  useEffect(() => {
+    if (!isSupabaseConfigured || !isOnline || !user || !activeBusinessId || isLoading) return;
+    if (pendingOfflineCount > 0 && !offlineFlushInFlightRef.current) {
+      const timer = setTimeout(() => {
+        flushOfflineSalesQueue().catch(() => {});
+      }, 1200);
+      return () => clearTimeout(timer);
+    }
+  }, [isOnline, user, activeBusinessId, isLoading, pendingOfflineCount, flushOfflineSalesQueue]);
 
   // Automatic background / reconnect synchronization when Auto-Sync is enabled
   useEffect(() => {
@@ -3587,8 +3931,65 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         servedBy: saleData.servedBy || currentSellerName,
       };
 
+      const isDeviceOffline =
+        !isOnline || (typeof navigator !== 'undefined' && navigator.onLine === false);
+
+      const enqueueAndApplyLocalOfflineSale = async (baseSale: Sale): Promise<Sale> => {
+        if (settings.offlineSalesEnabled === false) {
+          throw new Error('Offline POS sales are disabled by Administrator in Settings.');
+        }
+        const offTxId = baseSale.offlineTxId || baseSale.clientTxId || generateOfflineTxId();
+        const offInvoice = generateOfflineInvoiceNumber(new Date(baseSale.date || now));
+        const offSale: Sale = {
+          ...baseSale,
+          id: offTxId,
+          invoiceNumber: offInvoice,
+          clientTxId: offTxId,
+          offlineTxId: offTxId,
+          isOfflineSale: true,
+        };
+
+        const queued = await offlineSyncDb.enqueueSale({
+          businessId: activeBusinessId || 'default-business',
+          branchId: offSale.branchId || activeBranchId,
+          sale: offSale,
+          createdBy: currentSellerName,
+          createdById: currentEmployeeId || currentSellerId,
+        });
+
+        setOfflineQueue(await offlineSyncDb.listByBusiness(activeBusinessId || 'default-business'));
+        setProducts(prev =>
+          prev.map(prod => {
+            const matchedItems = offSale.items.filter(it => it.productId === prod.id);
+            if (matchedItems.length === 0) return prod;
+            const soldQty = matchedItems.reduce((s, it) => s + it.quantity, 0);
+            const nextStock = Math.max(0, prod.currentStock - soldQty);
+            let nextVariants = prod.variants;
+            if (prod.hasVariants && prod.variants) {
+              nextVariants = prod.variants.map(v => {
+                const varSoldQty = matchedItems
+                  .filter(it => it.variantId === v.id)
+                  .reduce((s, it) => s + it.quantity, 0);
+                return varSoldQty > 0 ? { ...v, stock: Math.max(0, v.stock - varSoldQty) } : v;
+              });
+            }
+            return { ...prod, currentStock: nextStock, variants: nextVariants, updatedAt: now };
+          })
+        );
+        setSales(prev => [queued.sale, ...prev]);
+
+        if (clientTxId) {
+          processedClientTxIdsRef.current.set(clientTxId, queued.sale);
+        }
+        pushSyncBanner('info', 'Your sale is saved locally and waiting for synchronization.');
+        return queued.sale;
+      };
+
       if (isSupabaseConfigured) {
         ensureCloudContext();
+        if (isDeviceOffline) {
+          return await enqueueAndApplyLocalOfflineSale(draftSale);
+        }
         try {
           const result = await salesService.completeSale(draftSale, activeBusinessId);
           const persistedSaleId = result.saleId || draftSale.id;
@@ -3696,9 +4097,48 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           }
 
           return canonicalSale;
-        } catch (err) {
+        } catch (err: any) {
+          const msg = String(err?.message || '').toLowerCase();
+          const isNetErr =
+            (typeof navigator !== 'undefined' && navigator.onLine === false) ||
+            msg.includes('failed to fetch') ||
+            msg.includes('networkerror') ||
+            msg.includes('network request failed') ||
+            msg.includes('fetch failed') ||
+            msg.includes('timed out');
+
+          if (isNetErr && settings.offlineSalesEnabled !== false) {
+            return await enqueueAndApplyLocalOfflineSale(draftSale);
+          }
           throw raiseDbError(err, 'Failed to record sale transaction.');
         }
+      }
+
+      // Local mode: still record below-floor approvals for reports if present
+      if (draftSale.belowFloorApprovals && draftSale.belowFloorApprovals.length > 0) {
+        const localApprovals: BelowFloorApprovalRecord[] = draftSale.belowFloorApprovals.map((app, i) => ({
+          id: `bfa-${Date.now()}-${i}`,
+          businessId: activeBusinessId || 'default-business',
+          branchId: draftSale.branchId,
+          saleId: draftSale.id,
+          invoiceNumber: draftSale.invoiceNumber,
+          clientTxId: draftSale.clientTxId,
+          productId: app.productId,
+          variantId: app.variantId,
+          productName: app.productName,
+          originalMinSafePrice: app.originalMinSafePrice,
+          actualSellingPrice: app.actualSellingPrice,
+          quantity: app.quantity,
+          discountAmount: app.discountAmount,
+          reasonForApproval: app.reasonForApproval,
+          approvedByName: draftSale.discountAuthorizedBy || 'Admin',
+          approvedByRole: 'super_admin',
+          approvedAt: now,
+          requestedByName: currentSellerName,
+          createdAt: now,
+        }));
+        appendLocalBelowFloorApprovals(activeBusinessId || 'default', localApprovals);
+        setBelowFloorApprovals(prev => [...localApprovals, ...prev]);
       }
 
     // Local offline fallback mode (when Supabase is not configured)
@@ -4973,29 +5413,40 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     amount: number,
     paymentMethod: PaymentMethod,
     accountId: string,
-    note?: string
+    note?: string,
+    options?: { saleId?: string; clientTxId?: string }
   ): Promise<void> => {
     const target = customers.find(c => c.id === customerId);
     if (!target) throw new Error('Customer record not found.');
     if (!Number.isFinite(amount) || amount <= 0) throw new Error('Collection amount must be greater than zero.');
-    if (amount > target.currentDue) throw new Error(`Collection amount cannot exceed customer due (৳${target.currentDue}).`);
+    if (amount > target.currentDue + 0.01) throw new Error(`Collection amount cannot exceed customer due (৳${target.currentDue}).`);
     const resolvedAccountId = accountId || accounts[0]?.id || '';
     if (!resolvedAccountId) throw new Error('Please create or select a deposit account first.');
 
     if (isSupabaseConfigured) {
       ensureCloudContext();
       try {
-        await customerService.collectDue(customerId, amount, paymentMethod, resolvedAccountId, activeBusinessId, note);
-        const [custs, custTxs, accs, accTxs] = await Promise.all([
+        await customerService.collectDue(
+          customerId,
+          amount,
+          paymentMethod,
+          resolvedAccountId,
+          activeBusinessId,
+          note,
+          options
+        );
+        const [custs, custTxs, accs, accTxs, updatedSales] = await Promise.all([
           customerService.fetchCustomers(activeBusinessId),
           customerService.fetchCustomerTransactions(activeBusinessId).catch(() => []),
           financeService.fetchAccounts(activeBusinessId),
           financeService.fetchAccountTransactions(activeBusinessId).catch(() => []),
+          options?.saleId ? salesService.fetchSales(activeBusinessId) : Promise.resolve(null),
         ]);
         setCustomers(custs);
         setCustomerTransactions(custTxs);
         setAccounts(accs);
         setAccountTransactions(accTxs);
+        if (updatedSales) setSales(updatedSales);
       } catch (err) {
         throw raiseDbError(err, 'Failed to collect customer due payment in Supabase.');
       }
@@ -5006,6 +5457,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setCustomers(prev =>
         prev.map(c => (c.id === customerId ? { ...c, currentDue: nextDue, totalPaid: c.totalPaid + amount } : c))
       );
+      if (options?.saleId) {
+        setSales(prev =>
+          prev.map(s => {
+            if (s.id !== options.saleId) return s;
+            const saleNextDue = Math.max(0, Number(s.due || 0) - amount);
+            const saleNextPaid = Number(s.paid || 0) + Math.min(amount, Number(s.due || amount));
+            const saleNextStatus: Sale['status'] =
+              saleNextDue <= 0 ? 'paid' : saleNextPaid > 0 ? 'partial' : 'due';
+            return { ...s, due: saleNextDue, paid: saleNextPaid, status: saleNextStatus };
+          })
+        );
+      }
       setAccounts(prev =>
         prev.map(acc => (acc.id === resolvedAccountId ? { ...acc, balance: acc.balance + amount } : acc))
       );
@@ -5041,6 +5504,89 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
 
     addAuditLog('CUSTOMER_DUE_COLLECTED', 'customer', customerId, `Due payment collected from ${target.name}: ৳${amount}`);
+  };
+
+  const updateSaleDueDate = async (saleId: string, dueDate: string | null): Promise<void> => {
+    const authorized =
+      isAdmin ||
+      hasPermission('due_collection', 'edit') ||
+      hasPermission('customer_management', 'edit');
+    if (!authorized) {
+      throw new Error('Permission denied: Only authorized users can edit payment due dates.');
+    }
+
+    const cleanDate = dueDate ? dueDate.slice(0, 10) : null;
+    const actorName =
+      currentEmployee?.name ||
+      user?.user_metadata?.full_name ||
+      user?.email?.split('@')[0] ||
+      'Admin';
+
+    if (isSupabaseConfigured) {
+      ensureCloudContext();
+      try {
+        const res = await salesService.updateSaleDueDate(saleId, cleanDate, activeBusinessId);
+        const nowIso = new Date().toISOString();
+        setSales(prev =>
+          prev.map(s =>
+            s.id === saleId
+              ? {
+                  ...s,
+                  dueDate: res.dueDate || undefined,
+                  dueDateUpdatedAt: nowIso,
+                  dueDateUpdatedBy: res.updatedBy || actorName,
+                }
+              : s
+          )
+        );
+      } catch (err) {
+        throw raiseDbError(err, 'Failed to update invoice due date.');
+      }
+    } else {
+      const nowIso = new Date().toISOString();
+      setSales(prev =>
+        prev.map(s =>
+          s.id === saleId
+            ? {
+                ...s,
+                dueDate: cleanDate || undefined,
+                dueDateUpdatedAt: nowIso,
+                dueDateUpdatedBy: actorName,
+              }
+            : s
+        )
+      );
+    }
+
+    addAuditLog('SALE_DUE_DATE_UPDATED', 'sale', saleId, `Updated payment due date to ${cleanDate || 'unset'}`);
+  };
+
+  const updateInstallmentDueDate = async (agreementId: string, nextDueDate: string): Promise<void> => {
+    const authorized =
+      isAdmin ||
+      hasPermission('due_collection', 'edit') ||
+      hasPermission('customer_management', 'edit');
+    if (!authorized) {
+      throw new Error('Permission denied: Only authorized users can edit installment due dates.');
+    }
+
+    const cleanDate = nextDueDate.slice(0, 10);
+    await installmentService.updateDueDate(agreementId, cleanDate, activeBusinessId || 'default');
+    setInstallmentAgreements(prev =>
+      prev.map(agr => {
+        if (agr.id !== agreementId) return agr;
+        let updatedFirst = false;
+        const nextSchedule = agr.schedule.map(row => {
+          if (!updatedFirst && row.status !== 'paid') {
+            updatedFirst = true;
+            return { ...row, dueDate: cleanDate };
+          }
+          return row;
+        });
+        return { ...agr, nextDueDate: cleanDate, schedule: nextSchedule, updatedAt: new Date().toISOString() };
+      })
+    );
+    addAuditLog('INSTALLMENT_DUE_DATE_UPDATED', 'installment', agreementId, `Updated installment due date to ${cleanDate}`);
   };
 
   // ==================== INSTALLMENT SALES & COLLECTIONS ====================
@@ -7331,6 +7877,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setAutoSyncEnabled,
         isOnline,
         syncNow,
+        refreshAllData,
+        belowFloorApprovals,
+        reloadBelowFloorApprovals,
+        offlineQueue,
+        pendingOfflineCount,
+        isOfflineSyncing,
+        syncIndicatorState,
+        offlineSyncModalOpen,
+        setOfflineSyncModalOpen,
+        syncBannerNotice,
+        dismissSyncBannerNotice,
+        retryOfflineSale,
+        flushOfflineSalesQueue,
+        discardOfflineSale,
+        clearSyncedOfflineSales,
+        updateSaleDueDate,
+        updateInstallmentDueDate,
       }}
     >
       {children}

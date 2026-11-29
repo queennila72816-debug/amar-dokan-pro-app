@@ -15,6 +15,7 @@ import { BarcodeSvg } from '../barcodes/BarcodeSvg';
 import { ProductThumbnail } from '../common/ProductThumbnail';
 import { inferColorHex, resolveProductImage } from '../../utils/productImageResolver';
 import { copyTextSafely } from '../../utils/polyfills';
+import { speakVoiceEvent } from '../../utils/voiceAssistant';
 import {
   Printer,
   Share2,
@@ -89,6 +90,8 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
       const res = printInvoice(sale, settings, format, activeBranch);
       if (!res.opened && !res.cancelled) {
         setPrintError(res.error || 'Could not open system print dialog.');
+      } else if (res.opened) {
+        speakVoiceEvent('invoice_created');
       }
     } catch (err: any) {
       setPrintError(err?.message || 'Unexpected error while preparing invoice print.');
@@ -101,6 +104,7 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
     setPrintError(null);
     const payload = previewInvoice(sale, settings, format, activeBranch);
     setPreviewPayload(payload);
+    speakVoiceEvent('invoice_created');
   };
 
   const generateWhatsAppMessage = () => {
@@ -124,8 +128,9 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
       `--------------------------------%0A` +
       `Total: ৳${sale.total}%0A` +
       `Paid: ৳${sale.paid}%0A` +
-      `Due: ৳${sale.due}%0A%0A` +
-      `Thank you for shopping with us!`;
+      `Due: ৳${sale.due}%0A` +
+      (sale.due > 0 && sale.dueDate ? `Payment Due Date: ${formatDate(sale.dueDate, 'en')}%0A` : '') +
+      `%0AThank you for shopping with us!`;
 
     const mobileClean = sale.customerMobile?.replace(/[^0-9]/g, '') || '';
     const phoneParam = mobileClean ? `phone=${mobileClean}&` : '';
@@ -151,11 +156,16 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
         <div className="bg-white rounded-2xl shadow-xl w-full max-w-2xl overflow-hidden my-auto border border-slate-200">
           {/* Header with format switcher & close */}
           <div className="p-3 sm:p-4 border-b border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2 no-print">
-            <div className="flex items-center gap-1.5 min-w-0">
+            <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
               <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
               <h3 className="text-sm sm:text-base font-bold text-slate-900 truncate">
                 Invoice Details · {sale.invoiceNumber}
               </h3>
+              {sale.isOfflineSale && !sale.syncedAt && (
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-300">
+                  Saved Offline (Pending Sync)
+                </span>
+              )}
             </div>
 
             <div className="flex items-center gap-1.5 sm:gap-2">
@@ -286,6 +296,12 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
                       {sale.employeeName || sale.sellerName || sale.servedBy}
                     </span>
                   </div>
+                  {sale.dueDate && (
+                    <div className="flex justify-between font-bold text-rose-700">
+                      <span>Payment Due Date:</span>
+                      <span>{formatDate(sale.dueDate, 'en')}</span>
+                    </div>
+                  )}
                 </div>
 
                 {/* Items List */}
@@ -515,6 +531,11 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
                     <p className="text-[11px] text-slate-500">
                       Served By: {sale.employeeCode ? `${sale.employeeCode} · ` : ''}{sale.employeeName || sale.sellerName || sale.servedBy}
                     </p>
+                    {sale.dueDate && (
+                      <p className="text-xs font-bold text-rose-700 mt-0.5">
+                        Payment Due Date: {formatDate(sale.dueDate, 'en')}
+                      </p>
+                    )}
                   </div>
                 </div>
 

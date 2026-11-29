@@ -15,7 +15,7 @@ export const salesService = {
         business_id: businessId,
         branch_id: sanitizeUuid(sale.branchId),
         invoice_number: sale.invoiceNumber,
-        client_tx_id: sale.clientTxId || null,
+        client_tx_id: sale.clientTxId || sale.offlineTxId || null,
         customer_id: sanitizeUuid(sale.customerId),
         customer_name: sale.customerName,
         customer_mobile: sale.customerMobile || null,
@@ -29,6 +29,22 @@ export const salesService = {
         total: sale.total,
         paid: sale.paid,
         due: sale.due,
+        due_date: sale.dueDate ? sale.dueDate.slice(0, 10) : null,
+        is_offline_sale: Boolean(sale.isOfflineSale),
+        offline_tx_id: sale.offlineTxId || null,
+        created_at: sale.isOfflineSale && sale.date ? sale.date : null,
+        approval_token: sale.approvalToken || null,
+        below_floor_reason: sale.belowFloorReason || null,
+        below_floor_approvals: (sale.belowFloorApprovals || []).map(a => ({
+          product_id: sanitizeUuid(a.productId),
+          variant_id: sanitizeUuid(a.variantId),
+          product_name: a.productName,
+          original_min_safe_price: a.originalMinSafePrice,
+          actual_selling_price: a.actualSellingPrice,
+          quantity: a.quantity,
+          discount_amount: a.discountAmount,
+          reason_for_approval: a.reasonForApproval,
+        })),
         payment_method: sale.paymentMethod,
         status: sale.status,
         served_by: sale.servedBy,
@@ -73,6 +89,28 @@ export const salesService = {
       saleId: data?.sale_id || sale.id,
       invoiceNumber: data?.invoice_number || sale.invoiceNumber,
       idempotentHit: Boolean(data?.idempotent_hit),
+    };
+  },
+
+  async updateSaleDueDate(
+    saleId: string,
+    dueDate: string | null,
+    businessId: string
+  ): Promise<{ dueDate: string | null; updatedBy?: string }> {
+    if (!isSupabaseConfigured) {
+      throw new Error('Supabase client is not configured.');
+    }
+
+    const { data, error } = await supabase.rpc('update_sale_due_date', {
+      p_business_id: businessId,
+      p_sale_id: saleId,
+      p_due_date: dueDate ? dueDate.slice(0, 10) : null,
+    });
+
+    if (error) throw error;
+    return {
+      dueDate: data?.due_date ? String(data.due_date).slice(0, 10) : null,
+      updatedBy: data?.updated_by || undefined,
     };
   },
 
@@ -261,6 +299,12 @@ export const salesService = {
       total: Number(s.total),
       paid: Number(s.paid),
       due: Number(s.due),
+      dueDate: s.due_date ? String(s.due_date).slice(0, 10) : undefined,
+      dueDateUpdatedAt: s.due_date_updated_at || undefined,
+      dueDateUpdatedBy: s.due_date_updated_by || undefined,
+      isOfflineSale: Boolean(s.is_offline_sale),
+      offlineTxId: s.offline_tx_id || undefined,
+      syncedAt: s.synced_at || undefined,
       paymentMethod: s.payment_method,
       payments: (s.sale_payments || []).map((p: any) => ({
         method: p.payment_method,

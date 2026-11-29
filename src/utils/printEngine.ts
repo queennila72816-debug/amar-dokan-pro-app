@@ -516,6 +516,7 @@ export function buildInvoiceHtml(
           ${sale.customerMobile ? `<div class="row"><span>Mobile:</span><span class="mono">${escapeHtml(sale.customerMobile)}</span></div>` : ''}
           <div class="row"><span>Served By:</span><span>${escapeHtml(sale.sellerName || sale.servedBy || 'Staff')}</span></div>
           <div class="row"><span>Payment:</span><span style="font-weight:600;">${escapeHtml(paymentsSummary)}</span></div>
+          ${sale.dueDate ? `<div class="row" style="font-weight:700;color:#be123c;"><span>Due Date:</span><span class="mono">${escapeHtml(formatDate(sale.dueDate, lang))}</span></div>` : ''}
         </div>
 
         <div class="dashed-b">
@@ -818,6 +819,7 @@ export function buildInvoiceHtml(
         <div style="text-align:right;">
           <div class="meta-label">Payment Details</div>
           <div style="font-weight:700;">${escapeHtml(paymentsSummary)}</div>
+          ${sale.dueDate ? `<div class="sub" style="font-weight:700;color:#be123c;">Due Date: ${escapeHtml(formatDate(sale.dueDate, lang))}</div>` : ''}
           ${sale.notes ? `<div class="sub">Note: ${escapeHtml(sale.notes)}</div>` : ''}
         </div>
       </div>

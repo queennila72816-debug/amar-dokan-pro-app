@@ -19,6 +19,7 @@ import {
   ToastMessage,
   ToastTone,
   UserProductivityPreferences,
+  VoiceAssistantSettings,
 } from '../types';
 import { useApp } from './AppContext';
 import { useTheme } from './ThemeContext';
@@ -44,6 +45,15 @@ import {
   triggerHaptic,
   unlockAudioEngine,
 } from '../utils/soundEngine';
+import {
+  DEFAULT_VOICE_SETTINGS,
+  attachVoiceInteractionUnlockers,
+  normalizeVoiceSettings,
+  saveVoiceSettings,
+  setVoiceRuntimeScope,
+  syncRuntimeVoiceSettings,
+  unlockVoiceEngine,
+} from '../utils/voiceAssistant';
 import { formatCurrency } from '../utils/formatters';
 import { isSupabaseConfigured } from '../lib/supabase';
 
@@ -87,6 +97,8 @@ interface ProductivityContextValue {
   toggleMute: () => void;
   toggleSilentMode: () => void;
   toggleVibration: () => void;
+  voiceAssistantSettings: VoiceAssistantSettings;
+  updateVoiceAssistantSettings: (patch: Partial<VoiceAssistantSettings>) => void;
 
   // Shortcuts
   updateShortcutBinding: (actionId: ShortcutActionId, combo: string) => void;
@@ -142,6 +154,7 @@ export const ProductivityProvider: React.FC<{
 }> = ({ children, handlers }) => {
   const {
     user,
+    activeBusinessId,
     products,
     sales,
     customers,
@@ -155,6 +168,7 @@ export const ProductivityProvider: React.FC<{
     hasPermission,
   } = useApp();
   const { themeMode, setThemeMode, cycleThemeMode } = useTheme();
+  const voiceScopeKey = `${user?.id || 'guest'}_${activeBusinessId || 'default'}`;
 
   const [prefs, setPrefs] = useState<UserProductivityPreferences>(() =>
     loadLocalUserPreferences(user?.id, themeMode)
@@ -229,9 +243,13 @@ export const ProductivityProvider: React.FC<{
     });
   }, []);
 
-  // Unlock shared WebAudio engine on first pointer or key interaction (Chrome / Android autoplay policy)
+  // Unlock shared WebAudio & SpeechSynthesis engines on first pointer or key interaction
   useEffect(() => {
-    const unlock = () => unlockAudioEngine();
+    attachVoiceInteractionUnlockers();
+    const unlock = () => {
+      unlockAudioEngine();
+      unlockVoiceEngine();
+    };
     window.addEventListener('pointerdown', unlock, { once: true, passive: true });
     window.addEventListener('keydown', unlock, { once: true, passive: true });
     return () => {
@@ -252,9 +270,11 @@ export const ProductivityProvider: React.FC<{
   // Load user preferences from local cache + Supabase user_profiles.ui_preferences when user logs in
   useEffect(() => {
     let active = true;
+    setVoiceRuntimeScope(voiceScopeKey);
     const local = loadLocalUserPreferences(user?.id, themeMode);
     setPrefs(local);
     syncRuntimeAudioPreferences(local.sound, local.vibrationEnabled);
+    syncRuntimeVoiceSettings(local.voiceAssistant || DEFAULT_VOICE_SETTINGS);
     if (local.themeMode !== themeMode) {
       setThemeMode(local.themeMode);
     }
@@ -272,6 +292,9 @@ export const ProductivityProvider: React.FC<{
         setPrefs(res.prefs);
         saveLocalUserPreferences(res.prefs, user.id);
         syncRuntimeAudioPreferences(res.prefs.sound, res.prefs.vibrationEnabled);
+        if (res.prefs.voiceAssistant) {
+          saveVoiceSettings(res.prefs.voiceAssistant, voiceScopeKey);
+        }
         setThemeMode(res.prefs.themeMode);
       }
     });
@@ -279,14 +302,20 @@ export const ProductivityProvider: React.FC<{
     return () => {
       active = false;
     };
-    // Only re-hydrate when authenticated user changes
+    // Only re-hydrate when authenticated user or business changes
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user?.id]);
+  }, [user?.id, activeBusinessId]);
 
-  // Keep runtime sound engine synchronized on every prefs change
+  // Keep runtime sound & voice engines synchronized on every prefs change
   useEffect(() => {
     syncRuntimeAudioPreferences(prefs.sound, prefs.vibrationEnabled);
   }, [prefs.sound, prefs.vibrationEnabled]);
+
+  useEffect(() => {
+    const normalized = normalizeVoiceSettings(prefs.voiceAssistant);
+    syncRuntimeVoiceSettings(normalized);
+    saveVoiceSettings(normalized, voiceScopeKey);
+  }, [prefs.voiceAssistant, voiceScopeKey]);
 
   const persistPreferences = useCallback(
     (updater: (prev: UserProductivityPreferences) => UserProductivityPreferences) => {
@@ -449,6 +478,28 @@ export const ProductivityProvider: React.FC<{
     persistPreferences(prev => ({ ...prev, vibrationEnabled: nextVib }));
     if (nextVib) triggerHaptic('tap', true);
   }, [prefs.vibrationEnabled, persistPreferences]);
+
+  const voiceAssistantSettings = useMemo(
+    () => normalizeVoiceSettings(prefs.voiceAssistant),
+    [prefs.voiceAssistant]
+  );
+
+  const updateVoiceAssistantSettings = useCallback(
+    (patch: Partial<VoiceAssistantSettings>) => {
+      persistPreferences(prev => {
+        const nextVoice = normalizeVoiceSettings({
+          ...(prev.voiceAssistant || DEFAULT_VOICE_SETTINGS),
+          ...patch,
+        });
+        saveVoiceSettings(nextVoice, voiceScopeKey);
+        return {
+          ...prev,
+          voiceAssistant: nextVoice,
+        };
+      });
+    },
+    [persistPreferences, voiceScopeKey]
+  );
 
   const updateShortcutBinding = useCallback(
     (actionId: ShortcutActionId, combo: string) => {
@@ -941,6 +992,8 @@ export const ProductivityProvider: React.FC<{
     toggleMute,
     toggleSilentMode,
     toggleVibration,
+    voiceAssistantSettings,
+    updateVoiceAssistantSettings,
     updateShortcutBinding,
     resetAllShortcuts,
     toggleShortcutsEnabled,
@@ -986,4 +1039,8 @@ export function useProductivity(): ProductivityContextValue {
     throw new Error('useProductivity must be used within a ProductivityProvider');
   }
   return ctx;
+}
+
+export function useOptionalProductivity(): ProductivityContextValue | undefined {
+  return useContext(ProductivityContext);
 }

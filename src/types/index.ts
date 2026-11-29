@@ -381,6 +381,15 @@ export interface Sale {
   comboPackages?: ComboPackageSaleRecord[];
   comboDiscount?: number;
   clientTxId?: string;
+  dueDate?: string; // YYYY-MM-DD payment due date for credit/due sales
+  dueDateUpdatedAt?: string;
+  dueDateUpdatedBy?: string;
+  isOfflineSale?: boolean;
+  offlineTxId?: string;
+  syncedAt?: string;
+  belowFloorApprovals?: BelowFloorApprovalInput[];
+  belowFloorReason?: string;
+  approvalToken?: string;
 }
 
 export interface SaleReturn {
@@ -671,6 +680,8 @@ export interface ShopSettings {
   defaultTargetMarginPercent?: number;
   strictDiscountProtection?: boolean;
   adminAuthorizationPin?: string;
+  offlineSalesEnabled?: boolean;
+  hasAdminOverridePin?: boolean;
 }
 
 export interface BusinessSetupData {
@@ -1466,9 +1477,22 @@ export interface DashboardCustomization {
   compactDensity: boolean;
 }
 
+export type VoiceLanguage = 'bn' | 'en';
+export type VoiceGender = 'female' | 'male';
+export type VoiceSpeed = 'slow' | 'normal' | 'fast';
+
+export interface VoiceAssistantSettings {
+  enabled: boolean;
+  language: VoiceLanguage;
+  gender: VoiceGender;
+  speed: VoiceSpeed;
+  volume: number; // 0 to 100
+}
+
 export interface UserProductivityPreferences {
   themeMode: ThemePreference;
   sound: SoundPreferences;
+  voiceAssistant?: VoiceAssistantSettings;
   vibrationEnabled: boolean;
   shortcutsEnabled: boolean;
   customShortcuts: Partial<Record<ShortcutActionId, string>>;
@@ -1605,3 +1629,141 @@ export interface InstallmentPaymentRecord {
   reversalReason?: string;
   createdAt: string;
 }
+
+// ==================== MODULE 1-4 UPGRADE TYPES ====================
+
+export type DueCategoryStatus =
+  | 'Upcoming Due'
+  | 'Today Due'
+  | 'Overdue'
+  | 'Partially Paid'
+  | 'Fully Paid';
+
+export type DueOverdueDurationFilter = 'all' | '1-7' | '8-30' | '30+';
+
+export interface DueReceivableRecord {
+  id: string; // unique composite id: `sale:${saleId}` or `installment:${agreementId}`
+  sourceType: 'credit_sale' | 'installment';
+  sourceId: string; // sale.id or installmentAgreement.id
+  referenceCode: string; // invoiceNumber or agreementCode
+  customerId?: string;
+  customerCode?: string;
+  customerName: string;
+  customerMobile?: string;
+  originalAmount: number;
+  paidAmount: number;
+  remainingDue: number;
+  saleDate: string; // YYYY-MM-DD
+  dueDate?: string; // YYYY-MM-DD
+  overdueDays: number;
+  status: DueCategoryStatus;
+  dueDateUpdatedAt?: string;
+  dueDateUpdatedBy?: string;
+  linkedSaleId?: string;
+  branchId?: string;
+}
+
+export interface DueSummaryMetrics {
+  totalReceivable: number;
+  todaysDue: number;
+  upcomingDue: number;
+  totalOverdue: number;
+  overdueCount: number;
+  todayCount: number;
+  upcomingCount: number;
+}
+
+export interface BelowFloorViolation {
+  lineKey: string;
+  productId: string;
+  variantId?: string;
+  productName: string;
+  variantDetails?: string;
+  quantity: number;
+  configuredSalePrice: number;
+  minSafePrice: number;
+  actualUnitPrice: number;
+  discountAmount: number;
+  shortfallPerUnit: number;
+  shortfallTotal: number;
+}
+
+export interface BelowFloorApprovalInput {
+  productId: string;
+  variantId?: string;
+  productName: string;
+  originalMinSafePrice: number;
+  actualSellingPrice: number;
+  quantity: number;
+  discountAmount: number;
+  reasonForApproval: string;
+}
+
+export interface BelowFloorApprovalRecord {
+  id: string;
+  businessId?: string;
+  branchId?: string;
+  saleId?: string;
+  invoiceNumber: string;
+  clientTxId?: string;
+  productId?: string;
+  variantId?: string;
+  productName: string;
+  originalMinSafePrice: number;
+  actualSellingPrice: number;
+  quantity: number;
+  discountAmount: number;
+  reasonForApproval: string;
+  approvedByUserId?: string;
+  approvedByName: string;
+  approvedByRole: string;
+  approvedAt: string;
+  requestedByUserId?: string;
+  requestedByName?: string;
+  createdAt: string;
+}
+
+export type OfflineSaleSyncStatus = 'pending' | 'syncing' | 'synced' | 'failed';
+
+export interface OfflineSaleConflict {
+  productId: string;
+  variantId?: string;
+  productName: string;
+  variantDetails?: string;
+  requiredQty: number;
+  availableStock: number;
+  reason: string;
+  priceChanged?: boolean;
+  offlineUnitPrice?: number;
+  liveUnitPrice?: number;
+}
+
+export interface OfflineSaleQueueEntry {
+  offlineTxId: string; // UUID / deterministic client tx id
+  businessId: string;
+  branchId: string;
+  invoiceNumber: string;
+  createdAt: string; // ISO timestamp of offline sale
+  createdBy: string;
+  createdById?: string;
+  totalAmount: number;
+  sale: Sale;
+  syncStatus: OfflineSaleSyncStatus;
+  retryCount: number;
+  lastAttemptAt?: string;
+  syncedAt?: string;
+  syncedSaleId?: string;
+  errorDetails?: string;
+  conflicts?: OfflineSaleConflict[];
+  adminOverridePinForSync?: string; // transient memory-only during active retry if needed; never persisted raw in IDB
+}
+
+export type NetworkSyncIndicatorState = 'online' | 'offline' | 'syncing' | 'pending';
+
+export interface SyncBannerNotice {
+  id: string;
+  tone: 'success' | 'info' | 'warning' | 'error';
+  message: string;
+  createdAt: string;
+}
+

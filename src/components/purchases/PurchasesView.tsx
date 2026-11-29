@@ -7,6 +7,7 @@ import { getShopLogo, printPurchaseOrder } from '../../utils/printEngine';
 import { ComboboxOption, SearchableCombobox } from '../common/SearchableCombobox';
 import { ProductThumbnail } from '../common/ProductThumbnail';
 import { resolveProductImage } from '../../utils/productImageResolver';
+import { speakVoiceEvent } from '../../utils/voiceAssistant';
 import {
   Truck,
   Plus,
@@ -289,6 +290,7 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({ isAddModalOpen: pr
       } else {
         await recordPurchase(payload);
       }
+      speakVoiceEvent('purchase_success', { followUpEvent: 'stock_updated' });
       closeModal();
     } catch (err: any) {
       alert(`Failed to save purchase: ${err.message || 'Database transaction error'}`);

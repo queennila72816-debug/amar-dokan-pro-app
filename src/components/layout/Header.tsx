@@ -24,6 +24,10 @@ import {
   ChevronRight,
   Crown,
   Plus,
+  RefreshCw,
+  Wifi,
+  WifiOff,
+  CloudUpload,
 } from 'lucide-react';
 
 interface HeaderProps {
@@ -64,6 +68,13 @@ export const Header: React.FC<HeaderProps> = ({
     userBusinesses,
     setCreateNewBusinessModalOpen,
     activeSubscription,
+    isSyncing,
+    isOfflineSyncing,
+    lastSyncAt,
+    syncIndicatorState,
+    pendingOfflineCount,
+    setOfflineSyncModalOpen,
+    refreshAllData,
   } = useApp();
 
   const { theme, toggleTheme } = useTheme();
@@ -274,8 +285,80 @@ export const Header: React.FC<HeaderProps> = ({
         </div>
       </div>
 
-      {/* Zone 3: PWA Install, Platform Toggle, Theme, Notifications, New Sale CTA, Profile & Logout */}
+      {/* Zone 3: Connectivity Status, Smart Refresh, PWA Install, Platform Toggle, Theme, Notifications, New Sale CTA, Profile & Logout */}
       <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+        {/* Persistent Connectivity & Offline Queue Indicator */}
+        {!platformViewActive && (
+          <button
+            type="button"
+            onClick={() => setOfflineSyncModalOpen(true)}
+            title={
+              syncIndicatorState === 'online'
+                ? 'Internet Connected — All sales synced'
+                : syncIndicatorState === 'offline'
+                ? `Internet Disconnected${pendingOfflineCount > 0 ? ` (${pendingOfflineCount} offline sale${pendingOfflineCount === 1 ? '' : 's'} queued)` : ''}`
+                : syncIndicatorState === 'syncing'
+                ? 'Synchronizing data with Supabase...'
+                : `Sync Pending: ${pendingOfflineCount} offline transaction${pendingOfflineCount === 1 ? '' : 's'} waiting`
+            }
+            className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-[10px] border text-[11px] font-bold transition-colors whitespace-nowrap cursor-pointer ${
+              syncIndicatorState === 'online'
+                ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-300 hover:bg-emerald-500/25'
+                : syncIndicatorState === 'offline'
+                ? 'bg-rose-500/20 border-rose-400/50 text-rose-200 hover:bg-rose-500/30'
+                : syncIndicatorState === 'syncing'
+                ? 'bg-amber-400/20 border-amber-300/50 text-amber-200'
+                : 'bg-orange-500/20 border-orange-400/50 text-orange-200 hover:bg-orange-500/30'
+            }`}
+          >
+            <span
+              className={`w-2 h-2 rounded-full shrink-0 ${
+                syncIndicatorState === 'online'
+                  ? 'bg-emerald-400'
+                  : syncIndicatorState === 'offline'
+                  ? 'bg-rose-400 animate-pulse'
+                  : syncIndicatorState === 'syncing'
+                  ? 'bg-amber-300 animate-ping'
+                  : 'bg-orange-400 animate-pulse'
+              }`}
+            />
+            {syncIndicatorState === 'online' && <Wifi className="w-3.5 h-3.5 hidden sm:inline" />}
+            {syncIndicatorState === 'offline' && <WifiOff className="w-3.5 h-3.5 hidden sm:inline" />}
+            {syncIndicatorState === 'syncing' && <RefreshCw className="w-3.5 h-3.5 animate-spin hidden sm:inline" />}
+            {syncIndicatorState === 'pending' && <CloudUpload className="w-3.5 h-3.5 hidden sm:inline" />}
+            <span>
+              {syncIndicatorState === 'online'
+                ? 'Online'
+                : syncIndicatorState === 'offline'
+                ? pendingOfflineCount > 0
+                  ? `Offline (${pendingOfflineCount})`
+                  : 'Offline'
+                : syncIndicatorState === 'syncing'
+                ? 'Syncing...'
+                : `Sync Pending (${pendingOfflineCount})`}
+            </span>
+          </button>
+        )}
+
+        {/* Smart Refresh Button (No Logout) */}
+        {!platformViewActive && (
+          <button
+            type="button"
+            onClick={() => refreshAllData()}
+            disabled={isSyncing || isOfflineSyncing}
+            aria-label="Refresh Data"
+            title={
+              lastSyncAt
+                ? `Refresh Data without logout · Last refreshed: ${new Date(lastSyncAt).toLocaleTimeString()}`
+                : 'Refresh Data without logout'
+            }
+            className="flex items-center gap-1.5 px-2.5 py-2 rounded-[10px] bg-[#243B70]/65 hover:bg-[#243B70] border border-white/15 hover:border-[#FF9D32]/50 text-slate-100 text-[11px] font-bold transition-colors disabled:opacity-50 cursor-pointer whitespace-nowrap"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 text-[#FF9D32] ${isSyncing || isOfflineSyncing ? 'animate-spin' : ''}`} />
+            <span className="hidden xl:inline">{isSyncing ? 'Refreshing...' : 'Refresh'}</span>
+          </button>
+        )}
+
         <PWAInstallButton />
 
         {isPlatformAdmin && (

@@ -31,11 +31,21 @@ import { SuperAdminDashboardView } from './components/platform/SuperAdminDashboa
 import { BillingSubscriptionView } from './components/billing/BillingSubscriptionView';
 import { InstallmentsView } from './components/installments/InstallmentsView';
 import { AuthModal } from './components/auth/AuthModal';
+import { OfflineSyncModal } from './components/sync/OfflineSyncModal';
 import { isSupabaseConfigured, supabase } from './lib/supabase';
 import { APP_IDENTITY } from './config/appIdentity';
 import { isSalesmanOrCashierRole, LegacyAppModule, normalizeRoleKey } from './utils/rbacDefaults';
 import { evaluateBrowserCompatibility } from './utils/browserCompat';
-import { Loader2, LogOut, ShieldAlert, AlertTriangle, X } from 'lucide-react';
+import {
+  attachVoiceInteractionUnlockers,
+  saveVoiceSettings,
+  setVoiceRuntimeScope,
+} from './utils/voiceAssistant';
+import {
+  loadLocalUserPreferences,
+  loadUserPreferencesFromSupabase,
+} from './utils/userPreferencesService';
+import { Loader2, LogOut, ShieldAlert, AlertTriangle, X, CheckCircle2, Info } from 'lucide-react';
 
 const TAB_TO_MODULE_MAP: Record<string, LegacyAppModule> = {
   dashboard: 'dashboard',
@@ -69,6 +79,7 @@ const MainLayout: React.FC = () => {
     canAccess,
     currentUserRole,
     user,
+    activeBusinessId,
     isLoading,
     isBusinessConfigured,
     isAuthenticatedAdmin,
@@ -84,6 +95,8 @@ const MainLayout: React.FC = () => {
     businessStatusBanner,
     createNewBusinessModalOpen,
     setCreateNewBusinessModalOpen,
+    syncBannerNotice,
+    dismissSyncBannerNotice,
   } = useApp();
 
   const [activeTab, setActiveTab] = useState<string>(() => {
@@ -160,6 +173,38 @@ const MainLayout: React.FC = () => {
       document.title = APP_IDENTITY.fullTitle;
     }
   }, []);
+
+  // Initialize free browser SpeechSynthesis unlockers & sync scoped voice settings
+  useEffect(() => {
+    let active = true;
+    attachVoiceInteractionUnlockers();
+    const voiceScope = `${user?.id || 'guest'}_${activeBusinessId || 'default'}`;
+    setVoiceRuntimeScope(voiceScope);
+    const storageKey = `PROTIVA_VOICE_ASSISTANT_V1_${voiceScope}`;
+    const hasExplicitLocalVoice =
+      typeof localStorage !== 'undefined' && Boolean(localStorage.getItem(storageKey));
+    const localPrefs = loadLocalUserPreferences(user?.id);
+    if (localPrefs.voiceAssistant && !hasExplicitLocalVoice) {
+      saveVoiceSettings(localPrefs.voiceAssistant, voiceScope);
+    }
+
+    if (user?.id && isSupabaseConfigured) {
+      loadUserPreferencesFromSupabase(user.id)
+        .then(res => {
+          if (!active || !res.prefs?.voiceAssistant) return;
+          // Only hydrate from cloud if local explicit voice settings were not already saved for this scope
+          const storageKey = `PROTIVA_VOICE_ASSISTANT_V1_${voiceScope}`;
+          if (typeof localStorage !== 'undefined' && !localStorage.getItem(storageKey)) {
+            saveVoiceSettings(res.prefs.voiceAssistant, voiceScope);
+          }
+        })
+        .catch(() => {});
+    }
+
+    return () => {
+      active = false;
+    };
+  }, [user?.id, activeBusinessId]);
 
   // Validate active tab with current user RBAC permissions & safely redirect if unauthorized
   useEffect(() => {
@@ -565,6 +610,39 @@ const MainLayout: React.FC = () => {
                 </div>
               )}
 
+              {syncBannerNotice && (
+                <div
+                  className={`mb-4 flex items-center justify-between gap-3 rounded-xl border px-4 py-2.5 text-xs shadow-xs no-print ${
+                    syncBannerNotice.tone === 'success'
+                      ? 'border-emerald-300 bg-emerald-50 text-emerald-900 dark:bg-emerald-950/50 dark:border-emerald-800 dark:text-emerald-200'
+                      : syncBannerNotice.tone === 'warning'
+                      ? 'border-amber-300 bg-amber-50 text-amber-900 dark:bg-amber-950/50 dark:border-amber-800 dark:text-amber-200'
+                      : syncBannerNotice.tone === 'error'
+                      ? 'border-rose-300 bg-rose-50 text-rose-900 dark:bg-rose-950/50 dark:border-rose-800 dark:text-rose-200'
+                      : 'border-sky-300 bg-sky-50 text-sky-900 dark:bg-sky-950/50 dark:border-sky-800 dark:text-sky-200'
+                  }`}
+                >
+                  <div className="flex items-center gap-2 min-w-0 font-semibold">
+                    {syncBannerNotice.tone === 'success' ? (
+                      <CheckCircle2 className="w-4 h-4 shrink-0" />
+                    ) : syncBannerNotice.tone === 'info' ? (
+                      <Info className="w-4 h-4 shrink-0" />
+                    ) : (
+                      <AlertTriangle className="w-4 h-4 shrink-0" />
+                    )}
+                    <span className="truncate">{syncBannerNotice.message}</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={dismissSyncBannerNotice}
+                    aria-label="Dismiss sync notification"
+                    className="p-1 rounded-md hover:bg-black/10 transition-colors cursor-pointer shrink-0"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
+
               {dbError && (
                 <div className="mb-4 flex items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs text-rose-800 shadow-xs">
                   <div className="flex items-center gap-2 min-w-0">
@@ -586,6 +664,7 @@ const MainLayout: React.FC = () => {
           </main>
         </div>
       )}
+      <OfflineSyncModal />
     </div>
   );
 };

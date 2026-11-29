@@ -9,6 +9,11 @@ import {
   DashboardTimeRange,
 } from '../../utils/dashboardMetrics';
 import {
+  buildUnifiedDueReceivables,
+  computeDueSummaryMetrics,
+  getLocalIsoDate,
+} from '../../utils/dueManagementUtils';
+import {
   TrendingUp,
   ShoppingBag,
   AlertTriangle,
@@ -26,6 +31,7 @@ import {
   PackageCheck,
   ArrowRightLeft,
   Flame,
+  CalendarClock,
 } from 'lucide-react';
 
 interface DashboardViewProps {
@@ -66,6 +72,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     activeBranchId,
     currentUserRole,
     hasPermission,
+    installmentAgreements,
   } = useApp();
 
   const [timeRange, setTimeRange] = useState<DashboardTimeRange>('today');
@@ -96,6 +103,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       }),
     [sales, purchases, expenses, products, customers, suppliers, accounts, branches, timeRange, chartDays]
   );
+
+  const dueAlertMetrics = useMemo(() => {
+    const unified = buildUnifiedDueReceivables({
+      sales,
+      installmentAgreements,
+      customers,
+      todayIso: getLocalIsoDate(),
+    });
+    return computeDueSummaryMetrics(unified);
+  }, [sales, installmentAgreements, customers]);
 
   // Unified recent transactions strictly from real sales, purchases, expenses, and account transactions
   const recentTransactions = useMemo(() => {
@@ -508,6 +525,56 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </button>
             </div>
           )}
+        </div>
+      )}
+
+      {/* Customer Due Date & Overdue Receivable Alerts */}
+      {(dueAlertMetrics.overdueCount > 0 || dueAlertMetrics.todayCount > 0 || dueAlertMetrics.totalReceivable > 0) && (
+        <div
+          className={`adp-card p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+            dueAlertMetrics.overdueCount > 0
+              ? 'bg-rose-50/85 dark:bg-rose-950/30 border-rose-300 dark:border-rose-800/60'
+              : 'bg-sky-50/80 dark:bg-sky-950/25 border-sky-200 dark:border-sky-800/50'
+          }`}
+        >
+          <div className="flex items-start gap-3">
+            <div
+              className={`p-2 rounded-[10px] shrink-0 ${
+                dueAlertMetrics.overdueCount > 0
+                  ? 'bg-rose-500/15 text-rose-600'
+                  : 'bg-sky-500/15 text-sky-600'
+              }`}
+            >
+              <CalendarClock className="w-5 h-5" />
+            </div>
+            <div>
+              <h4 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2 flex-wrap">
+                <span>Due Date &amp; Receivable Alerts</span>
+                {dueAlertMetrics.overdueCount > 0 && (
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-600 text-white">
+                    {dueAlertMetrics.overdueCount} Overdue
+                  </span>
+                )}
+                {dueAlertMetrics.todayCount > 0 && (
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500 text-white">
+                    {dueAlertMetrics.todayCount} Today Due
+                  </span>
+                )}
+              </h4>
+              <p className="text-xs text-slate-700 dark:text-slate-300 mt-0.5">
+                Overdue: <strong className="font-mono-num text-rose-700 dark:text-rose-300">{formatCurrency(dueAlertMetrics.totalOverdue, lang)}</strong>
+                {' · '}Today&apos;s Due: <strong className="font-mono-num text-amber-800 dark:text-amber-300">{formatCurrency(dueAlertMetrics.todaysDue, lang)}</strong>
+                {' · '}Total Scheduled Receivable: <strong className="font-mono-num">{formatCurrency(dueAlertMetrics.totalReceivable, lang)}</strong>
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => onNavigate('customers')}
+            className="px-3.5 py-1.5 text-xs font-bold text-white bg-[#101B3F] hover:brightness-110 rounded-[10px] self-start sm:self-auto transition-all whitespace-nowrap cursor-pointer"
+          >
+            Open Due Management
+          </button>
         </div>
       )}
 

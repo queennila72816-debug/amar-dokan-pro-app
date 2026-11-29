@@ -43,6 +43,7 @@ import {
   validateBarcodeValue,
 } from '../../utils/barcodeGenerator';
 import { collectUsedBarcodes, isBarcodeDuplicate } from '../../utils/scannerLookup';
+import { speakVoiceEvent } from '../../utils/voiceAssistant';
 import {
   getPrinterSettings,
   getShopLogo,
@@ -466,8 +467,14 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
 
       if (editingProduct) {
         await updateProduct(editingProduct.id, productPayload);
+        if (calculatedStock !== editingProduct.currentStock) {
+          speakVoiceEvent('stock_updated');
+        }
       } else {
         await addProduct(productPayload);
+        if (calculatedStock > 0) {
+          speakVoiceEvent('stock_updated');
+        }
       }
       closeModal();
     } catch (err: any) {

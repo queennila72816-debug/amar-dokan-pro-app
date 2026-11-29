@@ -20,10 +20,12 @@ import {
   CheckCircle2,
   Clock,
   RotateCcw,
+  ShieldAlert,
+  Search,
 } from 'lucide-react';
 
 export const ReportsView: React.FC = () => {
-  const { sales, purchases, expenses, employees, accounts, products, customers, suppliers, settings, branches, activeBranchId, hasPermission } = useApp();
+  const { sales, purchases, expenses, employees, accounts, products, customers, suppliers, settings, branches, activeBranchId, hasPermission, belowFloorApprovals } = useApp();
   const canExportReport = hasPermission('profit_loss_reports', 'export') || hasPermission('sales_reports', 'export');
   const lang = settings.language;
   const activeBranch = branches.find(b => b.id === activeBranchId) || branches[0];
@@ -31,7 +33,8 @@ export const ReportsView: React.FC = () => {
   const shopLogo = getShopLogo(settings);
 
   const [dateRange, setDateRange] = useState<'today' | '7days' | 'month' | 'year' | 'all'>('month');
-  const [reportTab, setReportTab] = useState<'pnl' | 'sales' | 'products' | 'variants' | 'expenses' | 'dues'>('pnl');
+  const [reportTab, setReportTab] = useState<'pnl' | 'sales' | 'products' | 'variants' | 'expenses' | 'dues' | 'below_floor'>('pnl');
+  const [belowFloorSearch, setBelowFloorSearch] = useState('');
   const [expCategoryFilter, setExpCategoryFilter] = useState('all');
   const [expMonthFilter, setExpMonthFilter] = useState('');
   const [expPaymentDateFilter, setExpPaymentDateFilter] = useState('');
@@ -255,6 +258,35 @@ export const ReportsView: React.FC = () => {
     [detailedReportExpenses]
   );
 
+  const filteredBelowFloorApprovals = useMemo(() => {
+    const q = belowFloorSearch.trim().toLowerCase();
+    return belowFloorApprovals.filter(rec => {
+      if (new Date(rec.approvedAt || rec.createdAt) < filterDate) return false;
+      if (!q) return true;
+      return [
+        rec.invoiceNumber,
+        rec.productName,
+        rec.reasonForApproval,
+        rec.approvedByName,
+        rec.approvedByRole,
+        rec.requestedByName,
+      ]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase()
+        .includes(q);
+    });
+  }, [belowFloorApprovals, filterDate, belowFloorSearch]);
+
+  const belowFloorTotalLoss = useMemo(
+    () =>
+      filteredBelowFloorApprovals.reduce(
+        (sum, r) => sum + Math.max(0, (r.originalMinSafePrice - r.actualSellingPrice) * r.quantity),
+        0
+      ),
+    [filteredBelowFloorApprovals]
+  );
+
   // Export handler
   const handleExportCSV = () => {
     if (reportTab === 'pnl') {
@@ -350,6 +382,27 @@ export const ReportsView: React.FC = () => {
         ...dueSuppliers.map(s => [s.company, s.mobile, s.currentDue]),
       ];
       exportToCSV(`due-balance-sheet-${Date.now()}`, rows);
+    } else if (reportTab === 'below_floor') {
+      const rows = [
+        ['Business Name', biz.shopName],
+        ['Below Minimum Safe Price Sales Audit Report'],
+        ['Period', dateRange],
+        ['Invoice No', 'Product Name', 'Qty', 'Min Safe Price', 'Actual Selling Price', 'Variance/Loss', 'Reason for Approval', 'Approved By', 'Role', 'Requested By', 'Approved At'],
+        ...filteredBelowFloorApprovals.map(rec => [
+          rec.invoiceNumber,
+          rec.productName,
+          rec.quantity,
+          rec.originalMinSafePrice,
+          rec.actualSellingPrice,
+          Math.max(0, (rec.originalMinSafePrice - rec.actualSellingPrice) * rec.quantity),
+          rec.reasonForApproval,
+          rec.approvedByName,
+          rec.approvedByRole,
+          rec.requestedByName || '—',
+          rec.approvedAt,
+        ]),
+      ];
+      exportToCSV(`below-floor-sales-${Date.now()}`, rows);
     }
   };
 
@@ -420,6 +473,27 @@ export const ReportsView: React.FC = () => {
           { label: 'Total Supplier Payable Due', value: formatCurrency(totalSupplierDue, lang) },
           { label: 'Inventory Cost Valuation', value: formatCurrency(stockCostValue, lang) },
           { label: 'Inventory Retail Valuation', value: formatCurrency(stockSaleValue, lang), highlight: true },
+        ],
+        settings,
+        activeBranch
+      );
+      return;
+    }
+
+    if (reportTab === 'below_floor') {
+      printFinancialReport(
+        'Below-Floor Sales Audit Report',
+        periodLabel,
+        [
+          ...filteredBelowFloorApprovals.map(rec => ({
+            label: `${rec.invoiceNumber} · ${rec.productName} (${rec.quantity}× @ ৳${rec.actualSellingPrice} vs Safe ৳${rec.originalMinSafePrice}) · Approved by ${rec.approvedByName}`,
+            value: `-${formatCurrency(Math.max(0, (rec.originalMinSafePrice - rec.actualSellingPrice) * rec.quantity), lang)}`,
+          })),
+          {
+            label: `Total Floor Variance Across ${filteredBelowFloorApprovals.length} Approvals`,
+            value: formatCurrency(belowFloorTotalLoss, lang),
+            highlight: true,
+          },
         ],
         settings,
         activeBranch
@@ -626,6 +700,20 @@ export const ReportsView: React.FC = () => {
           }`}
         >
           {'Due & Balance Sheet'}
+        </button>
+        <button
+          onClick={() => setReportTab('below_floor')}
+          className={`px-3 py-1.5 rounded-lg transition-colors inline-flex items-center gap-1.5 ${
+            reportTab === 'below_floor' ? 'bg-rose-700 text-white font-bold' : 'text-rose-700 hover:bg-rose-50'
+          }`}
+        >
+          <ShieldAlert className="w-3.5 h-3.5" />
+          <span>{'Below-Floor Sales'}</span>
+          {belowFloorApprovals.length > 0 && (
+            <span className="px-1.5 py-0.2 rounded-full bg-rose-100 text-rose-900 text-[10px] font-bold">
+              {belowFloorApprovals.length}
+            </span>
+          )}
         </button>
       </div>
 
@@ -1216,6 +1304,111 @@ export const ReportsView: React.FC = () => {
                     <tr>
                       <td colSpan={6} className="py-8 text-center text-xs text-slate-400">
                         No apparel variant sales found for this period.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Below Minimum Safe Price Audit Report Tab */}
+      {reportTab === 'below_floor' && (
+        <div className="space-y-4">
+          <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+            <div>
+              <h3 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
+                <ShieldAlert className="w-4 h-4 text-rose-600" />
+                <span>Below Minimum Safe Price Sales Audit</span>
+              </h3>
+              <p className="text-[11px] text-slate-500 mt-0.5">
+                Immutable log of POS sales authorized below product minimum safe price with Admin approval, reason, and variance.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 absolute left-2.5 top-2 text-slate-400" />
+                <input
+                  type="text"
+                  value={belowFloorSearch}
+                  onChange={e => setBelowFloorSearch(e.target.value)}
+                  placeholder="Search invoice, product, approver..."
+                  className="pl-8 pr-3 py-1.5 border border-slate-200 rounded-lg bg-slate-50/70"
+                />
+              </div>
+              <div className="px-3 py-1.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-900 font-semibold">
+                Total Floor Variance:{' '}
+                <span className="font-mono-num font-bold text-rose-700">
+                  {formatCurrency(belowFloorTotalLoss, lang)}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs min-w-[960px]">
+                <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
+                  <tr>
+                    <th className="px-3.5 py-3 font-semibold">Invoice No</th>
+                    <th className="px-3.5 py-3 font-semibold">Product Name</th>
+                    <th className="px-3.5 py-3 font-semibold text-center">Qty</th>
+                    <th className="px-3.5 py-3 font-semibold text-right">Min Safe Price</th>
+                    <th className="px-3.5 py-3 font-semibold text-right">Actual Price</th>
+                    <th className="px-3.5 py-3 font-semibold text-right">Variance / Loss</th>
+                    <th className="px-3.5 py-3 font-semibold">Reason for Approval</th>
+                    <th className="px-3.5 py-3 font-semibold">Approved By</th>
+                    <th className="px-3.5 py-3 font-semibold">Requested By</th>
+                    <th className="px-3.5 py-3 font-semibold">Approved At</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {filteredBelowFloorApprovals.map(rec => {
+                    const variance = Math.max(0, (rec.originalMinSafePrice - rec.actualSellingPrice) * rec.quantity);
+                    return (
+                      <tr key={rec.id} className="hover:bg-rose-50/30 transition-colors">
+                        <td className="px-3.5 py-3 font-mono font-bold text-[#0B2A6B]">
+                          {rec.invoiceNumber}
+                        </td>
+                        <td className="px-3.5 py-3 font-semibold text-slate-900">
+                          {rec.productName}
+                        </td>
+                        <td className="px-3.5 py-3 text-center font-mono-num font-bold text-slate-800">
+                          {rec.quantity}
+                        </td>
+                        <td className="px-3.5 py-3 text-right font-mono-num text-slate-600">
+                          {formatCurrency(rec.originalMinSafePrice, lang)}
+                        </td>
+                        <td className="px-3.5 py-3 text-right font-mono-num font-bold text-rose-700">
+                          {formatCurrency(rec.actualSellingPrice, lang)}
+                        </td>
+                        <td className="px-3.5 py-3 text-right font-mono-num font-bold text-rose-800">
+                          -{formatCurrency(variance, lang)}
+                        </td>
+                        <td className="px-3.5 py-3 text-slate-700 max-w-[220px]">
+                          {rec.reasonForApproval}
+                        </td>
+                        <td className="px-3.5 py-3 whitespace-nowrap">
+                          <div className="font-semibold text-slate-900">{rec.approvedByName}</div>
+                          <span className="text-[10px] uppercase px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 font-mono">
+                            {rec.approvedByRole}
+                          </span>
+                        </td>
+                        <td className="px-3.5 py-3 text-slate-600 whitespace-nowrap">
+                          {rec.requestedByName || '—'}
+                        </td>
+                        <td className="px-3.5 py-3 text-slate-500 font-mono text-[11px] whitespace-nowrap">
+                          {formatDate(rec.approvedAt || rec.createdAt, lang)}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                  {filteredBelowFloorApprovals.length === 0 && (
+                    <tr>
+                      <td colSpan={10} className="py-12 text-center text-slate-400 text-xs">
+                        No below-floor sales approvals recorded in selected range.
                       </td>
                     </tr>
                   )}

@@ -21,6 +21,7 @@ import {
 } from '../../utils/installmentUtils';
 import { printInstallmentPaymentReceipt } from '../../utils/installmentSlipExport';
 import { InstallmentSlipPreviewModal } from './InstallmentSlipPreviewModal';
+import { speakVoiceEvent } from '../../utils/voiceAssistant';
 import {
   AlertTriangle,
   CalendarClock,
@@ -442,6 +443,7 @@ export const InstallmentsView: React.FC = () => {
     // Mode: Brand-new Installment Sale
     if (!selectedCustomerId) {
       setCreateError('Please select or register a customer for installment sales.');
+      speakVoiceEvent('customer_required');
       return;
     }
     if (draftItems.length === 0) {

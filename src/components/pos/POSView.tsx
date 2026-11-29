@@ -71,9 +71,41 @@ import {
   playScanBeep,
   ScannedProductMatch,
 } from '../../utils/scannerLookup';
+import {
+  detectBelowFloorItems,
+  resetViolatedItemsToSafePrice,
+  buildApprovalPayloads,
+} from '../../utils/minPriceUtils';
+import { addDaysToIsoDate } from '../../utils/dueManagementUtils';
+import { belowFloorService } from '../../services/belowFloorService';
+import { speakVoiceEvent } from '../../utils/voiceAssistant';
+import { isSupabaseConfigured } from '../../lib/supabase';
 
 export const POSView: React.FC = () => {
-  const { products, categories: appCategories, customers, accounts, addCustomer, recordSale, settings, branches, activeBranchId, currentUserRole, user, isAdmin, currentEmployee, employees, addAuditLog, comboOffers, pendingPosSelection, setPendingPosSelection, createInstallmentAgreement } = useApp();
+  const {
+    products,
+    categories: appCategories,
+    customers,
+    accounts,
+    addCustomer,
+    recordSale,
+    settings,
+    branches,
+    activeBranchId,
+    activeBusinessId,
+    currentUserRole,
+    user,
+    isAdmin,
+    currentEmployee,
+    employees,
+    addAuditLog,
+    comboOffers,
+    pendingPosSelection,
+    setPendingPosSelection,
+    createInstallmentAgreement,
+    isOnline,
+    reloadBelowFloorApprovals,
+  } = useApp();
   const isBn = false;
   const lang = settings.language;
 
@@ -145,19 +177,27 @@ export const POSView: React.FC = () => {
   const [variantProduct, setVariantProduct] = useState<Product | null>(null);
   const [variantModalColorFilter, setVariantModalColorFilter] = useState<string>('all');
 
-  // Completed Invoice Modal & Optional Installment Plan
+  // Completed Invoice Modal, Credit Due Date & Optional Installment Plan
   const [completedSale, setCompletedSale] = useState<Sale | null>(null);
+  const [creditDueDate, setCreditDueDate] = useState<string>(() => addDaysToIsoDate(getTodayIsoDate(), 7));
   const [isInstallmentPlan, setIsInstallmentPlan] = useState(false);
   const [installmentDurationMonths, setInstallmentDurationMonths] = useState<InstallmentDurationMonths>(6);
   const [installmentFirstDueDate, setInstallmentFirstDueDate] = useState<string>(getDefaultFirstDueDate());
   const [completedInstallmentAgreement, setCompletedInstallmentAgreement] = useState<InstallmentAgreement | null>(null);
   const [isInstallmentSlipModalOpen, setIsInstallmentSlipModalOpen] = useState(false);
 
-  // Discount Protection & Admin Auth Modal
+  // Min Safe Price Protection & Server-Verified Admin Auth Modal
   const [isAdminAuthModalOpen, setIsAdminAuthModalOpen] = useState(false);
+  const [adminAuthMode, setAdminAuthMode] = useState<'pin' | 'credentials'>('pin');
   const [adminAuthPin, setAdminAuthPin] = useState('');
+  const [adminAuthEmail, setAdminAuthEmail] = useState('');
+  const [adminAuthPassword, setAdminAuthPassword] = useState('');
+  const [belowFloorReason, setBelowFloorReason] = useState('');
+  const [adminAuthLoading, setAdminAuthLoading] = useState(false);
   const [adminAuthError, setAdminAuthError] = useState<string | null>(null);
   const [approvedAdminName, setApprovedAdminName] = useState<string | null>(null);
+  const [approvedToken, setApprovedToken] = useState<string | null>(null);
+  const [approvedReasonText, setApprovedReasonText] = useState<string>('');
 
   // Applied Combo / Bundle Offers
   const [appliedOffers, setAppliedOffers] = useState<{ offerId: string; offerName: string; discountAmount: number; offerType: string }[]>([]);
@@ -314,6 +354,7 @@ export const POSView: React.FC = () => {
     if (!validation.valid) {
       const msg = validation.errors[0] || `Insufficient stock for combo "${offer.name}".`;
       showPosNotice('warning', msg);
+      speakVoiceEvent('stock_out');
       return { ok: false, message: msg };
     }
 
@@ -321,6 +362,7 @@ export const POSView: React.FC = () => {
     setComboCart(nextComboCart);
     const msg = `Added combo "${offer.name}" (Qty: ${newQty})`;
     showPosNotice('success', msg);
+    speakVoiceEvent('product_added');
     return { ok: true, message: msg };
   };
 
@@ -371,6 +413,7 @@ export const POSView: React.FC = () => {
     if (availableStock <= 0) {
       const msg = `${label} is currently out of stock!`;
       showPosNotice('warning', msg);
+      speakVoiceEvent('stock_out');
       return { ok: false, message: msg };
     }
 
@@ -442,6 +485,7 @@ export const POSView: React.FC = () => {
     if (!aggregateCheck.valid) {
       const msg = aggregateCheck.errors[0] || `Only ${availableStock} ${product.unit} available for ${label}!`;
       showPosNotice('warning', msg);
+      speakVoiceEvent('stock_out');
       return { ok: false, message: msg };
     }
 
@@ -454,6 +498,13 @@ export const POSView: React.FC = () => {
     setVariantProduct(null);
     const msg = `Added ${label} (Qty: ${nextQty})`;
     showPosNotice('success', msg);
+    const lowThreshold = variant?.minStockAlert ?? product.minStockAlert ?? 5;
+    const remainingAfterAdd = Math.max(0, availableStock - nextQty);
+    if (remainingAfterAdd <= lowThreshold) {
+      speakVoiceEvent('product_added', { followUpEvent: 'stock_low' });
+    } else {
+      speakVoiceEvent('product_added');
+    }
     return { ok: true, message: msg };
   };
 
@@ -570,6 +621,50 @@ export const POSView: React.FC = () => {
     pendingClientTxIdRef.current = null;
     cartRef.current = candidateRegular;
     setCart(candidateRegular);
+    setApprovedAdminName(null);
+    setApprovedToken(null);
+  };
+
+  // Inline Cart Unit Price & Discount Editors (per-product independent floor protection)
+  const updateCartItemPrice = (index: number, nextUnitPrice: number) => {
+    const cleanPrice = Math.max(0, Number.isFinite(nextUnitPrice) ? Math.round(nextUnitPrice * 100) / 100 : 0);
+    const next = cartRef.current.map((item, i) => {
+      if (i !== index) return item;
+      const lineTotal = Math.max(0, Math.round((cleanPrice * item.quantity - (item.discount || 0)) * 100) / 100);
+      return { ...item, unitPrice: cleanPrice, total: lineTotal };
+    });
+    pendingClientTxIdRef.current = null;
+    cartRef.current = next;
+    setCart(next);
+    setApprovedAdminName(null);
+    setApprovedToken(null);
+  };
+
+  const updateCartItemDiscount = (index: number, nextDiscount: number) => {
+    const cleanDisc = Math.max(0, Number.isFinite(nextDiscount) ? Math.round(nextDiscount * 100) / 100 : 0);
+    const next = cartRef.current.map((item, i) => {
+      if (i !== index) return item;
+      const maxLineGross = item.unitPrice * item.quantity;
+      const boundedDisc = Math.min(cleanDisc, maxLineGross);
+      const lineTotal = Math.max(0, Math.round((maxLineGross - boundedDisc) * 100) / 100);
+      return { ...item, discount: boundedDisc, total: lineTotal };
+    });
+    pendingClientTxIdRef.current = null;
+    cartRef.current = next;
+    setCart(next);
+    setApprovedAdminName(null);
+    setApprovedToken(null);
+  };
+
+  const handleAdjustSellingPricesToSafeFloor = () => {
+    const adjusted = resetViolatedItemsToSafePrice(cartRef.current, activeProducts);
+    pendingClientTxIdRef.current = null;
+    cartRef.current = adjusted;
+    setCart(adjusted);
+    setApprovedAdminName(null);
+    setApprovedToken(null);
+    setAdminAuthError(null);
+    showPosNotice('success', 'Selling prices adjusted to minimum safe floor.');
   };
 
   // Remove Item
@@ -578,6 +673,8 @@ export const POSView: React.FC = () => {
     const next = cartRef.current.filter((_, i) => i !== index);
     cartRef.current = next;
     setCart(next);
+    setApprovedAdminName(null);
+    setApprovedToken(null);
   };
 
   // Clear Cart
@@ -593,6 +690,10 @@ export const POSView: React.FC = () => {
     setMixedNagad('');
     setMixedBank('');
     setAppliedOffers([]);
+    setApprovedAdminName(null);
+    setApprovedToken(null);
+    setApprovedReasonText('');
+    setBelowFloorReason('');
     setIsClearCartConfirmOpen(false);
   };
 
@@ -730,10 +831,21 @@ export const POSView: React.FC = () => {
     return Math.round((regFloor + cmbFloor) * 100) / 100;
   }, [cart, comboCart, activeProducts]);
 
-  const isBelowSafeFloor = hasAnyCartItems && grandTotal < cartMinSafeFloor;
+  // Per-product independent Min Safe Price validation (Module 2)
+  const belowFloorViolations = useMemo(
+    () => detectBelowFloorItems(cart, activeProducts),
+    [cart, activeProducts]
+  );
+
+  const isBelowSafeFloor =
+    hasAnyCartItems && (belowFloorViolations.length > 0 || grandTotal < cartMinSafeFloor);
 
   // Complete Sale
-  const handleCompleteSale = async (adminNameOverride?: string) => {
+  const handleCompleteSale = async (
+    adminNameOverride?: string,
+    overrideToken?: string,
+    overrideReason?: string
+  ) => {
     if (isSubmittingSale || inFlightSubmitRef.current) return;
     if (!hasAnyCartItems) {
       showPosNotice('warning', 'Cart is empty!');
@@ -742,6 +854,12 @@ export const POSView: React.FC = () => {
 
     if (dueAmount > 0 && !selectedCustomerId) {
       showPosNotice('warning', 'Customer selection required for due/credit sales!');
+      speakVoiceEvent('customer_required');
+      return;
+    }
+
+    if (!isOnline && isSupabaseConfigured && settings.offlineSalesEnabled === false) {
+      showPosNotice('error', 'Offline POS sales are disabled by Administrator in Settings.');
       return;
     }
 
@@ -754,16 +872,33 @@ export const POSView: React.FC = () => {
     );
     if (!stockValidation.valid) {
       showPosNotice('error', stockValidation.errors[0] || 'Insufficient stock for one or more items in cart.');
+      speakVoiceEvent('stock_out');
       return;
     }
 
-    // Discount Protection Check: Prevent selling below break-even safe floor without Admin Authorization
-    let effectiveAdminApprover = adminNameOverride || approvedAdminName;
-    if (isBelowSafeFloor && !effectiveAdminApprover) {
+    // Min Safe Price & Break-Even Protection Check
+    const effectiveAdminApprover = adminNameOverride || approvedAdminName;
+    const effectiveToken = overrideToken || approvedToken;
+    const effectiveReason = (overrideReason ?? approvedReasonText ?? belowFloorReason).trim();
+
+    if (belowFloorViolations.length > 0) {
+      if (!effectiveAdminApprover || (!effectiveToken && isSupabaseConfigured && !isAdmin) || effectiveReason.length < 3) {
+        if (isAdmin) {
+          setAdminAuthError(null);
+          setIsAdminLossConfirmOpen(true);
+        } else {
+          setAdminAuthError(null);
+          setIsAdminAuthModalOpen(true);
+        }
+        return;
+      }
+    } else if (isBelowSafeFloor && !effectiveAdminApprover) {
       if (!isAdmin) {
+        setAdminAuthError(null);
         setIsAdminAuthModalOpen(true);
         return;
       } else {
+        setAdminAuthError(null);
         setIsAdminLossConfirmOpen(true);
         return;
       }
@@ -911,6 +1046,11 @@ export const POSView: React.FC = () => {
       const totalRecordedComboDiscount =
         Math.round((comboDiscountTotal + comboIncludedSavings) * 100) / 100;
 
+      const belowFloorPayloads =
+        belowFloorViolations.length > 0 && effectiveReason
+          ? buildApprovalPayloads(belowFloorViolations, effectiveReason)
+          : undefined;
+
       const saleRecord = await recordSale({
         clientTxId,
         customerId: selectedCustomer?.id,
@@ -927,6 +1067,11 @@ export const POSView: React.FC = () => {
         total: grandTotal,
         paid: actualPaid,
         due: dueAmount,
+        dueDate: dueAmount > 0 && !isInstallmentPlan ? creditDueDate || undefined : undefined,
+        discountAuthorizedBy: effectiveAdminApprover || undefined,
+        approvalToken: effectiveToken || undefined,
+        belowFloorReason: effectiveReason || undefined,
+        belowFloorApprovals: belowFloorPayloads,
         paymentMethod,
         payments,
         servedBy: staffDisplayName,
@@ -936,11 +1081,14 @@ export const POSView: React.FC = () => {
         employeeCode: matchedEmployee?.employeeCode,
         employeeName: staffDisplayName,
         branchId: activeBranchId,
-        notes: effectiveAdminApprover ? `${notes ? notes + ' | ' : ''}Discount approved by Admin: ${effectiveAdminApprover}` : notes,
+        notes: effectiveAdminApprover
+          ? `${notes ? notes + ' | ' : ''}Below-floor approved by ${effectiveAdminApprover}${effectiveReason ? ` (${effectiveReason})` : ''}`
+          : notes,
       });
 
       if (effectiveAdminApprover) {
-        addAuditLog('DISCOUNT_AUTHORIZED', 'sale', saleRecord.id, `Loss-making/deep discount authorized by Admin (${effectiveAdminApprover}) for Invoice ${saleRecord.invoiceNumber}`);
+        addAuditLog('DISCOUNT_AUTHORIZED', 'sale', saleRecord.id, `Below-floor sale authorized by Admin (${effectiveAdminApprover}) for Invoice ${saleRecord.invoiceNumber}`);
+        reloadBelowFloorApprovals().catch(() => {});
       }
 
       // If Installment Plan enabled for a due sale with a registered customer, create the agreement
@@ -978,13 +1126,18 @@ export const POSView: React.FC = () => {
       setSelectedCustomerId('');
       setNotes('');
       setApprovedAdminName(null);
+      setApprovedToken(null);
+      setApprovedReasonText('');
+      setBelowFloorReason('');
       setAppliedOffers([]);
       setIsInstallmentPlan(false);
+      setCreditDueDate(addDaysToIsoDate(getTodayIsoDate(), 7));
 
       // Open Invoice & Close mobile drawer
       setCompletedInstallmentAgreement(createdAgreement);
       setCompletedSale(saleRecord);
       setIsMobileCartOpen(false);
+      speakVoiceEvent('sale_success', { followUpEvent: 'invoice_created' });
     } catch (err: any) {
       showPosNotice('error', `Sale checkout failed: ${err.message || 'Database transaction error'}`);
     } finally {
@@ -1010,6 +1163,7 @@ export const POSView: React.FC = () => {
       setNewCustName('');
       setNewCustMobile('');
       setShowAddCustomerModal(false);
+      speakVoiceEvent('customer_saved');
     } catch (err: any) {
       showPosNotice('error', `Failed to add customer: ${err.message || 'Database error'}`);
     }
@@ -1617,63 +1771,114 @@ export const POSView: React.FC = () => {
                 variantId: item.variantId,
                 colorName: item.colorName,
               });
+            const itemFloor = Number(matchedProd?.minSalePrice || 0);
+            const itemViolation = belowFloorViolations.find(v => v.productId === item.productId && v.variantId === item.variantId);
             return (
             <div
               key={`${item.productId}-${item.variantId || 'base'}-${idx}`}
-              className="p-2 bg-slate-50/70 border border-slate-200 rounded-lg text-xs flex items-center justify-between gap-2"
+              className={`p-2 rounded-lg text-xs space-y-1.5 border ${
+                itemViolation
+                  ? 'bg-rose-50/70 border-rose-300'
+                  : 'bg-slate-50/70 border-slate-200'
+              }`}
             >
-              <ProductThumbnail
-                src={itemImg}
-                alt={item.productName}
-                colorHex={item.colorName ? inferColorHex(item.colorName) : undefined}
-                colorName={item.colorName}
-                size="xs"
-              />
-              <div className="flex-1 min-w-0">
-                <h5 className="font-semibold text-slate-900 truncate leading-tight">
-                  {item.productName}
-                </h5>
-                <div className="text-[10px] text-slate-600 flex items-center gap-2 mt-0.5">
-                  {item.variantDetails && (
-                    <span className="text-blue-700 font-medium">{item.variantDetails}</span>
-                  )}
-                  <span>@{formatCurrency(item.unitPrice, lang)}</span>
-                  {item.discount > 0 && (
-                    <span className="text-emerald-600">Discount: -৳{item.discount}</span>
-                  )}
+              <div className="flex items-center justify-between gap-2">
+                <ProductThumbnail
+                  src={itemImg}
+                  alt={item.productName}
+                  colorHex={item.colorName ? inferColorHex(item.colorName) : undefined}
+                  colorName={item.colorName}
+                  size="xs"
+                />
+                <div className="flex-1 min-w-0">
+                  <h5 className="font-semibold text-slate-900 truncate leading-tight">
+                    {item.productName}
+                  </h5>
+                  <div className="text-[10px] text-slate-600 flex items-center flex-wrap gap-1.5 mt-0.5">
+                    {item.variantDetails && (
+                      <span className="text-blue-700 font-medium">{item.variantDetails}</span>
+                    )}
+                    {itemFloor > 0 && (
+                      <span className="text-slate-500">Min Safe: ৳{itemFloor}</span>
+                    )}
+                    {itemViolation && (
+                      <span className="text-rose-700 font-bold">
+                        Below Safe (-৳{itemViolation.shortfallTotal})
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                {/* Quantity Controls */}
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => updateQuantity(idx, item.quantity - 1)}
+                    className="w-5 h-5 rounded bg-white border border-slate-200 flex items-center justify-center text-slate-600 hover:bg-slate-100 transition-colors"
+                  >
+                    <Minus className="w-3 h-3" />
+                  </button>
+                  <span className="w-6 text-center font-bold font-mono-num text-xs">
+                    {toBnNumber(item.quantity)}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => updateQuantity(idx, item.quantity + 1)}
+                    className="w-5 h-5 rounded bg-white border border-slate-200 flex items-center justify-center text-slate-600 hover:bg-slate-100 transition-colors"
+                  >
+                    <Plus className="w-3 h-3" />
+                  </button>
+                </div>
+
+                {/* Line Total & Remove */}
+                <div className="text-right pl-1">
+                  <span className="font-bold font-mono-num text-slate-900 block">
+                    {formatCurrency(item.total, lang)}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => removeFromCart(idx)}
+                    className="text-rose-500 hover:text-rose-700 p-0.5 transition-colors"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
                 </div>
               </div>
 
-              {/* Quantity Controls */}
-              <div className="flex items-center gap-1">
-                <button
-                  onClick={() => updateQuantity(idx, item.quantity - 1)}
-                  className="w-5 h-5 rounded bg-white border border-slate-200 flex items-center justify-center text-slate-600 hover:bg-slate-100 transition-colors"
-                >
-                  <Minus className="w-3 h-3" />
-                </button>
-                <span className="w-6 text-center font-bold font-mono-num text-xs">
-                  {toBnNumber(item.quantity)}
-                </span>
-                <button
-                  onClick={() => updateQuantity(idx, item.quantity + 1)}
-                  className="w-5 h-5 rounded bg-white border border-slate-200 flex items-center justify-center text-slate-600 hover:bg-slate-100 transition-colors"
-                >
-                  <Plus className="w-3 h-3" />
-                </button>
-              </div>
-
-              {/* Line Total & Remove */}
-              <div className="text-right pl-2">
-                <span className="font-bold font-mono-num text-slate-900 block">
-                  {formatCurrency(item.total, lang)}
-                </span>
-                <button
-                  onClick={() => removeFromCart(idx)}
-                  className="text-rose-500 hover:text-rose-700 p-0.5 transition-colors"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                </button>
+              {/* Inline Price & Item Discount Editor */}
+              <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-200/70 text-[10px]">
+                <label className="flex items-center gap-1 text-slate-600">
+                  <span>Price:</span>
+                  <input
+                    type="number"
+                    min="0"
+                    step="any"
+                    value={item.unitPrice}
+                    onChange={e => updateCartItemPrice(idx, Number(e.target.value) || 0)}
+                    className="w-16 px-1.5 py-0.5 rounded border border-slate-200 bg-white font-mono-num font-semibold text-right text-slate-800 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                  />
+                </label>
+                <label className="flex items-center gap-1 text-slate-600">
+                  <span>Disc (৳):</span>
+                  <input
+                    type="number"
+                    min="0"
+                    step="any"
+                    value={item.discount || ''}
+                    placeholder="0"
+                    onChange={e => updateCartItemDiscount(idx, Number(e.target.value) || 0)}
+                    className="w-14 px-1.5 py-0.5 rounded border border-slate-200 bg-white font-mono-num font-semibold text-right text-slate-800 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                  />
+                </label>
+                {itemViolation && (
+                  <button
+                    type="button"
+                    onClick={handleAdjustSellingPricesToSafeFloor}
+                    className="px-1.5 py-0.5 rounded bg-rose-600 text-white font-bold hover:bg-rose-700"
+                  >
+                    Fix Floor
+                  </button>
+                )}
               </div>
             </div>
             );
@@ -1737,7 +1942,67 @@ export const POSView: React.FC = () => {
               <span className="font-mono-num text-emerald-700 text-base">{formatCurrency(grandTotal, lang)}</span>
             </div>
 
-            {isBelowSafeFloor && (
+            {!isOnline && (
+              <div className="p-2 bg-amber-50 border border-amber-300 rounded-lg text-amber-900 text-[11px] font-semibold flex items-start gap-1.5 mt-1">
+                <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0 mt-0.5" />
+                <span>
+                  {settings.offlineSalesEnabled === false
+                    ? 'Offline Mode — Offline sales are disabled by Administrator in Settings.'
+                    : 'Offline Mode — Stock quantities are locally cached and may differ from other counters until synchronized.'}
+                </span>
+              </div>
+            )}
+
+            {belowFloorViolations.length > 0 && (
+              <div className="p-2.5 bg-rose-50 border border-rose-300 rounded-lg text-rose-900 text-[11px] space-y-2 mt-1">
+                <div className="flex items-start gap-1.5 font-bold text-rose-800">
+                  <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                  <span>WARNING: Selling price is below the minimum safe price.</span>
+                </div>
+                <div className="space-y-1 pl-5 text-[10.5px]">
+                  {belowFloorViolations.map(v => (
+                    <div key={v.lineKey} className="flex justify-between gap-2 text-rose-800">
+                      <span className="truncate font-semibold">{v.productName}</span>
+                      <span className="font-mono-num shrink-0">
+                        ৳{v.actualUnitPrice} &lt; Safe ৳{v.minSafePrice}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+                {approvedAdminName ? (
+                  <div className="pl-5 text-emerald-700 font-bold flex items-center gap-1">
+                    <ShieldCheck className="w-3.5 h-3.5" />
+                    <span>Approved by {approvedAdminName}</span>
+                  </div>
+                ) : (
+                  <div className="flex flex-wrap gap-1.5 pl-5">
+                    <button
+                      type="button"
+                      onClick={clearCart}
+                      className="px-2 py-1 rounded bg-white border border-rose-300 text-rose-700 font-bold hover:bg-rose-100"
+                    >
+                      Cancel Sale
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleAdjustSellingPricesToSafeFloor}
+                      className="px-2 py-1 rounded bg-amber-500 text-slate-950 font-bold hover:bg-amber-400"
+                    >
+                      Adjust Selling Price
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => (isAdmin ? setIsAdminLossConfirmOpen(true) : setIsAdminAuthModalOpen(true))}
+                      className="px-2 py-1 rounded bg-rose-600 text-white font-bold hover:bg-rose-700"
+                    >
+                      Request Admin Approval
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {belowFloorViolations.length === 0 && isBelowSafeFloor && (
               <div className="p-2 bg-rose-50 border border-rose-200 rounded-lg text-rose-800 text-[11px] font-semibold flex items-center gap-1.5 mt-1">
                 <AlertTriangle className="w-3.5 h-3.5 text-rose-600 shrink-0" />
                 <span>
@@ -1892,6 +2157,21 @@ export const POSView: React.FC = () => {
                 <span>{'Pending Due:'}</span>
                 <span className="font-mono-num">{formatCurrency(dueAmount, lang)}</span>
               </div>
+
+              {selectedCustomerId && !isInstallmentPlan && (
+                <div className="flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg border border-amber-200 bg-amber-50/70">
+                  <label className="text-[11px] font-bold text-amber-900 flex items-center gap-1">
+                    <CalendarClock className="w-3.5 h-3.5 text-amber-700" />
+                    <span>Payment Due Date:</span>
+                  </label>
+                  <input
+                    type="date"
+                    value={creditDueDate}
+                    onChange={e => setCreditDueDate(e.target.value)}
+                    className="px-2 py-0.5 text-[11px] border border-amber-300 rounded bg-white font-semibold text-slate-800"
+                  />
+                </div>
+              )}
 
               {selectedCustomerId && (
                 <div className="p-2 rounded-lg border border-blue-200 bg-blue-50/70 space-y-1.5">
@@ -2286,10 +2566,14 @@ export const POSView: React.FC = () => {
                         variantId: item.variantId,
                         colorName: item.colorName,
                       });
+                    const itemFloor = Number(matchedProd?.minSalePrice || 0);
+                    const itemViolation = belowFloorViolations.find(v => v.productId === item.productId && v.variantId === item.variantId);
                     return (
                     <div
                       key={`mobile-${item.productId}-${item.variantId || 'base'}-${idx}`}
-                      className="p-2.5 bg-white border border-slate-200 rounded-xl text-xs flex flex-col gap-2 shadow-2xs"
+                      className={`p-2.5 bg-white border rounded-xl text-xs flex flex-col gap-2 shadow-2xs ${
+                        itemViolation ? 'border-rose-300 bg-rose-50/40' : 'border-slate-200'
+                      }`}
                     >
                       <div className="flex items-start justify-between gap-2">
                         <ProductThumbnail
@@ -2303,15 +2587,17 @@ export const POSView: React.FC = () => {
                           <h5 className="font-semibold text-slate-900 leading-snug">
                             {item.productName}
                           </h5>
-                          <div className="text-[11px] text-slate-500 flex items-center gap-2 mt-0.5">
+                          <div className="text-[11px] text-slate-500 flex items-center flex-wrap gap-1.5 mt-0.5">
                             {item.variantDetails && (
                               <span className="text-blue-700 bg-blue-50 px-1.5 py-0.5 rounded font-medium text-[10px]">
                                 {item.variantDetails}
                               </span>
                             )}
-                            <span>@{formatCurrency(item.unitPrice, lang)}</span>
-                            {item.discount > 0 && (
-                              <span className="text-emerald-600 font-medium">-৳{item.discount}</span>
+                            {itemFloor > 0 && <span>Min Safe: ৳{itemFloor}</span>}
+                            {itemViolation && (
+                              <span className="text-rose-700 font-bold">
+                                Below Safe Floor!
+                              </span>
                             )}
                           </div>
                         </div>
@@ -2324,6 +2610,33 @@ export const POSView: React.FC = () => {
                         >
                           <Trash2 className="w-4 h-4" />
                         </button>
+                      </div>
+
+                      {/* Inline Unit Price & Discount Editors (Mobile) */}
+                      <div className="grid grid-cols-2 gap-2 text-[11px] pt-1 border-t border-slate-100">
+                        <label className="flex flex-col gap-0.5 text-slate-600">
+                          <span className="text-[10px]">Unit Price (৳)</span>
+                          <input
+                            type="number"
+                            min="0"
+                            step="any"
+                            value={item.unitPrice}
+                            onChange={e => updateCartItemPrice(idx, Number(e.target.value) || 0)}
+                            className="w-full py-1 px-2 border border-slate-200 rounded-lg bg-slate-50 font-mono-num font-bold text-slate-900"
+                          />
+                        </label>
+                        <label className="flex flex-col gap-0.5 text-slate-600">
+                          <span className="text-[10px]">Discount (৳)</span>
+                          <input
+                            type="number"
+                            min="0"
+                            step="any"
+                            value={item.discount || ''}
+                            placeholder="0"
+                            onChange={e => updateCartItemDiscount(idx, Number(e.target.value) || 0)}
+                            className="w-full py-1 px-2 border border-slate-200 rounded-lg bg-slate-50 font-mono-num font-bold text-slate-900"
+                          />
+                        </label>
                       </div>
 
                       {/* Quantity & Item Total Row */}
@@ -2650,6 +2963,63 @@ export const POSView: React.FC = () => {
                   <div className="flex justify-between text-xs font-bold text-rose-700 bg-rose-50 border border-rose-200 px-3 py-2 rounded-xl">
                     <span>Pending Due Amount:</span>
                     <span className="font-mono-num">{formatCurrency(dueAmount, lang)}</span>
+                  </div>
+                )}
+
+                {dueAmount > 0 && selectedCustomerId && !isInstallmentPlan && (
+                  <div className="p-3 rounded-xl border border-amber-200 bg-amber-50/70 flex items-center justify-between gap-2">
+                    <label className="text-xs font-bold text-amber-900 flex items-center gap-1.5">
+                      <CalendarClock className="w-4 h-4 text-amber-700" />
+                      <span>Payment Due Date</span>
+                    </label>
+                    <input
+                      type="date"
+                      value={creditDueDate}
+                      onChange={e => setCreditDueDate(e.target.value)}
+                      className="p-1.5 border border-amber-300 rounded-lg bg-white text-xs font-semibold"
+                    />
+                  </div>
+                )}
+
+                {belowFloorViolations.length > 0 && (
+                  <div className="p-3 rounded-xl border border-rose-300 bg-rose-50 space-y-2 text-rose-900">
+                    <div className="flex items-start gap-1.5 text-xs font-bold text-rose-800">
+                      <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                      <span>WARNING: Selling price is below the minimum safe price.</span>
+                    </div>
+                    <div className="space-y-1 text-[11px]">
+                      {belowFloorViolations.map(v => (
+                        <div key={v.lineKey} className="flex justify-between gap-2">
+                          <span className="font-semibold truncate">{v.productName}</span>
+                          <span className="font-mono-num shrink-0">৳{v.actualUnitPrice} &lt; Safe ৳{v.minSafePrice}</span>
+                        </div>
+                      ))}
+                    </div>
+                    {!approvedAdminName && (
+                      <div className="flex flex-wrap gap-1.5">
+                        <button
+                          type="button"
+                          onClick={clearCart}
+                          className="px-2.5 py-1.5 rounded-lg bg-white border border-rose-300 text-rose-700 font-bold text-[11px]"
+                        >
+                          Cancel Sale
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleAdjustSellingPricesToSafeFloor}
+                          className="px-2.5 py-1.5 rounded-lg bg-amber-500 text-slate-950 font-bold text-[11px]"
+                        >
+                          Adjust Selling Price
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => (isAdmin ? setIsAdminLossConfirmOpen(true) : setIsAdminAuthModalOpen(true))}
+                          className="px-2.5 py-1.5 rounded-lg bg-rose-600 text-white font-bold text-[11px]"
+                        >
+                          Request Admin Approval
+                        </button>
+                      </div>
+                    )}
                   </div>
                 )}
 
@@ -3004,7 +3374,7 @@ export const POSView: React.FC = () => {
         onClose={() => setIsInstallmentSlipModalOpen(false)}
       />
 
-      {/* Admin Authorization Modal for Discount Protection */}
+      {/* Server-Verified Admin Authorization Modal for Below-Floor Selling Protection */}
       {isAdminAuthModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
           <div className="bg-white rounded-2xl shadow-xl border border-rose-200 w-full max-w-md p-5 space-y-4">
@@ -3018,7 +3388,7 @@ export const POSView: React.FC = () => {
                     Admin Authorization Required
                   </h3>
                   <span className="text-[11px] text-rose-600 font-semibold">
-                    Loss-Making Sale Protection
+                    WARNING: Selling price is below the minimum safe price.
                   </span>
                 </div>
               </div>
@@ -3028,6 +3398,7 @@ export const POSView: React.FC = () => {
                   setIsAdminAuthModalOpen(false);
                   setAdminAuthError(null);
                   setAdminAuthPin('');
+                  setAdminAuthPassword('');
                 }}
                 className="text-slate-400 hover:text-slate-600"
               >
@@ -3037,17 +3408,27 @@ export const POSView: React.FC = () => {
 
             <div className="space-y-3 text-xs">
               <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl space-y-1.5 text-rose-900">
-                <div className="flex justify-between font-semibold">
-                  <span>Grand Total Offered:</span>
-                  <span className="font-mono-num font-bold text-rose-700">{formatCurrency(grandTotal, lang)}</span>
-                </div>
-                <div className="flex justify-between text-slate-700">
-                  <span>Break-even Safe Floor:</span>
-                  <span className="font-mono-num font-bold">{formatCurrency(cartMinSafeFloor, lang)}</span>
-                </div>
-                <p className="text-[11px] text-rose-700 pt-1 border-t border-rose-200">
-                  This transaction is priced below product landed costs and shop operating expenses. An authorized store manager or owner must approve this sale.
-                </p>
+                {belowFloorViolations.length > 0 ? (
+                  belowFloorViolations.map(v => (
+                    <div key={v.lineKey} className="flex justify-between font-semibold">
+                      <span className="truncate">{v.productName} ({v.quantity}×):</span>
+                      <span className="font-mono-num text-rose-700">
+                        ৳{v.actualUnitPrice} &lt; Safe ৳{v.minSafePrice}
+                      </span>
+                    </div>
+                  ))
+                ) : (
+                  <>
+                    <div className="flex justify-between font-semibold">
+                      <span>Grand Total Offered:</span>
+                      <span className="font-mono-num font-bold text-rose-700">{formatCurrency(grandTotal, lang)}</span>
+                    </div>
+                    <div className="flex justify-between text-slate-700">
+                      <span>Break-even Safe Floor:</span>
+                      <span className="font-mono-num font-bold">{formatCurrency(cartMinSafeFloor, lang)}</span>
+                    </div>
+                  </>
+                )}
               </div>
 
               {adminAuthError && (
@@ -3058,52 +3439,183 @@ export const POSView: React.FC = () => {
 
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">
-                  Enter Admin Authorization PIN or Master Password
+                  Reason for Below-Floor Approval *
                 </label>
                 <input
-                  type="password"
-                  value={adminAuthPin}
+                  type="text"
+                  value={belowFloorReason}
                   onChange={e => {
-                    setAdminAuthPin(e.target.value);
+                    setBelowFloorReason(e.target.value);
                     setAdminAuthError(null);
                   }}
-                  placeholder="Admin PIN (default: 1234 or Admin Password)"
-                  className="w-full p-2.5 border border-slate-200 rounded-lg font-mono text-center tracking-widest text-sm focus:outline-none focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500"
+                  placeholder="e.g. Damaged packaging, VIP customer match, clearance..."
+                  className="w-full p-2 border border-slate-200 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500"
                 />
               </div>
+
+              <div className="grid grid-cols-2 gap-1.5 p-1 bg-slate-100 rounded-lg">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAdminAuthMode('pin');
+                    setAdminAuthError(null);
+                  }}
+                  className={`py-1.5 rounded-md text-xs font-bold transition-colors ${
+                    adminAuthMode === 'pin' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
+                  }`}
+                >
+                  Admin Override PIN
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAdminAuthMode('credentials');
+                    setAdminAuthError(null);
+                  }}
+                  className={`py-1.5 rounded-md text-xs font-bold transition-colors ${
+                    adminAuthMode === 'credentials' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
+                  }`}
+                >
+                  Admin Login
+                </button>
+              </div>
+
+              {adminAuthMode === 'pin' ? (
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    Server-Verified Admin PIN
+                  </label>
+                  <input
+                    type="password"
+                    value={adminAuthPin}
+                    onChange={e => {
+                      setAdminAuthPin(e.target.value);
+                      setAdminAuthError(null);
+                    }}
+                    placeholder="Enter configured Admin Override PIN"
+                    className="w-full p-2.5 border border-slate-200 rounded-lg font-mono text-center tracking-widest text-sm focus:outline-none focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500"
+                  />
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">Admin Email</label>
+                    <input
+                      type="email"
+                      value={adminAuthEmail}
+                      onChange={e => {
+                        setAdminAuthEmail(e.target.value);
+                        setAdminAuthError(null);
+                      }}
+                      placeholder="admin@store.com"
+                      className="w-full p-2 border border-slate-200 rounded-lg text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">Admin Password</label>
+                    <input
+                      type="password"
+                      value={adminAuthPassword}
+                      onChange={e => {
+                        setAdminAuthPassword(e.target.value);
+                        setAdminAuthError(null);
+                      }}
+                      placeholder="Enter Super Admin password"
+                      className="w-full p-2 border border-slate-200 rounded-lg text-xs"
+                    />
+                  </div>
+                </div>
+              )}
             </div>
 
-            <div className="flex justify-end gap-2 pt-2 border-t">
+            <div className="flex flex-wrap justify-end gap-2 pt-2 border-t">
               <button
                 type="button"
                 onClick={() => {
                   setIsAdminAuthModalOpen(false);
                   setAdminAuthError(null);
                   setAdminAuthPin('');
+                  setAdminAuthPassword('');
+                  handleAdjustSellingPricesToSafeFloor();
                 }}
-                className="px-3.5 py-1.5 text-xs text-slate-600 hover:bg-slate-100 rounded-lg font-medium"
+                className="px-3 py-1.5 text-xs bg-amber-100 text-amber-900 hover:bg-amber-200 rounded-lg font-bold"
+              >
+                Adjust Selling Price
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsAdminAuthModalOpen(false);
+                  setAdminAuthError(null);
+                  setAdminAuthPin('');
+                  setAdminAuthPassword('');
+                }}
+                className="px-3 py-1.5 text-xs text-slate-600 hover:bg-slate-100 rounded-lg font-medium"
               >
                 Cancel Sale
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  const configuredPin = settings.adminAuthorizationPin?.trim() || '1234';
-                  if (adminAuthPin.trim() === configuredPin) {
-                    const approverName = user?.user_metadata?.full_name || 'Admin Authorized';
-                    setApprovedAdminName(approverName);
-                    setIsAdminAuthModalOpen(false);
-                    setAdminAuthPin('');
-                    setAdminAuthError(null);
-                    handleCompleteSale(approverName);
-                  } else {
-                    setAdminAuthError('Invalid Admin Authorization PIN. Please contact store owner.');
+                disabled={adminAuthLoading}
+                onClick={async () => {
+                  const cleanReason = belowFloorReason.trim();
+                  if (cleanReason.length < 3) {
+                    setAdminAuthError('Please enter a valid approval reason (at least 3 characters).');
+                    return;
+                  }
+                  if (isSupabaseConfigured && !isOnline) {
+                    setAdminAuthError('Server connection required to verify Admin PIN/credentials for below-floor sales.');
+                    return;
+                  }
+                  setAdminAuthLoading(true);
+                  setAdminAuthError(null);
+                  try {
+                    const requesterName = currentEmployee?.name || user?.email?.split('@')[0] || 'Staff';
+                    if (isSupabaseConfigured) {
+                      const issued =
+                        adminAuthMode === 'pin'
+                          ? await belowFloorService.issueApprovalTokenWithPin(
+                              activeBusinessId,
+                              adminAuthPin,
+                              requesterName
+                            )
+                          : await belowFloorService.issueApprovalTokenWithAdminCredentials(
+                              activeBusinessId,
+                              adminAuthEmail,
+                              adminAuthPassword,
+                              requesterName
+                            );
+                      setApprovedAdminName(issued.approvedByName);
+                      setApprovedToken(issued.approvalToken || null);
+                      setApprovedReasonText(cleanReason);
+                      setIsAdminAuthModalOpen(false);
+                      setAdminAuthPin('');
+                      setAdminAuthPassword('');
+                      handleCompleteSale(issued.approvedByName, issued.approvalToken, cleanReason);
+                    } else {
+                      // Local/demo mode fallback only when Supabase is unconfigured
+                      const configuredPin = settings.adminAuthorizationPin?.trim();
+                      if (!configuredPin || adminAuthPin.trim() !== configuredPin) {
+                        setAdminAuthError('Invalid Admin Authorization PIN configured in Settings.');
+                        return;
+                      }
+                      const approverName = user?.user_metadata?.full_name || 'Admin Authorized';
+                      setApprovedAdminName(approverName);
+                      setApprovedReasonText(cleanReason);
+                      setIsAdminAuthModalOpen(false);
+                      setAdminAuthPin('');
+                      handleCompleteSale(approverName, undefined, cleanReason);
+                    }
+                  } catch (err: any) {
+                    setAdminAuthError(err?.message || 'Admin authorization failed.');
+                  } finally {
+                    setAdminAuthLoading(false);
                   }
                 }}
-                className="px-4 py-1.5 text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 rounded-lg shadow-xs transition-colors flex items-center gap-1.5"
+                className="px-4 py-1.5 text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 rounded-lg shadow-xs transition-colors flex items-center gap-1.5 disabled:opacity-50"
               >
                 <ShieldCheck className="w-3.5 h-3.5" />
-                <span>Approve &amp; Complete Sale</span>
+                <span>{adminAuthLoading ? 'Verifying...' : 'Approve & Complete Sale'}</span>
               </button>
             </div>
           </div>
@@ -3138,7 +3650,7 @@ export const POSView: React.FC = () => {
         </div>
       )}
 
-      {/* Admin Loss-Making Sale Override Confirmation Modal */}
+      {/* Admin Loss-Making / Below-Floor Override Confirmation Modal */}
       {isAdminLossConfirmOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
           <div className="bg-white rounded-2xl shadow-xl border border-rose-200 w-full max-w-md p-5 space-y-4">
@@ -3147,39 +3659,100 @@ export const POSView: React.FC = () => {
                 <AlertTriangle className="w-4 h-4" />
               </div>
               <div>
-                <h3 className="font-bold text-sm text-slate-900">Confirm Below Safe Floor Sale</h3>
-                <span className="text-[11px] text-rose-600 font-semibold">Admin Authorization</span>
+                <h3 className="font-bold text-sm text-slate-900">
+                  WARNING: Selling price is below the minimum safe price.
+                </h3>
+                <span className="text-[11px] text-rose-600 font-semibold">Admin Approval &amp; Audit Reason</span>
               </div>
             </div>
             <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl space-y-1 text-xs text-rose-900">
-              <div className="flex justify-between">
+              {belowFloorViolations.map(v => (
+                <div key={v.lineKey} className="flex justify-between font-semibold">
+                  <span className="truncate">{v.productName}:</span>
+                  <span className="font-mono-num">৳{v.actualUnitPrice} &lt; Safe ৳{v.minSafePrice}</span>
+                </div>
+              ))}
+              <div className="flex justify-between pt-1 border-t border-rose-200">
                 <span>Grand Total:</span>
                 <span className="font-mono-num font-bold">{formatCurrency(grandTotal, lang)}</span>
               </div>
-              <div className="flex justify-between">
-                <span>Safe Break-even Floor:</span>
-                <span className="font-mono-num font-bold">{formatCurrency(cartMinSafeFloor, lang)}</span>
-              </div>
             </div>
-            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+
+            {adminAuthError && (
+              <div className="p-2 bg-rose-100 text-rose-800 rounded-lg text-xs font-semibold">
+                {adminAuthError}
+              </div>
+            )}
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Reason for Approval *
+              </label>
+              <input
+                type="text"
+                value={belowFloorReason}
+                onChange={e => {
+                  setBelowFloorReason(e.target.value);
+                  setAdminAuthError(null);
+                }}
+                placeholder="Enter reason for selling below minimum safe price..."
+                className="w-full p-2 border border-slate-200 rounded-lg text-xs"
+              />
+            </div>
+
+            <div className="flex flex-wrap justify-end gap-2 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => {
+                  setIsAdminLossConfirmOpen(false);
+                  handleAdjustSellingPricesToSafeFloor();
+                }}
+                className="px-3 py-1.5 text-xs bg-amber-100 text-amber-900 hover:bg-amber-200 rounded-lg font-bold"
+              >
+                Adjust Selling Price
+              </button>
               <button
                 type="button"
                 onClick={() => setIsAdminLossConfirmOpen(false)}
                 className="px-3.5 py-1.5 text-xs text-slate-600 hover:bg-slate-100 rounded-lg font-medium"
               >
-                Cancel
+                Cancel Sale
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  const approver = user?.user_metadata?.full_name || 'Admin';
-                  setApprovedAdminName(approver);
-                  setIsAdminLossConfirmOpen(false);
-                  handleCompleteSale(approver);
+                disabled={adminAuthLoading}
+                onClick={async () => {
+                  const cleanReason = belowFloorReason.trim();
+                  if (cleanReason.length < 3) {
+                    setAdminAuthError('Please enter a valid approval reason (at least 3 characters).');
+                    return;
+                  }
+                  const approver = currentEmployee?.name || user?.user_metadata?.full_name || 'Admin';
+                  setAdminAuthLoading(true);
+                  try {
+                    let token: string | undefined;
+                    if (isSupabaseConfigured && isOnline) {
+                      const issued = await belowFloorService.issueApprovalTokenWithPin(
+                        activeBusinessId,
+                        undefined,
+                        approver
+                      );
+                      token = issued.approvalToken;
+                    }
+                    setApprovedAdminName(approver);
+                    setApprovedToken(token || null);
+                    setApprovedReasonText(cleanReason);
+                    setIsAdminLossConfirmOpen(false);
+                    handleCompleteSale(approver, token, cleanReason);
+                  } catch (err: any) {
+                    setAdminAuthError(err?.message || 'Failed to authorize below-floor sale.');
+                  } finally {
+                    setAdminAuthLoading(false);
+                  }
                 }}
-                className="px-4 py-1.5 text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 rounded-lg cursor-pointer"
+                className="px-4 py-1.5 text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 rounded-lg cursor-pointer disabled:opacity-50"
               >
-                Authorize &amp; Complete Sale
+                {adminAuthLoading ? 'Authorizing...' : 'Approve & Complete Sale'}
               </button>
             </div>
           </div>

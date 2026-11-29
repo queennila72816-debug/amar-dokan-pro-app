@@ -24,6 +24,9 @@ import {
   saveShopLogo,
 } from '../../utils/printEngine';
 import { PrintPreviewModal } from '../printing/PrintPreviewModal';
+import { VoiceAssistantSettingsSection } from './VoiceAssistantSettingsSection';
+import { belowFloorService } from '../../services/belowFloorService';
+import { isValidUuid } from '../../lib/supabase';
 import { isSalesmanOrCashierRole, normalizeRoleKey, roleKeyToLegacyUserRole } from '../../utils/rbacDefaults';
 import {
   Settings,
@@ -57,7 +60,33 @@ import {
   FileText,
 } from 'lucide-react';
 
-type SettingsSectionTab = 'all' | 'stores' | 'profile' | 'advanced' | 'sync';
+type SettingsSectionTab = 'all' | 'stores' | 'profile' | 'advanced' | 'voice' | 'sync';
+
+class VoiceSettingsErrorBoundary extends React.Component<
+  { children: React.ReactNode },
+  { hasError: boolean }
+> {
+  constructor(props: { children: React.ReactNode }) {
+    super(props);
+    this.state = { hasError: false };
+  }
+
+  static getDerivedStateFromError(): { hasError: boolean } {
+    return { hasError: true };
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <section className="bg-white dark:bg-[#101B35] rounded-xl border border-amber-200 dark:border-amber-500/30 p-4 text-xs text-amber-800 dark:text-amber-200 flex items-center gap-2">
+          <AlertTriangle className="w-4 h-4 shrink-0" />
+          <span>Voice Assistant settings are temporarily unavailable on this browser. All other settings remain active.</span>
+        </section>
+      );
+    }
+    return this.props.children;
+  }
+}
 
 interface EditStoreModalState {
   businessId: string;
@@ -111,6 +140,8 @@ export const SettingsView: React.FC = () => {
     setAutoSyncEnabled,
     isOnline,
     syncNow,
+    pendingOfflineCount,
+    setOfflineSyncModalOpen,
   } = useApp();
 
   const canEditSettings =
@@ -159,9 +190,10 @@ export const SettingsView: React.FC = () => {
   const [strictDiscountProtection, setStrictDiscountProtection] = useState<boolean>(
     Boolean(settings.strictDiscountProtection)
   );
-  const [adminAuthorizationPin, setAdminAuthorizationPin] = useState<string>(
-    settings.adminAuthorizationPin || ''
+  const [offlineSalesEnabled, setOfflineSalesEnabled] = useState<boolean>(
+    settings.offlineSalesEnabled !== false
   );
+  const [adminAuthorizationPin, setAdminAuthorizationPin] = useState<string>('');
 
   const [printerSettings, setPrinterSettings] = useState<PrinterSettings>(() =>
     getPrinterSettings(settings)
@@ -213,7 +245,8 @@ export const SettingsView: React.FC = () => {
     setDefaultExpectedMonthlyUnits(settings.defaultExpectedMonthlyUnits ?? 300);
     setDefaultTargetMarginPercent(settings.defaultTargetMarginPercent ?? 25);
     setStrictDiscountProtection(Boolean(settings.strictDiscountProtection));
-    setAdminAuthorizationPin(settings.adminAuthorizationPin || '');
+    setOfflineSalesEnabled(settings.offlineSalesEnabled !== false);
+    setAdminAuthorizationPin('');
     setPrinterSettings(getPrinterSettings(settings));
   }, [settings, activeBusinessId]);
 
@@ -249,6 +282,12 @@ export const SettingsView: React.FC = () => {
       return;
     }
 
+    const cleanPin = adminAuthorizationPin.trim();
+    if (cleanPin && cleanPin.length < 4) {
+      showFeedback('error', 'Admin Override PIN must be at least 4 characters.');
+      return;
+    }
+
     const syncedPrinter: PrinterSettings = {
       ...printerSettings,
       invoicePaperSize: invoiceFormat,
@@ -261,6 +300,18 @@ export const SettingsView: React.FC = () => {
     saveShopLogo(logoUrl, activeBusinessId);
 
     try {
+      let hasPinAfterSave = Boolean(settings.hasAdminOverridePin || cleanPin);
+      if (isSupabaseConfigured && isValidUuid(activeBusinessId)) {
+        const res = await belowFloorService.saveProtectionSettings(activeBusinessId, {
+          strictDiscountProtection,
+          offlineSalesEnabled,
+          overridePin: cleanPin || undefined,
+        });
+        if (res) {
+          hasPinAfterSave = res.hasAdminOverridePin;
+        }
+      }
+
       await updateSettings({
         shopName: shopName.trim(),
         ownerName: ownerName.trim(),
@@ -283,9 +334,12 @@ export const SettingsView: React.FC = () => {
         defaultExpectedMonthlyUnits: Math.max(1, Number(defaultExpectedMonthlyUnits) || 300),
         defaultTargetMarginPercent: Math.max(0, Number(defaultTargetMarginPercent) || 0),
         strictDiscountProtection,
-        adminAuthorizationPin: adminAuthorizationPin.trim(),
+        offlineSalesEnabled,
+        hasAdminOverridePin: hasPinAfterSave,
+        ...(!isSupabaseConfigured && cleanPin ? { adminAuthorizationPin: cleanPin } : {}),
         printerSettings: syncedPrinter,
       });
+      setAdminAuthorizationPin('');
       setPrinterSettings(syncedPrinter);
       showFeedback('success', 'Settings saved and synchronized.');
     } catch (err: any) {
@@ -528,6 +582,7 @@ export const SettingsView: React.FC = () => {
   const showStoresSection = activeSection === 'all' || activeSection === 'stores';
   const showProfileSection = activeSection === 'all' || activeSection === 'profile';
   const showAdvancedSection = activeSection === 'all' || activeSection === 'advanced';
+  const showVoiceSection = activeSection === 'all' || activeSection === 'voice';
   const showSyncSection = activeSection === 'all' || activeSection === 'sync';
 
   const normalizedRole = normalizeRoleKey(currentUserRole);
@@ -574,6 +629,7 @@ export const SettingsView: React.FC = () => {
             { id: 'stores' as const, label: 'Business & Stores' },
             { id: 'profile' as const, label: 'Store Profile & Invoice' },
             { id: 'advanced' as const, label: 'Advanced Settings' },
+            { id: 'voice' as const, label: 'Voice Assistant' },
             { id: 'sync' as const, label: 'Cloud Sync & Backup' },
           ].map(tab => (
             <button
@@ -1457,19 +1513,29 @@ export const SettingsView: React.FC = () => {
                 </div>
 
                 <div>
-                  <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">
-                    Admin Authorization PIN (POS)
+                  <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1 flex items-center justify-between gap-1">
+                    <span>Admin Override PIN (POS)</span>
+                    {settings.hasAdminOverridePin && (
+                      <span className="text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
+                        Configured ✓
+                      </span>
+                    )}
                   </label>
                   <input
                     type="password"
+                    autoComplete="new-password"
                     value={adminAuthorizationPin}
                     onChange={(e) => setAdminAuthorizationPin(e.target.value)}
-                    placeholder="Default: 1234"
+                    placeholder={
+                      settings.hasAdminOverridePin
+                        ? 'Configured (enter new PIN to rotate)'
+                        : 'Set min 4-digit PIN (hashed server-side)'
+                    }
                     className="w-full p-2.5 border border-slate-200 dark:border-[#1F3158] bg-white dark:bg-[#0B1428] text-slate-900 dark:text-white rounded-lg font-mono"
                   />
                 </div>
 
-                <div className="flex items-end pb-1">
+                <div className="flex flex-col justify-end gap-2 pb-1">
                   <label className="flex items-center gap-2 cursor-pointer">
                     <input
                       type="checkbox"
@@ -1478,7 +1544,18 @@ export const SettingsView: React.FC = () => {
                       className="w-4 h-4 rounded text-[#087F8C]"
                     />
                     <span className="font-medium text-slate-700 dark:text-slate-300">
-                      Strict Below-Cost Discount Guard
+                      Strict Min Safe Price Protection
+                    </span>
+                  </label>
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={offlineSalesEnabled}
+                      onChange={(e) => setOfflineSalesEnabled(e.target.checked)}
+                      className="w-4 h-4 rounded text-[#087F8C]"
+                    />
+                    <span className="font-medium text-slate-700 dark:text-slate-300">
+                      Enable Offline POS Sales Queue
                     </span>
                   </label>
                 </div>
@@ -1920,6 +1997,26 @@ export const SettingsView: React.FC = () => {
             </div>
           </div>
 
+          <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-[#0B1428] border border-slate-200 dark:border-[#1F3158] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <div className="font-bold text-slate-900 dark:text-white">
+                Offline POS Sales Queue ({pendingOfflineCount} Pending)
+              </div>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                {offlineSalesEnabled
+                  ? 'Offline POS checkout is enabled. Invoices created offline are stored in IndexedDB and auto-synced on reconnect.'
+                  : 'Offline POS checkout is disabled in Advanced Settings.'}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setOfflineSyncModalOpen(true)}
+              className="px-3.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-semibold text-xs whitespace-nowrap cursor-pointer"
+            >
+              View Sync Pending List ({pendingOfflineCount})
+            </button>
+          </div>
+
           {!isSupabaseConfigured && (
             <div className="p-3 bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 rounded-xl text-amber-900 dark:text-amber-200 space-y-1">
               <div className="font-bold">Temporary Local Browser Storage Mode Active</div>
@@ -1986,6 +2083,13 @@ export const SettingsView: React.FC = () => {
             </div>
           </div>
         </section>
+      )}
+
+      {/* VOICE ASSISTANT SETTINGS */}
+      {showVoiceSection && (
+        <VoiceSettingsErrorBoundary>
+          <VoiceAssistantSettingsSection />
+        </VoiceSettingsErrorBoundary>
       )}
 
       {/* Role & Permissions Guide */}

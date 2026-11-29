@@ -4,6 +4,7 @@ import {
   UserProductivityPreferences,
 } from '../types';
 import { DEFAULT_SOUND_PREFERENCES } from './soundEngine';
+import { DEFAULT_VOICE_SETTINGS, normalizeVoiceSettings } from './voiceAssistant';
 import { supabase, isSupabaseConfigured, sanitizeUuid } from '../lib/supabase';
 
 const USER_PREFS_STORAGE_PREFIX = 'PROTIVA_USER_PREFS_V1';
@@ -27,6 +28,7 @@ export function getDefaultProductivityPreferences(
       ...DEFAULT_SOUND_PREFERENCES,
       events: { ...DEFAULT_SOUND_PREFERENCES.events },
     },
+    voiceAssistant: { ...DEFAULT_VOICE_SETTINGS },
     vibrationEnabled: true,
     shortcutsEnabled: true,
     customShortcuts: {},
@@ -104,6 +106,7 @@ export function mergeProductivityPreferences(
         invoice_print: soundEventsObj.invoice_print !== false,
       },
     },
+    voiceAssistant: normalizeVoiceSettings(obj.voiceAssistant),
     vibrationEnabled:
       obj.vibrationEnabled !== undefined ? Boolean(obj.vibrationEnabled) : base.vibrationEnabled,
     shortcutsEnabled:

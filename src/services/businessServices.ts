@@ -293,23 +293,42 @@ export const customerService = {
     paymentMethod: string,
     accountId: string,
     businessId: string,
-    note?: string
-  ): Promise<{ previousDue: number; newDue: number }> {
+    note?: string,
+    options?: { saleId?: string; clientTxId?: string }
+  ): Promise<{ previousDue: number; newDue: number; saleNewDue?: number; saleStatus?: string }> {
     if (!isSupabaseConfigured) throw new Error('Supabase client is not configured.');
-    const { data, error } = await supabase.rpc('collect_customer_due_payment', {
+    let { data, error } = await supabase.rpc('collect_customer_due_payment', {
       p_business_id: businessId,
       p_customer_id: customerId,
       p_amount: amount,
       p_payment_method: paymentMethod,
       p_account_id: sanitizeUuid(accountId),
       p_note: note || null,
+      p_sale_id: sanitizeUuid(options?.saleId),
+      p_client_tx_id: options?.clientTxId || null,
     });
+
+    // Backward-compatibility retry if remote DB still has 6-param overload before migration
+    if (error && (String(error.code) === 'PGRST202' || String(error.message || '').includes('function'))) {
+      const retry = await supabase.rpc('collect_customer_due_payment', {
+        p_business_id: businessId,
+        p_customer_id: customerId,
+        p_amount: amount,
+        p_payment_method: paymentMethod,
+        p_account_id: sanitizeUuid(accountId),
+        p_note: note || null,
+      });
+      data = retry.data;
+      error = retry.error;
+    }
 
     if (error) throw error;
 
     return {
-      previousDue: Number(data.previous_due),
-      newDue: Number(data.new_due),
+      previousDue: Number(data?.previous_due ?? 0),
+      newDue: Number(data?.new_due ?? 0),
+      saleNewDue: data?.sale_new_due != null ? Number(data.sale_new_due) : undefined,
+      saleStatus: data?.sale_status || undefined,
     };
   },
 };

@@ -422,6 +422,60 @@ export const installmentService = {
     }
   },
 
+  async updateDueDate(
+    agreementId: string,
+    nextDueDate: string,
+    businessId: string
+  ): Promise<{ usedCloudRpc: boolean }> {
+    const biz = businessId || 'default';
+    const cleanDate = nextDueDate.slice(0, 10);
+
+    if (!isSupabaseConfigured || !isValidUuid(biz) || !isValidUuid(agreementId)) {
+      const updated = readLocalAgreements(biz).map(agr => {
+        if (agr.id !== agreementId) return agr;
+        let updatedFirst = false;
+        const schedule = agr.schedule.map(row => {
+          if (!updatedFirst && row.status !== 'paid') {
+            updatedFirst = true;
+            return { ...row, dueDate: cleanDate };
+          }
+          return row;
+        });
+        return { ...agr, nextDueDate: cleanDate, schedule, updatedAt: new Date().toISOString() };
+      });
+      writeLocalAgreements(biz, updated);
+      return { usedCloudRpc: false };
+    }
+
+    try {
+      const { error } = await supabase.rpc('update_installment_due_date', {
+        p_business_id: biz,
+        p_agreement_id: agreementId,
+        p_due_date: cleanDate,
+      });
+      if (error) throw error;
+      return { usedCloudRpc: true };
+    } catch (err) {
+      if (isMissingInstallmentSchemaError(err)) {
+        const updated = readLocalAgreements(biz).map(agr => {
+          if (agr.id !== agreementId) return agr;
+          let updatedFirst = false;
+          const schedule = agr.schedule.map(row => {
+            if (!updatedFirst && row.status !== 'paid') {
+              updatedFirst = true;
+              return { ...row, dueDate: cleanDate };
+            }
+            return row;
+          });
+          return { ...agr, nextDueDate: cleanDate, schedule, updatedAt: new Date().toISOString() };
+        });
+        writeLocalAgreements(biz, updated);
+        return { usedCloudRpc: false };
+      }
+      throw err;
+    }
+  },
+
   saveLocalSnapshot(
     businessId: string,
     agreements: InstallmentAgreement[],

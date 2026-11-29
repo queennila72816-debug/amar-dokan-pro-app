@@ -1,9 +1,15 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { resolveBusinessProfile } from '../../config/appIdentity';
-import { Customer, InstallmentAgreement, InstallmentPaymentRecord, PaymentMethod } from '../../types';
+import { Customer, DueCategoryStatus, DueOverdueDurationFilter, DueReceivableRecord, InstallmentAgreement, InstallmentPaymentRecord, PaymentMethod } from '../../types';
 import { formatCurrency, formatDate, toBnNumber } from '../../utils/formatters';
 import { getShopLogo, printCustomerStatement } from '../../utils/printEngine';
+import {
+  buildUnifiedDueReceivables,
+  computeDueSummaryMetrics,
+  filterDueReceivables,
+  getLocalIsoDate,
+} from '../../utils/dueManagementUtils';
 import {
   compressKycImageFile,
   generateInstallmentReceiptNumber,
@@ -12,6 +18,7 @@ import {
 } from '../../utils/installmentUtils';
 import { printInstallmentPaymentReceipt } from '../../utils/installmentSlipExport';
 import { InstallmentSlipPreviewModal } from '../installments/InstallmentSlipPreviewModal';
+import { speakVoiceEvent } from '../../utils/voiceAssistant';
 import {
   Users,
   Plus,
@@ -30,6 +37,7 @@ import {
   ShieldCheck,
   RotateCcw,
   CheckCircle2,
+  Calendar,
 } from 'lucide-react';
 
 interface CustomersViewProps {
@@ -41,11 +49,14 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ isAddModalOpen: pr
   const {
     customers,
     customerTransactions,
+    sales,
     addCustomer,
     updateCustomer,
     deleteCustomer,
     isAdmin,
     collectCustomerDue,
+    updateSaleDueDate,
+    updateInstallmentDueDate,
     accounts,
     settings,
     branches,
@@ -61,6 +72,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ isAddModalOpen: pr
   } = useApp();
   const canEditCustomer = isAdmin || hasPermission('customer_management', 'edit');
   const canDeleteCustomer = isAdmin || hasPermission('customer_management', 'delete');
+  const canEditDueDate = isAdmin || hasPermission('due_collection', 'edit') || hasPermission('customer_management', 'edit');
   const canCollectInstallment = isAdmin || hasPermission('due_collection', 'create') || hasPermission('due_collection', 'edit');
   const canReverseInstallment = isAdmin || hasPermission('due_collection', 'delete') || hasPermission('sales_history', 'edit');
   const lang = settings.language;
@@ -74,8 +86,23 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ isAddModalOpen: pr
     user?.email?.split('@')[0] ||
     (currentUserRole === 'seller' || currentUserRole === 'salesman' ? 'Seller' : 'Admin');
 
+  const [viewMode, setViewMode] = useState<'directory' | 'due_management'>('directory');
   const [searchQuery, setSearchQuery] = useState('');
   const [filterType, setFilterType] = useState<'all' | 'due'>('all');
+
+  // Smart Due Management Filters
+  const [dueSearch, setDueSearch] = useState('');
+  const [dueCustomerFilter, setDueCustomerFilter] = useState<string>('all');
+  const [dueStatusFilter, setDueStatusFilter] = useState<'active' | 'all' | DueCategoryStatus>('active');
+  const [dueOverdueFilter, setDueOverdueFilter] = useState<DueOverdueDurationFilter>('all');
+  const [dueDateFrom, setDueDateFrom] = useState('');
+  const [dueDateTo, setDueDateTo] = useState('');
+
+  // Edit Due Date Modal State
+  const [editingDueRecord, setEditingDueRecord] = useState<DueReceivableRecord | null>(null);
+  const [editingDueDateInput, setEditingDueDateInput] = useState('');
+  const [isSavingDueDate, setIsSavingDueDate] = useState(false);
+  const [dueDateEditError, setDueDateEditError] = useState<string | null>(null);
 
   // Add / Edit Modal
   const [isModalOpen, setIsModalOpen] = useState(propIsAddModalOpen || false);
@@ -87,6 +114,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ isAddModalOpen: pr
 
   // Due Collection Modal
   const [collectingCustomer, setCollectingCustomer] = useState<Customer | null>(null);
+  const [collectingSaleRecord, setCollectingSaleRecord] = useState<DueReceivableRecord | null>(null);
   const [collectAmount, setCollectAmount] = useState<number | ''>('');
   const [collectMethod, setCollectMethod] = useState<PaymentMethod>('cash');
   const [collectAccountId, setCollectAccountId] = useState(accounts[0]?.id || '');
@@ -166,6 +194,36 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ isAddModalOpen: pr
     });
     return map;
   }, [installmentAgreements]);
+
+  const todayIso = getLocalIsoDate();
+  const allDueReceivables = useMemo(
+    () =>
+      buildUnifiedDueReceivables({
+        sales,
+        installmentAgreements,
+        customers,
+        todayIso,
+      }),
+    [sales, installmentAgreements, customers, todayIso]
+  );
+
+  const dueSummaryMetrics = useMemo(
+    () => computeDueSummaryMetrics(allDueReceivables),
+    [allDueReceivables]
+  );
+
+  const filteredDueReceivables = useMemo(
+    () =>
+      filterDueReceivables(allDueReceivables, {
+        search: dueSearch,
+        customerId: dueCustomerFilter,
+        statusFilter: dueStatusFilter,
+        overdueDuration: dueOverdueFilter,
+        dateFrom: dueDateFrom,
+        dateTo: dueDateTo,
+      }),
+    [allDueReceivables, dueSearch, dueCustomerFilter, dueStatusFilter, dueOverdueFilter, dueDateFrom, dueDateTo]
+  );
 
   const closeModal = () => {
     setIsModalOpen(false);
@@ -269,6 +327,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ isAddModalOpen: pr
           kycConsent,
           kycConsentAt: kycConsent ? new Date().toISOString() : undefined,
         });
+        speakVoiceEvent('customer_saved');
       }
 
       closeModal();
@@ -279,25 +338,97 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ isAddModalOpen: pr
     }
   };
 
-  const handleOpenCollectDue = (c: Customer) => {
+  const handleOpenCollectDue = (c: Customer, saleRec?: DueReceivableRecord | null) => {
     setCollectingCustomer(c);
-    setCollectAmount(c.currentDue);
+    setCollectingSaleRecord(saleRec || null);
+    setCollectAmount(saleRec ? saleRec.remainingDue : c.currentDue);
     setCollectMethod('cash');
     setCollectAccountId(accounts[0]?.id || '');
-    setCollectNote('Due payment collection');
+    setCollectNote(
+      saleRec
+        ? `Due payment for invoice ${saleRec.referenceCode}`
+        : 'Due payment collection'
+    );
+  };
+
+  const handleOpenCollectReceivable = (rec: DueReceivableRecord) => {
+    if (rec.sourceType === 'installment') {
+      const ag = installmentAgreements.find(a => a.id === rec.sourceId);
+      if (ag) {
+        setCollectingAgreement(ag);
+        setCompletedInstPayment(null);
+        setInstPayDate(getTodayIsoDate());
+        setInstPayAmount(Math.min(ag.remainingDue, ag.monthlyInstallment || ag.remainingDue));
+        setInstPayMethod('cash');
+        setInstPayAccountId(accounts[0]?.id || '');
+        setInstPayReceiptNo(generateInstallmentReceiptNumber());
+        setInstPayRemarks(`Installment payment for ${ag.agreementCode}`);
+        setInstPayClientTxId(`cust-inst-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`);
+        setInstPayError(null);
+      }
+      return;
+    }
+
+    const cust = customers.find(c => c.id === rec.customerId) || {
+      id: rec.customerId || '',
+      customerCode: rec.customerCode,
+      name: rec.customerName,
+      mobile: rec.customerMobile || '',
+      customerType: 'retail' as const,
+      openingDue: 0,
+      currentDue: rec.remainingDue,
+      totalPurchase: rec.originalAmount,
+      totalPaid: rec.paidAmount,
+      creditLimit: 0,
+      createdAt: rec.saleDate,
+    };
+    handleOpenCollectDue(cust, rec);
+  };
+
+  const handleOpenEditDueDate = (rec: DueReceivableRecord) => {
+    setDueDateEditError(null);
+    setEditingDueRecord(rec);
+    setEditingDueDateInput(rec.dueDate || getLocalIsoDate());
+  };
+
+  const handleSaveDueDate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingDueRecord || isSavingDueDate) return;
+    if (editingDueRecord.sourceType === 'installment' && !editingDueDateInput) {
+      setDueDateEditError('Please choose a valid installment due date.');
+      return;
+    }
+    setIsSavingDueDate(true);
+    setDueDateEditError(null);
+    try {
+      if (editingDueRecord.sourceType === 'credit_sale') {
+        await updateSaleDueDate(editingDueRecord.sourceId, editingDueDateInput || null);
+      } else {
+        await updateInstallmentDueDate(editingDueRecord.sourceId, editingDueDateInput);
+      }
+      setEditingDueRecord(null);
+    } catch (err: any) {
+      setDueDateEditError(err?.message || 'Failed to update payment due date.');
+    } finally {
+      setIsSavingDueDate(false);
+    }
   };
 
   const handleSubmitCollect = async (e: React.FormEvent) => {
     e.preventDefault();
     if (isSubmitting || !collectingCustomer) return;
 
+    const maxCollectable = collectingSaleRecord
+      ? collectingSaleRecord.remainingDue
+      : collectingCustomer.currentDue;
+
     const amount = Number(collectAmount);
     if (!amount || amount <= 0) {
       alert('Please enter a valid collection amount greater than 0.');
       return;
     }
-    if (amount > collectingCustomer.currentDue) {
-      alert(`Collection amount cannot exceed customer due balance (৳${collectingCustomer.currentDue}).`);
+    if (amount > maxCollectable + 0.01) {
+      alert(`Collection amount cannot exceed balance (৳${maxCollectable}).`);
       return;
     }
 
@@ -314,10 +445,18 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ isAddModalOpen: pr
         amount,
         collectMethod,
         targetAccountId,
-        collectNote
+        collectNote,
+        collectingSaleRecord?.sourceType === 'credit_sale'
+          ? {
+              saleId: collectingSaleRecord.sourceId,
+              clientTxId: `due-collect-${collectingSaleRecord.sourceId}-${Date.now()}`,
+            }
+          : undefined
       );
 
       setCollectingCustomer(null);
+      setCollectingSaleRecord(null);
+      speakVoiceEvent('payment_received');
     } catch (err: any) {
       alert(`Customer due collection failed: ${err.message || 'Database error'}`);
     } finally {
@@ -325,11 +464,13 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ isAddModalOpen: pr
     }
   };
 
-  const sendWhatsAppReminder = (c: Customer) => {
+  const sendWhatsAppReminder = (c: { name: string; mobile?: string; currentDue: number; dueDate?: string; ref?: string }) => {
     const shopLabel = biz.shopName || settings.shopName;
     const contactPhone = biz.mobile || settings.mobile;
-    const text = `Dear ${c.name},%0A%0AYour outstanding balance at ${encodeURIComponent(shopLabel)} is ৳${c.currentDue}. Please arrange payment at your earliest convenience.%0A%0AFor any queries, please call: ${contactPhone}. Thank you!`;
-    const cleanPhone = c.mobile.replace(/[^0-9]/g, '');
+    const dueStr = c.dueDate ? ` (Due Date: ${formatDate(c.dueDate, 'en')})` : '';
+    const refStr = c.ref ? ` for ${c.ref}` : '';
+    const text = `Dear ${c.name},%0A%0AYour outstanding balance${refStr} at ${encodeURIComponent(shopLabel)} is ৳${c.currentDue}${encodeURIComponent(dueStr)}. Please arrange payment at your earliest convenience.%0A%0AFor any queries, please call: ${contactPhone}. Thank you!`;
+    const cleanPhone = (c.mobile || '').replace(/[^0-9]/g, '');
     window.open(`https://api.whatsapp.com/send?phone=${cleanPhone}&text=${text}`, '_blank');
   };
 
@@ -348,6 +489,341 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ isAddModalOpen: pr
 
   return (
     <div className="space-y-4">
+      {/* Mode Switcher: Customers Directory vs Smart Due Management */}
+      <div className="bg-white rounded-xl border border-slate-200 p-2 shadow-xs flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setViewMode('directory')}
+            className={`flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+              viewMode === 'directory'
+                ? 'bg-[#101B3F] text-white shadow-xs'
+                : 'text-slate-600 hover:bg-slate-100'
+            }`}
+          >
+            <Users className="w-4 h-4" />
+            <span>Customers Directory ({customers.length})</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setViewMode('due_management')}
+            className={`flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+              viewMode === 'due_management'
+                ? 'bg-[#101B3F] text-white shadow-xs'
+                : 'text-slate-600 hover:bg-slate-100'
+            }`}
+          >
+            <CalendarClock className="w-4 h-4 text-amber-500" />
+            <span>Smart Due Management</span>
+            {dueSummaryMetrics.overdueCount > 0 && (
+              <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-600 text-white">
+                {dueSummaryMetrics.overdueCount} Overdue
+              </span>
+            )}
+          </button>
+        </div>
+
+        <button
+          type="button"
+          onClick={handleOpenAdd}
+          className="flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#06B6D4] hover:brightness-110 rounded-[10px] shadow-xs transition-all cursor-pointer"
+        >
+          <Plus className="w-4 h-4" />
+          <span>Add Customer</span>
+        </button>
+      </div>
+
+      {viewMode === 'due_management' ? (
+        <div className="space-y-4">
+          {/* Smart Due Management 4 KPI Summary Cards */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs">
+              <span className="text-xs font-semibold text-slate-500 block">Total Receivable</span>
+              <span className="text-xl md:text-2xl font-bold font-mono-num text-slate-900 mt-1 block">
+                {formatCurrency(dueSummaryMetrics.totalReceivable, lang)}
+              </span>
+              <span className="text-[11px] text-slate-500 mt-0.5 block">
+                Active unpaid credit &amp; installment balances
+              </span>
+            </div>
+
+            <div className="bg-amber-50/70 rounded-xl border border-amber-200 p-4 shadow-xs">
+              <span className="text-xs font-bold text-amber-800 block">Today&apos;s Due</span>
+              <span className="text-xl md:text-2xl font-bold font-mono-num text-amber-950 mt-1 block">
+                {formatCurrency(dueSummaryMetrics.todaysDue, lang)}
+              </span>
+              <span className="text-[11px] text-amber-700 mt-0.5 block">
+                {dueSummaryMetrics.todayCount} invoice{dueSummaryMetrics.todayCount === 1 ? '' : 's'} due today
+              </span>
+            </div>
+
+            <div className="bg-sky-50/70 rounded-xl border border-sky-200 p-4 shadow-xs">
+              <span className="text-xs font-bold text-sky-800 block">Upcoming Due</span>
+              <span className="text-xl md:text-2xl font-bold font-mono-num text-sky-950 mt-1 block">
+                {formatCurrency(dueSummaryMetrics.upcomingDue, lang)}
+              </span>
+              <span className="text-[11px] text-sky-700 mt-0.5 block">
+                {dueSummaryMetrics.upcomingCount} scheduled / partial
+              </span>
+            </div>
+
+            <div className="bg-rose-50/80 rounded-xl border border-rose-300 p-4 shadow-xs">
+              <span className="text-xs font-bold text-rose-800 block">Total Overdue</span>
+              <span className="text-xl md:text-2xl font-bold font-mono-num text-rose-700 mt-1 block">
+                {formatCurrency(dueSummaryMetrics.totalOverdue, lang)}
+              </span>
+              <span className="text-[11px] text-rose-700 font-semibold mt-0.5 block">
+                {dueSummaryMetrics.overdueCount} past-due record{dueSummaryMetrics.overdueCount === 1 ? '' : 's'}
+              </span>
+            </div>
+          </div>
+
+          {/* Due Management Filter Bar */}
+          <div className="bg-white rounded-xl border border-slate-200 p-3 shadow-xs space-y-2.5 text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2">
+              <div className="relative lg:col-span-2">
+                <Search className="w-4 h-4 absolute left-3 top-2 text-slate-400" />
+                <input
+                  type="text"
+                  value={dueSearch}
+                  onChange={e => setDueSearch(e.target.value)}
+                  placeholder="Search customer, ID, phone, invoice #..."
+                  className="w-full pl-9 pr-3 py-1.5 border border-slate-200 rounded-lg bg-slate-50/50 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                />
+              </div>
+
+              <select
+                aria-label="Filter Due by Customer"
+                value={dueCustomerFilter}
+                onChange={e => setDueCustomerFilter(e.target.value)}
+                className="px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white"
+              >
+                <option value="all">All Customers</option>
+                {customers.map(c => (
+                  <option key={c.id} value={c.id}>
+                    {c.name} ({c.mobile})
+                  </option>
+                ))}
+              </select>
+
+              <select
+                aria-label="Filter Due by Status"
+                value={dueStatusFilter}
+                onChange={e => setDueStatusFilter(e.target.value as any)}
+                className="px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white font-semibold"
+              >
+                <option value="active">Active Dues Only</option>
+                <option value="all">All Records (Incl. Paid)</option>
+                <option value="Overdue">Overdue</option>
+                <option value="Today Due">Today Due</option>
+                <option value="Upcoming Due">Upcoming Due</option>
+                <option value="Partially Paid">Partially Paid</option>
+                <option value="Fully Paid">Fully Paid</option>
+              </select>
+
+              <select
+                aria-label="Filter by Overdue Duration"
+                value={dueOverdueFilter}
+                onChange={e => setDueOverdueFilter(e.target.value as DueOverdueDurationFilter)}
+                className="px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white"
+              >
+                <option value="all">Any Overdue Duration</option>
+                <option value="1-7">1–7 Days Overdue</option>
+                <option value="8-30">8–30 Days Overdue</option>
+                <option value="30+">30+ Days Overdue</option>
+              </select>
+
+              <div className="flex items-center gap-1">
+                <input
+                  type="date"
+                  aria-label="Due Date From"
+                  value={dueDateFrom}
+                  onChange={e => setDueDateFrom(e.target.value)}
+                  className="w-1/2 px-2 py-1.5 border border-slate-200 rounded-lg font-mono text-[11px]"
+                  title="Due Date From"
+                />
+                <input
+                  type="date"
+                  aria-label="Due Date To"
+                  value={dueDateTo}
+                  onChange={e => setDueDateTo(e.target.value)}
+                  className="w-1/2 px-2 py-1.5 border border-slate-200 rounded-lg font-mono text-[11px]"
+                  title="Due Date To"
+                />
+              </div>
+            </div>
+
+            {(dueSearch || dueCustomerFilter !== 'all' || dueStatusFilter !== 'active' || dueOverdueFilter !== 'all' || dueDateFrom || dueDateTo) && (
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDueSearch('');
+                    setDueCustomerFilter('all');
+                    setDueStatusFilter('active');
+                    setDueOverdueFilter('all');
+                    setDueDateFrom('');
+                    setDueDateTo('');
+                  }}
+                  className="text-rose-600 hover:text-rose-800 font-semibold cursor-pointer"
+                >
+                  Reset Filters
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* 9-Column Smart Due Management Table */}
+          <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs min-w-[980px]">
+                <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
+                  <tr>
+                    <th className="px-3.5 py-3 font-semibold">Customer Name</th>
+                    <th className="px-3.5 py-3 font-semibold">Customer ID</th>
+                    <th className="px-3.5 py-3 font-semibold">Invoice / Agreement ID</th>
+                    <th className="px-3.5 py-3 font-semibold text-right">Original Amount</th>
+                    <th className="px-3.5 py-3 font-semibold text-right">Paid Amount</th>
+                    <th className="px-3.5 py-3 font-semibold text-right">Remaining Due</th>
+                    <th className="px-3.5 py-3 font-semibold">Due Date</th>
+                    <th className="px-3.5 py-3 font-semibold text-center">Overdue Days</th>
+                    <th className="px-3.5 py-3 font-semibold">Payment Status</th>
+                    <th className="px-3.5 py-3 font-semibold text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {filteredDueReceivables.map(rec => {
+                    const statusBadgeClass =
+                      rec.status === 'Overdue'
+                        ? 'bg-rose-600 text-white'
+                        : rec.status === 'Today Due'
+                        ? 'bg-amber-100 text-amber-900 border border-amber-300'
+                        : rec.status === 'Partially Paid'
+                        ? 'bg-sky-100 text-sky-900 border border-sky-200'
+                        : rec.status === 'Fully Paid'
+                        ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
+                        : 'bg-indigo-50 text-indigo-800 border border-indigo-200';
+
+                    return (
+                      <tr
+                        key={rec.id}
+                        className={`transition-colors ${
+                          rec.status === 'Overdue'
+                            ? 'bg-rose-50/45 hover:bg-rose-50/75'
+                            : 'hover:bg-slate-50/80'
+                        }`}
+                      >
+                        <td className="px-3.5 py-3">
+                          <div className="font-semibold text-slate-900">{rec.customerName}</div>
+                          <div className="text-[10px] text-slate-500 font-mono">
+                            {rec.customerMobile || 'No phone'} ·{' '}
+                            <span className="font-sans font-semibold text-slate-600">
+                              {rec.sourceType === 'installment' ? 'Installment Plan' : 'Credit Sale'}
+                            </span>
+                          </div>
+                        </td>
+                        <td className="px-3.5 py-3 font-mono text-[11px] text-slate-600">
+                          {rec.customerCode || (rec.customerId ? rec.customerId.slice(0, 8) : 'WALK-IN')}
+                        </td>
+                        <td className="px-3.5 py-3 font-mono font-bold text-[#0B2A6B]">
+                          {rec.referenceCode}
+                        </td>
+                        <td className="px-3.5 py-3 text-right font-mono-num text-slate-700">
+                          {formatCurrency(rec.originalAmount, lang)}
+                        </td>
+                        <td className="px-3.5 py-3 text-right font-mono-num text-emerald-700 font-semibold">
+                          {formatCurrency(rec.paidAmount, lang)}
+                        </td>
+                        <td className="px-3.5 py-3 text-right font-mono-num font-bold text-slate-900">
+                          {rec.remainingDue > 0 ? formatCurrency(rec.remainingDue, lang) : '৳0'}
+                        </td>
+                        <td className="px-3.5 py-3 whitespace-nowrap">
+                          <div className={`font-mono text-[11px] font-semibold ${rec.status === 'Overdue' ? 'text-rose-700' : 'text-slate-700'}`}>
+                            {rec.dueDate ? formatDate(rec.dueDate, 'en') : 'Not Scheduled'}
+                          </div>
+                          {rec.dueDateUpdatedBy && (
+                            <div className="text-[9.5px] text-slate-400">
+                              Edited by {rec.dueDateUpdatedBy}
+                            </div>
+                          )}
+                        </td>
+                        <td className="px-3.5 py-3 text-center whitespace-nowrap">
+                          {rec.overdueDays > 0 ? (
+                            <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 border border-rose-300 font-bold text-[10px] font-mono-num">
+                              {rec.overdueDays} day{rec.overdueDays === 1 ? '' : 's'}
+                            </span>
+                          ) : (
+                            <span className="text-slate-400">—</span>
+                          )}
+                        </td>
+                        <td className="px-3.5 py-3 whitespace-nowrap">
+                          <span className={`inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-bold ${statusBadgeClass}`}>
+                            {rec.status}
+                          </span>
+                        </td>
+                        <td className="px-3.5 py-3 text-right whitespace-nowrap">
+                          <div className="flex items-center justify-end gap-1.5">
+                            {rec.remainingDue > 0 && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenCollectReceivable(rec)}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded font-semibold text-[11px] cursor-pointer"
+                                >
+                                  <CreditCard className="w-3 h-3" />
+                                  <span>Collect</span>
+                                </button>
+                                {canEditDueDate && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleOpenEditDueDate(rec)}
+                                    className="inline-flex items-center gap-1 px-2 py-1 bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-200 rounded font-medium text-[11px] cursor-pointer"
+                                    title="Edit Due Date"
+                                  >
+                                    <Calendar className="w-3 h-3" />
+                                    <span>Due Date</span>
+                                  </button>
+                                )}
+                                {rec.customerMobile && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      sendWhatsAppReminder({
+                                        name: rec.customerName,
+                                        mobile: rec.customerMobile,
+                                        currentDue: rec.remainingDue,
+                                        dueDate: rec.dueDate,
+                                        ref: rec.referenceCode,
+                                      })
+                                    }
+                                    className="p-1 text-emerald-600 hover:bg-emerald-50 rounded cursor-pointer"
+                                    title="Send WhatsApp Reminder"
+                                  >
+                                    <MessageSquare className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                              </>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+
+                  {filteredDueReceivables.length === 0 && (
+                    <tr>
+                      <td colSpan={10} className="py-12 text-center text-slate-400 text-xs">
+                        No receivables match the selected filters.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      ) : (
+        <>
       {/* Top Banner & Summary */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs">
@@ -556,6 +1032,73 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ isAddModalOpen: pr
           </table>
         </div>
       </div>
+        </>
+      )}
+
+      {/* Edit Due Date Modal */}
+      {editingDueRecord && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
+          <form
+            onSubmit={handleSaveDueDate}
+            className="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-sm p-5 space-y-4 text-xs"
+          >
+            <div className="flex items-center justify-between border-b pb-2">
+              <div>
+                <h3 className="font-bold text-sm text-slate-900 flex items-center gap-1.5">
+                  <Calendar className="w-4 h-4 text-[#0B2A6B]" />
+                  <span>Edit Payment Due Date</span>
+                </h3>
+                <span className="text-[11px] text-slate-500 font-mono">
+                  {editingDueRecord.customerName} · {editingDueRecord.referenceCode}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingDueRecord(null)}
+                className="text-slate-400 hover:text-slate-600"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {dueDateEditError && (
+              <div className="p-2.5 bg-rose-50 border border-rose-200 text-rose-700 rounded-lg">
+                {dueDateEditError}
+              </div>
+            )}
+
+            <div>
+              <label className="block font-medium text-slate-700 mb-1">
+                {editingDueRecord.sourceType === 'installment' ? 'Next Installment Due Date *' : 'Credit Sale Due Date'}
+              </label>
+              <input
+                type="date"
+                required={editingDueRecord.sourceType === 'installment'}
+                value={editingDueDateInput}
+                onChange={e => setEditingDueDateInput(e.target.value)}
+                className="w-full p-2.5 border border-slate-200 rounded-lg font-mono"
+              />
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2 border-t">
+              <button
+                type="button"
+                onClick={() => setEditingDueRecord(null)}
+                className="px-3 py-1.5 text-slate-600 hover:bg-slate-100 rounded-lg"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={isSavingDueDate}
+                className="px-4 py-1.5 font-bold text-white bg-[#0B2A6B] hover:brightness-110 disabled:opacity-60 rounded-lg cursor-pointer"
+              >
+                {isSavingDueDate ? 'Saving...' : 'Save Due Date'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
 
       {/* Due Collection Modal */}
       {collectingCustomer && (
@@ -571,12 +1114,18 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ isAddModalOpen: pr
                   <span>{'Collect Due Payment'}</span>
                 </h3>
                 <span className="text-[11px] text-slate-500">
-                  {collectingCustomer.name} (Due: ৳{collectingCustomer.currentDue})
+                  {collectingCustomer.name}{' '}
+                  {collectingSaleRecord
+                    ? `(Invoice ${collectingSaleRecord.referenceCode} · Remaining: ৳${collectingSaleRecord.remainingDue})`
+                    : `(Due: ৳${collectingCustomer.currentDue})`}
                 </span>
               </div>
               <button
                 type="button"
-                onClick={() => setCollectingCustomer(null)}
+                onClick={() => {
+                  setCollectingCustomer(null);
+                  setCollectingSaleRecord(null);
+                }}
                 className="text-slate-400 hover:text-slate-600"
               >
                 <X className="w-5 h-5" />
@@ -590,10 +1139,10 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ isAddModalOpen: pr
                   type="number"
                   required
                   min="1"
-                  max={collectingCustomer.currentDue}
+                  max={collectingSaleRecord ? collectingSaleRecord.remainingDue : collectingCustomer.currentDue}
                   value={collectAmount}
                   onChange={(e) => setCollectAmount(e.target.value === '' ? '' : Number(e.target.value))}
-                  placeholder={collectingCustomer.currentDue.toString()}
+                  placeholder={(collectingSaleRecord ? collectingSaleRecord.remainingDue : collectingCustomer.currentDue).toString()}
                   className="w-full p-2 border border-slate-200 rounded-lg font-mono-num font-bold text-base text-emerald-700"
                 />
               </div>
@@ -642,14 +1191,17 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ isAddModalOpen: pr
               </div>
 
               <div className="p-2.5 bg-emerald-50 border border-emerald-200 rounded-lg text-emerald-800 text-[11px]">
-                {`Remaining due balance will be: ৳${Math.max(0, collectingCustomer.currentDue - (Number(collectAmount) || 0))}`}
+                {`Remaining due balance will be: ৳${Math.max(0, (collectingSaleRecord ? collectingSaleRecord.remainingDue : collectingCustomer.currentDue) - (Number(collectAmount) || 0))}`}
               </div>
             </div>
 
             <div className="flex justify-end gap-2 pt-2 border-t">
               <button
                 type="button"
-                onClick={() => setCollectingCustomer(null)}
+                onClick={() => {
+                  setCollectingCustomer(null);
+                  setCollectingSaleRecord(null);
+                }}
                 className="px-3 py-1.5 text-xs text-slate-600 hover:bg-slate-100 rounded-lg"
               >
                 {'Cancel'}
@@ -725,6 +1277,44 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ isAddModalOpen: pr
                 <span className="font-bold text-amber-800 font-mono-num">{formatCurrency(ledgerCustomer.currentDue, lang)}</span>
               </div>
             </div>
+
+            {/* Customer Pending Due Dates & Schedules */}
+            {(() => {
+              const custReceivables = allDueReceivables.filter(
+                r => r.customerId === ledgerCustomer.id && r.remainingDue > 0
+              );
+              if (custReceivables.length === 0) return null;
+              return (
+                <div className="space-y-1.5">
+                  <span className="font-bold text-xs text-slate-800 flex items-center gap-1.5">
+                    <CalendarClock className="w-3.5 h-3.5 text-amber-600" />
+                    <span>Scheduled Payment Due Dates ({custReceivables.length})</span>
+                  </span>
+                  <div className="border rounded-xl divide-y text-xs bg-amber-50/30">
+                    {custReceivables.map(rec => (
+                      <div key={rec.id} className="px-3 py-2 flex items-center justify-between gap-2">
+                        <div>
+                          <span className="font-mono font-bold text-slate-900">{rec.referenceCode}</span>
+                          <span className="text-[10px] text-slate-500 ml-2">
+                            Due Date: {rec.dueDate ? formatDate(rec.dueDate, 'en') : 'Not Scheduled'}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          {rec.overdueDays > 0 && (
+                            <span className="px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 font-bold text-[10px]">
+                              {rec.overdueDays}d Overdue
+                            </span>
+                          )}
+                          <span className="font-mono-num font-bold text-amber-900">
+                            {formatCurrency(rec.remainingDue, lang)}
+                          </span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              );
+            })()}
 
             {/* Transactions History Table */}
             <div className="space-y-2">

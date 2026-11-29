@@ -22,6 +22,7 @@ import {
   Trash2,
 } from 'lucide-react';
 
+import { computeOverdueDays, getLocalIsoDate } from '../../utils/dueManagementUtils';
 import { isSalesmanOrCashierRole } from '../../utils/rbacDefaults';
 
 export const SalesHistoryView: React.FC = () => {
@@ -466,6 +467,17 @@ export const SalesHistoryView: React.FC = () => {
                             Combo
                           </span>
                         )}
+                        {sale.isOfflineSale && (
+                          <span
+                            className={`text-[10px] font-sans font-bold px-1.5 py-0.2 rounded border ${
+                              sale.syncedAt
+                                ? 'bg-sky-50 text-sky-700 border-sky-200'
+                                : 'bg-amber-50 text-amber-800 border-amber-300'
+                            }`}
+                          >
+                            {sale.syncedAt ? 'Offline Synced' : 'Offline Pending'}
+                          </span>
+                        )}
                         {isReturnedOrVoid && (
                           <span className="text-[10px] bg-rose-100 text-rose-800 font-semibold px-1 rounded">
                             {sale.status === 'voided' ? ('Void') : ('Refund')}
@@ -502,6 +514,15 @@ export const SalesHistoryView: React.FC = () => {
                       <span className={sale.due > 0 ? 'text-rose-700' : 'text-slate-400'}>
                         {sale.due > 0 ? formatCurrency(sale.due, lang) : '—'}
                       </span>
+                      {sale.dueDate && sale.due > 0 && (() => {
+                        const overdueDays = computeOverdueDays(sale.dueDate, sale.due, getLocalIsoDate());
+                        return (
+                          <div className={`text-[10px] font-sans mt-0.5 ${overdueDays > 0 ? 'text-rose-700 font-bold' : 'text-slate-500 font-normal'}`}>
+                            Due: {formatDate(sale.dueDate, 'en')}
+                            {overdueDays > 0 ? ` (${overdueDays}d overdue)` : ''}
+                          </div>
+                        );
+                      })()}
                     </td>
                     <td className="px-4 py-3 capitalize text-slate-700">
                       {sale.paymentMethod}
