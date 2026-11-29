@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useApp } from '../../context/AppContext';
+import { useActionFeedback } from '../../context/ActionFeedbackContext';
 import { resolveBusinessProfile } from '../../config/appIdentity';
 import { Purchase, PurchaseItem, PaymentMethod } from '../../types';
 import { formatCurrency, formatDate, toBnNumber } from '../../utils/formatters';
@@ -26,6 +27,7 @@ interface PurchasesViewProps {
 
 export const PurchasesView: React.FC<PurchasesViewProps> = ({ isAddModalOpen: propIsAddModalOpen, onCloseAddModal: propOnCloseAddModal }) => {
   const { purchases, suppliers, products, recordPurchase, updatePurchase, deletePurchase, isAdmin, settings, branches, activeBranchId, hasPermission } = useApp();
+  const feedback = useActionFeedback();
   const canEditPurchase = isAdmin || hasPermission('purchase_management', 'edit');
   const canDeletePurchase = isAdmin || hasPermission('purchase_management', 'delete');
   const lang = settings.language;
@@ -239,23 +241,29 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({ isAddModalOpen: pr
   const handleSubmitPurchase = async (e: React.FormEvent) => {
     e.preventDefault();
     if (isSubmittingPurchase || !supplierId || items.length === 0) {
-      if (!supplierId) alert('Please select a supplier!');
+      if (!supplierId) feedback.showWarning('Supplier Required', 'Please select a supplier!');
       return;
     }
 
     const supp = suppliers.find(s => s.id === supplierId);
     if (!supp) {
-      alert('Selected supplier was not found.');
+      feedback.showWarning('Invalid Supplier', 'Selected supplier was not found.');
       return;
     }
 
     const invalidItem = items.find(it => !it.productId || Number(it.quantity) <= 0 || Number(it.purchasePrice) < 0);
     if (invalidItem) {
-      alert('Each purchase item must have a valid product, quantity >= 1, and non-negative unit price.');
+      feedback.showWarning('Invalid Purchase Line', 'Each purchase item must have a valid product, quantity >= 1, and non-negative unit price.');
       return;
     }
 
     setIsSubmittingPurchase(true);
+    const toastId = editingPurchase ? `purchase_update_${editingPurchase.id}` : 'purchase_create';
+    feedback.showLoading(
+      editingPurchase ? 'Updating purchase...' : 'Saving purchase...',
+      `Updating stock & supplier ledger for ${supp.company || supp.name}`,
+      toastId
+    );
     const payload = {
       invoiceNumber: invoiceNumber.trim() || undefined,
       supplierId: supp.id,
@@ -287,13 +295,16 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({ isAddModalOpen: pr
           ...payload,
           invoiceNumber: payload.invoiceNumber || editingPurchase.invoiceNumber,
         });
+        feedback.showSuccess('Purchase Updated', `Purchase order for ${supp.company || supp.name} updated cleanly.`, toastId);
       } else {
         await recordPurchase(payload);
+        feedback.showSuccess('Purchase Recorded!', 'Inventory stock & supplier balance updated.', toastId);
       }
       speakVoiceEvent('purchase_success', { followUpEvent: 'stock_updated' });
       closeModal();
     } catch (err: any) {
-      alert(`Failed to save purchase: ${err.message || 'Database transaction error'}`);
+      const msg = err?.message || 'Database transaction error';
+      feedback.showError('Failed to save purchase', msg, { id: toastId });
     } finally {
       setIsSubmittingPurchase(false);
     }
@@ -393,8 +404,9 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({ isAddModalOpen: pr
                     <div className="flex items-center justify-end gap-1.5">
                       <button
                         onClick={() => setSelectedPurchase(purchase)}
-                        className="flex items-center gap-1 px-2 py-1 text-slate-700 bg-slate-100 hover:bg-slate-200 rounded font-medium transition-colors"
+                        className="flex items-center gap-1 px-2 py-1 text-slate-700 bg-slate-100 hover:bg-slate-200 active:scale-95 rounded font-medium transition-all cursor-pointer"
                         title={'View Bill Details'}
+                        aria-label={`View purchase ${purchase.invoiceNumber}`}
                       >
                         <Eye className="w-3.5 h-3.5" />
                         <span>{'View'}</span>
@@ -403,8 +415,9 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({ isAddModalOpen: pr
                       {canEditPurchase && (
                         <button
                           onClick={() => handleOpenEdit(purchase)}
-                          className="p-1 text-slate-500 hover:text-[#4169E1] hover:bg-indigo-50 rounded transition-colors"
+                          className="p-1 text-slate-500 hover:text-[#4169E1] hover:bg-indigo-50 active:scale-95 rounded transition-all cursor-pointer"
                           title={'Edit Purchase Bill'}
+                          aria-label={`Edit purchase ${purchase.invoiceNumber}`}
                         >
                           <Edit2 className="w-3.5 h-3.5" />
                         </button>
@@ -413,8 +426,9 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({ isAddModalOpen: pr
                       {canDeletePurchase && (
                         <button
                           onClick={() => setPurchaseToDelete(purchase)}
-                          className="p-1 text-rose-500 hover:text-rose-700 hover:bg-rose-50 rounded transition-colors"
+                          className="p-1 text-rose-500 hover:text-rose-700 hover:bg-rose-50 active:scale-95 rounded transition-all cursor-pointer"
                           title={'Delete Purchase (Authorized Only)'}
+                          aria-label={`Delete purchase ${purchase.invoiceNumber}`}
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
@@ -860,8 +874,15 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({ isAddModalOpen: pr
             <div className="flex justify-end gap-2 pt-2 border-t">
               <button
                 type="button"
-                onClick={() => printPurchaseOrder(selectedPurchase, settings, activeBranch)}
-                className="flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg cursor-pointer"
+                onClick={() => {
+                  const res = printPurchaseOrder(selectedPurchase, settings, activeBranch);
+                  if (res?.opened) {
+                    feedback.showInfo('Print dialog opened', `Purchase Order ${selectedPurchase.invoiceNumber}`, 'po_print');
+                  } else if (res && !res.cancelled) {
+                    feedback.showError('Print failed', res.error || 'Could not open system print dialog.');
+                  }
+                }}
+                className="flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 active:scale-95 rounded-lg transition-all cursor-pointer"
               >
                 <Printer className="w-3.5 h-3.5" />
                 <span>{'Print Purchase Order'}</span>
@@ -943,17 +964,21 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({ isAddModalOpen: pr
                 type="button"
                 disabled={isDeletingPurchase}
                 onClick={async () => {
+                  const target = purchaseToDelete;
                   setIsDeletingPurchase(true);
+                  const toastId = `delete_purchase_${target.id}`;
+                  feedback.showLoading('Deleting purchase...', `Reversing stock & ledger for ${target.invoiceNumber}`, toastId);
                   try {
-                    await deletePurchase(purchaseToDelete.id);
+                    await deletePurchase(target.id);
                     setPurchaseToDelete(null);
+                    feedback.showSuccess('Purchase Deleted', `${target.invoiceNumber} deleted cleanly.`, toastId);
                   } catch (err: any) {
-                    alert(`Failed to delete purchase: ${err.message || 'Database error'}`);
+                    feedback.showError('Failed to delete purchase', err?.message || 'Database error', { id: toastId });
                   } finally {
                     setIsDeletingPurchase(false);
                   }
                 }}
-                className="px-4 py-1.5 text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 rounded-lg flex items-center gap-1.5 shadow-xs transition-colors"
+                className="px-4 py-1.5 text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 active:scale-95 disabled:opacity-60 rounded-lg flex items-center gap-1.5 shadow-xs transition-all cursor-pointer"
               >
                 <Trash2 className="w-3.5 h-3.5" />
                 <span>{isDeletingPurchase ? ('Deleting...') : ('Delete Purchase')}</span>

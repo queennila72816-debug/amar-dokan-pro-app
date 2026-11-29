@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useApp } from '../../context/AppContext';
+import { useActionFeedback } from '../../context/ActionFeedbackContext';
 import { VoiceAssistantSettings, VoiceGender, VoiceLanguage, VoiceSpeed } from '../../types';
 import {
   attachVoiceInteractionUnlockers,
@@ -30,6 +31,7 @@ import {
 
 export const VoiceAssistantSettingsSection: React.FC = () => {
   const { user, activeBusinessId } = useApp();
+  const feedback = useActionFeedback();
   const voiceScopeKey = `${user?.id || 'guest'}_${activeBusinessId || 'default'}`;
 
   const [voiceSettings, setVoiceSettings] = useState<VoiceAssistantSettings>(() =>
@@ -131,6 +133,10 @@ export const VoiceAssistantSettingsSection: React.FC = () => {
       setIsTestingVoice(false);
     }
     persistVoiceSettings({ enabled: nextEnabled });
+    feedback.showInfo(
+      nextEnabled ? 'Voice Assistant Enabled' : 'Voice Assistant Muted',
+      nextEnabled ? 'Spoken notifications are now active.' : 'Spoken notifications paused.'
+    );
   };
 
   const handleLanguageChange = (language: VoiceLanguage) => {
@@ -157,24 +163,31 @@ export const VoiceAssistantSettingsSection: React.FC = () => {
     setVoiceFeedback(null);
     try {
       const result = testVoiceAssistant(voiceSettings, {
-        onStart: () => setIsTestingVoice(true),
+        onStart: () => {
+          setIsTestingVoice(true);
+          feedback.showInfo('Playing sample voice', `${voiceSettings.language === 'bn' ? 'Bangla' : 'English'} · ${voiceSettings.gender}`);
+        },
         onEnd: () => setIsTestingVoice(false),
         onError: reason => {
           setIsTestingVoice(false);
-          setVoiceFeedback(`Voice test could not play (${reason}). Check device audio or browser voice pack.`);
+          const msg = `Voice test could not play (${reason}). Check device audio or browser voice pack.`;
+          setVoiceFeedback(msg);
+          feedback.showWarning('Voice playback blocked', msg);
         },
       });
       if (!result.spoken) {
         setIsTestingVoice(false);
-        setVoiceFeedback(
+        const msg =
           result.reason === 'unsupported'
             ? 'Browser SpeechSynthesis API is unavailable on this browser.'
-            : 'Unable to play test voice on this browser.'
-        );
+            : 'Unable to play test voice on this browser.';
+        setVoiceFeedback(msg);
+        feedback.showWarning('Voice synthesis unavailable', msg);
       }
     } catch {
       setIsTestingVoice(false);
       setVoiceFeedback('Unable to play test voice on this browser.');
+      feedback.showWarning('Voice playback failed', 'Unable to play test voice on this browser.');
     }
   };
 
@@ -185,6 +198,7 @@ export const VoiceAssistantSettingsSection: React.FC = () => {
       // ignore stop errors
     }
     setIsTestingVoice(false);
+    feedback.showInfo('Voice playback stopped');
   };
 
   return (
@@ -392,7 +406,8 @@ export const VoiceAssistantSettingsSection: React.FC = () => {
             type="button"
             disabled={!speechSupported}
             onClick={handleTestVoice}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#087F8C] hover:bg-[#066974] text-white font-bold text-xs transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+            title="Play a sample voice announcement"
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#087F8C] hover:bg-[#066974] text-white font-bold text-xs active:scale-95 transition-all disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
           >
             <Play className="w-3.5 h-3.5" />
             <span>{isTestingVoice ? 'Speaking...' : 'Test Voice'}</span>
@@ -402,7 +417,8 @@ export const VoiceAssistantSettingsSection: React.FC = () => {
             type="button"
             disabled={!speechSupported}
             onClick={handleStopVoice}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-slate-100 dark:bg-[#0B1428] hover:bg-slate-200 dark:hover:bg-[#162344] text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-[#1F3158] font-bold text-xs transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+            title="Stop active speech playback"
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-slate-100 dark:bg-[#0B1428] hover:bg-slate-200 dark:hover:bg-[#162344] text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-[#1F3158] font-bold text-xs active:scale-95 transition-all disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
           >
             <Square className="w-3.5 h-3.5" />
             <span>Stop Voice</span>

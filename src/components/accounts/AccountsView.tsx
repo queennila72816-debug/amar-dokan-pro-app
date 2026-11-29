@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useApp } from '../../context/AppContext';
+import { useActionFeedback } from '../../context/ActionFeedbackContext';
 import { Expense, ExpensePaymentStatus, PaymentMethod } from '../../types';
 import { exportToCSV, formatCurrency, formatDate } from '../../utils/formatters';
 import {
@@ -59,6 +60,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
     settings,
     hasPermission,
   } = useApp();
+  const feedback = useActionFeedback();
 
   const canCreateAccount =
     isAdmin || hasPermission('cash_management', 'create') || hasPermission('bank_management', 'create');
@@ -356,26 +358,30 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
 
   const handleSubmitExpense = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (isSavingExpense || !expAmount || Number(expAmount) <= 0) return;
+    if (isSavingExpense) return;
+    if (!expAmount || Number(expAmount) <= 0) {
+      feedback.showWarning('Invalid Amount', 'Please enter a valid expense amount greater than 0.');
+      return;
+    }
 
     const normalizedMonth = parseYearMonth(expMonth);
     if (!normalizedMonth || !isValidYearMonth(normalizedMonth)) {
-      alert('Please enter a valid Expense / Billing Month in YYYY-MM format (e.g., 2026-11).');
+      feedback.showWarning('Invalid Billing Month', 'Please enter a valid Expense / Billing Month in YYYY-MM format (e.g., 2026-11).');
       return;
     }
 
     if (expPaymentStatus === 'paid' && !expPaymentDate) {
-      alert('Please select a Payment Date for a Paid expense.');
+      feedback.showWarning('Payment Date Required', 'Please select a Payment Date for a Paid expense.');
       return;
     }
 
     if (expPaymentStatus === 'paid' && !expAccountId && accounts.length === 0) {
-      alert('Please add a Cash or Bank account first before recording a Paid expense.');
+      feedback.showWarning('Account Required', 'Please add a Cash or Bank account first before recording a Paid expense.');
       return;
     }
 
     if (duplicateWarning && !confirmDuplicateSave) {
-      alert('Duplicate entry detected for this month. Please review the warning and check the confirmation box to proceed.');
+      feedback.showWarning('Duplicate Entry Detected', 'Review the duplicate warning and check the confirmation box to proceed.');
       return;
     }
 
@@ -384,6 +390,12 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
     const resolvedEmployeeId = isSalary && expEmployeeId ? expEmployeeId : '';
 
     setIsSavingExpense(true);
+    const toastId = editingExpense ? `expense_update_${editingExpense.id}` : 'expense_create';
+    feedback.showLoading(
+      editingExpense ? 'Updating expense...' : 'Recording expense...',
+      `${expCategory} · ৳${Number(expAmount)}`,
+      toastId
+    );
     try {
       const payload = {
         category: expCategory,
@@ -405,20 +417,26 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
           employeeId: resolvedEmployeeId,
           staffName: resolvedStaffName,
         });
+        feedback.showSuccess('Expense Updated', `${expCategory} updated cleanly.`, toastId);
       } else {
         await addExpense(payload);
+        feedback.showSuccess('Expense Recorded!', `${expCategory} saved cleanly.`, toastId);
       }
 
       closeExpenseModal();
       resetExpenseFormForCreate();
     } catch (err: any) {
-      alert(`Expense save failed: ${err.message || 'Database error'}`);
+      feedback.showError('Expense save failed', err?.message || 'Database error', { id: toastId });
     } finally {
       setIsSavingExpense(false);
     }
   };
 
   const handleExportExpensesCSV = () => {
+    if (filteredExpenses.length === 0) {
+      feedback.showInfo('Nothing to export', 'No expenses match the active filter.');
+      return;
+    }
     const rows = [
       ['Expense Month', 'Billing Month Label', 'Payment Date', 'Category', 'Staff Member', 'Paid To', 'Status', 'Method', 'Account', 'Amount (BDT)', 'Note'],
       ...filteredExpenses.map(exp => {
@@ -443,30 +461,34 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
       }),
     ];
     exportToCSV(`expenses-${filterMonth || 'all'}-${Date.now()}`, rows);
+    feedback.showSuccess('CSV Exported', `Exported ${filteredExpenses.length} expense record(s).`);
   };
 
   const handleSubmitTransfer = async (e: React.FormEvent) => {
     e.preventDefault();
     if (isTransferring) return;
     if (!tfAmount || Number(tfAmount) <= 0 || !fromAccId || !toAccId || fromAccId === toAccId) {
-      alert('Invalid accounts or transfer amount!');
+      feedback.showWarning('Invalid Transfer', 'Please choose two different accounts and an amount greater than 0.');
       return;
     }
 
     const fromAcc = accounts.find(a => a.id === fromAccId);
     if (fromAcc && fromAcc.balance < Number(tfAmount)) {
-      alert('Insufficient balance in source account!');
+      feedback.showWarning('Insufficient Balance', `Insufficient balance in ${fromAcc.name}.`);
       return;
     }
 
     setIsTransferring(true);
+    const toastId = 'account_transfer';
+    feedback.showLoading('Transferring funds...', `Transferring ৳${Number(tfAmount)}`, toastId);
     try {
       await transferMoney(fromAccId, toAccId, Number(tfAmount), tfNote);
       setIsTransferModalOpen(false);
       setTfAmount('');
       setTfNote('');
+      feedback.showSuccess('Transfer Complete', 'Account balances updated cleanly.', toastId);
     } catch (err: any) {
-      alert(`Transfer failed: ${err.message || 'Database error'}`);
+      feedback.showError('Transfer failed', err?.message || 'Database error', { id: toastId });
     } finally {
       setIsTransferring(false);
     }
@@ -474,8 +496,13 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
 
   const handleCreateAccount = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newAccName.trim()) return;
+    if (!newAccName.trim()) {
+      feedback.showWarning('Account Name Required', 'Please enter an account name.');
+      return;
+    }
     setIsSavingAccount(true);
+    const toastId = 'account_create';
+    feedback.showLoading('Creating account...', newAccName.trim(), toastId);
     try {
       await addAccount({
         name: newAccName.trim(),
@@ -484,11 +511,12 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
         balance: Number(newAccBalance) || 0,
       });
       setIsAddAccountModalOpen(false);
+      feedback.showSuccess('Account Created!', `${newAccName.trim()} added cleanly.`, toastId);
       setNewAccName('');
       setNewAccNumber('');
       setNewAccBalance(0);
     } catch (err: any) {
-      alert(`Failed to add account: ${err.message || 'Database error'}`);
+      feedback.showError('Failed to add account', err?.message || 'Database error', { id: toastId });
     } finally {
       setIsSavingAccount(false);
     }
@@ -582,11 +610,16 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                         onClick={async () => {
                           if (confirm(`Delete account "${acc.name}"?`)) {
                             const res = await deleteAccount(acc.id);
-                            if (!res.success) alert(res.message);
+                            if (res.success) {
+                              feedback.showSuccess('Account Deleted', `${acc.name} removed cleanly.`);
+                            } else {
+                              feedback.showWarning('Cannot Delete Account', res.message || 'Account could not be deleted.');
+                            }
                           }
                         }}
-                        className="p-1 text-slate-400 hover:text-rose-600 rounded transition-colors"
+                        className="p-1 text-slate-400 hover:text-rose-600 active:scale-95 rounded transition-all cursor-pointer"
                         title="Delete empty account"
+                        aria-label={`Delete account ${acc.name}`}
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
@@ -1424,12 +1457,16 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                 type="button"
                 disabled={isDeletingExpense}
                 onClick={async () => {
+                  const target = expenseToDelete;
                   setIsDeletingExpense(true);
+                  const toastId = `delete_exp_${target.id}`;
+                  feedback.showLoading('Deleting expense...', `${target.category} · ৳${target.amount}`, toastId);
                   try {
-                    await deleteExpense(expenseToDelete.id);
+                    await deleteExpense(target.id);
                     setExpenseToDelete(null);
+                    feedback.showSuccess('Expense Deleted', `${target.category} removed cleanly.`, toastId);
                   } catch (err: any) {
-                    alert(`Failed to delete expense: ${err.message || 'Database error'}`);
+                    feedback.showError('Failed to delete expense', err?.message || 'Database error', { id: toastId });
                   } finally {
                     setIsDeletingExpense(false);
                   }

@@ -64,6 +64,7 @@ import {
   initialCategories,
 } from '../data/initialData';
 import { generateInvoiceNumber } from '../utils/formatters';
+import { globalFeedback } from '../utils/feedbackStore';
 import { auditService } from '../services/auditService';
 import { productService } from '../services/productService';
 import { catalogImageService, validateImageFile } from '../services/catalogImageService';
@@ -1883,14 +1884,39 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   ]);
 
   const refreshAllData = useCallback(async () => {
-    const res = await syncNow();
-    if (res.success) {
-      pushSyncBanner('success', 'All records refreshed cleanly.');
-    } else if (res.message) {
-      pushSyncBanner('warning', res.message);
+    const toastId = 'global_refresh_data';
+    if (!isOnline) {
+      globalFeedback.showWarning(
+        'Offline Mode',
+        'Internet disconnected. Showing cached business data.',
+        toastId
+      );
+      pushSyncBanner('warning', 'Internet disconnected. Showing cached data.');
+      return { success: false, message: 'Offline mode' };
     }
-    return res;
-  }, [syncNow, pushSyncBanner]);
+    globalFeedback.showLoading('Refreshing data...', 'Synchronizing records from cloud', toastId);
+    try {
+      const res = await syncNow();
+      if (res.success) {
+        pushSyncBanner('success', 'All records refreshed cleanly.');
+        globalFeedback.showSuccess('Data refreshed cleanly!', res.message || undefined, toastId);
+      } else {
+        const warnMsg = res.message || 'Could not complete refresh.';
+        pushSyncBanner('warning', warnMsg);
+        globalFeedback.showWarning('Refresh incomplete', warnMsg, toastId);
+      }
+      return res;
+    } catch (err: any) {
+      const errMsg = err?.message || 'Unable to refresh data.';
+      globalFeedback.showError('Refresh failed', errMsg, {
+        id: toastId,
+        onRetry: () => {
+          void refreshAllData();
+        },
+      });
+      return { success: false, message: errMsg };
+    }
+  }, [isOnline, syncNow, pushSyncBanner]);
 
   // Automatically sync pending offline sales when connectivity restores
   useEffect(() => {
@@ -2318,10 +2344,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const migrateLegacyData = async (): Promise<boolean> => {
     if (!activeBusinessId || !isSupabaseConfigured) {
-      alert('You must be logged in with Supabase configured to migrate data.');
+      globalFeedback.showWarning(
+        'Migration Unavailable',
+        'You must be logged in with Supabase configured to migrate data.'
+      );
       return false;
     }
 
+    const toastId = 'legacy_migration';
+    globalFeedback.showLoading('Migrating business data...', 'Uploading products, customers & suppliers', toastId);
     try {
       const localProds = products.length > 0 ? products : initialProducts;
       for (const p of localProds) {
@@ -2337,12 +2368,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       await loadBusinessData(activeBusinessId, activeBranchId);
       setIsMigrated(true);
       localStorage.setItem(`${STORAGE_KEY}_MIGRATED_${activeBusinessId}`, 'true');
-      alert('Legacy business data migrated to Supabase successfully!');
+      globalFeedback.showSuccess('Migration Complete', 'Legacy business data migrated to Supabase successfully!', toastId);
       return true;
     } catch (err: any) {
       const msg = formatSupabaseError(err, 'Migration failed.');
       setDbError(msg);
-      alert('Migration error: ' + msg);
+      globalFeedback.showError('Migration failed', msg, {
+        id: toastId,
+        onRetry: () => {
+          void migrateLegacyData();
+        },
+      });
       return false;
     }
   };

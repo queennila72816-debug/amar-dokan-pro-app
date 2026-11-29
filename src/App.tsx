@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { AppProvider, useApp } from './context/AppContext';
 import { ThemeProvider } from './context/ThemeContext';
+import { ActionFeedbackProvider } from './context/ActionFeedbackContext';
+import { GlobalFeedbackToast } from './components/common/GlobalFeedbackToast';
 import { Header } from './components/layout/Header';
 import { Sidebar } from './components/layout/Sidebar';
 import { DashboardView } from './components/dashboard/DashboardView';
@@ -672,9 +674,12 @@ const MainLayout: React.FC = () => {
 export default function App() {
   return (
     <ThemeProvider>
-      <AppProvider>
-        <MainLayout />
-      </AppProvider>
+      <ActionFeedbackProvider>
+        <AppProvider>
+          <MainLayout />
+        </AppProvider>
+        <GlobalFeedbackToast />
+      </ActionFeedbackProvider>
     </ThemeProvider>
   );
 }

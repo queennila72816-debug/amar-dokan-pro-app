@@ -11,6 +11,7 @@ import {
   RotateCcw,
 } from 'lucide-react';
 import { cancelActivePrintJob, printDocument } from '../../utils/printEngine';
+import { useActionFeedback } from '../../context/ActionFeedbackContext';
 
 interface PrintPreviewModalProps {
   isOpen: boolean;
@@ -39,6 +40,7 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
   onRetryGeneration,
   onClose,
 }) => {
+  const feedback = useActionFeedback();
   const [zoom, setZoom] = useState<number>(100);
   const [isPrinting, setIsPrinting] = useState(false);
   const [isPreviewLoaded, setIsPreviewLoaded] = useState(false);
@@ -81,11 +83,17 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
 
     try {
       const res = printDocument(html, title);
-      if (!res.opened && !res.cancelled) {
-        setPrintError(res.error || 'Could not launch browser print dialog.');
+      if (res.opened) {
+        feedback.showInfo('Print dialog opened', title, 'print_preview_dialog');
+      } else if (!res.cancelled) {
+        const msg = res.error || 'Could not launch browser print dialog.';
+        setPrintError(msg);
+        feedback.showError('Print failed', msg, { onRetry: handlePrint });
       }
     } catch (err: any) {
-      setPrintError(err?.message || 'Unexpected error while opening browser print dialog.');
+      const msg = err?.message || 'Unexpected error while opening browser print dialog.';
+      setPrintError(msg);
+      feedback.showError('Print failed', msg, { onRetry: handlePrint });
     } finally {
       setIsPrinting(false);
     }
@@ -126,8 +134,9 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
               <button
                 type="button"
                 onClick={() => setZoom(z => Math.max(50, z - 25))}
-                className="p-1.5 text-slate-300 hover:text-white hover:bg-white/10 rounded cursor-pointer"
+                className="p-1.5 text-slate-300 hover:text-white hover:bg-white/10 active:scale-95 rounded cursor-pointer transition-all"
                 title="Zoom Out"
+                aria-label="Zoom Out"
               >
                 <ZoomOut className="w-3.5 h-3.5" />
               </button>
@@ -137,8 +146,9 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
               <button
                 type="button"
                 onClick={() => setZoom(z => Math.min(150, z + 25))}
-                className="p-1.5 text-slate-300 hover:text-white hover:bg-white/10 rounded cursor-pointer"
+                className="p-1.5 text-slate-300 hover:text-white hover:bg-white/10 active:scale-95 rounded cursor-pointer transition-all"
                 title="Zoom In"
+                aria-label="Zoom In"
               >
                 <ZoomIn className="w-3.5 h-3.5" />
               </button>
@@ -148,7 +158,8 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
               type="button"
               onClick={handlePrint}
               disabled={!canPrint}
-              className="flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-[#101B3F] bg-[#FF9D32] hover:brightness-105 disabled:opacity-50 rounded-[10px] shadow-xs transition-all cursor-pointer"
+              title="Open browser print dialog"
+              className="flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-[#101B3F] bg-[#FF9D32] hover:brightness-105 active:scale-95 disabled:opacity-50 rounded-[10px] shadow-xs transition-all cursor-pointer"
             >
               {isPrinting || (Boolean(html) && !isGenerating && !isPreviewLoaded) ? (
                 <Loader2 className="w-4 h-4 animate-spin" />
@@ -167,8 +178,9 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
             <button
               type="button"
               onClick={handleClose}
-              className="p-1.5 text-slate-300 hover:text-white hover:bg-white/10 rounded-[8px] transition-colors cursor-pointer"
+              className="p-1.5 text-slate-300 hover:text-white hover:bg-white/10 active:scale-95 rounded-[8px] transition-all cursor-pointer"
               title="Close Preview"
+              aria-label="Close Preview"
             >
               <X className="w-5 h-5" />
             </button>

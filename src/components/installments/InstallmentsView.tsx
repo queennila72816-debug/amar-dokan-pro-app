@@ -22,6 +22,7 @@ import {
 import { printInstallmentPaymentReceipt } from '../../utils/installmentSlipExport';
 import { InstallmentSlipPreviewModal } from './InstallmentSlipPreviewModal';
 import { speakVoiceEvent } from '../../utils/voiceAssistant';
+import { useActionFeedback } from '../../context/ActionFeedbackContext';
 import {
   AlertTriangle,
   CalendarClock,
@@ -82,6 +83,7 @@ export const InstallmentsView: React.FC = () => {
     isAdmin,
     hasPermission,
   } = useApp();
+  const feedback = useActionFeedback();
 
   const lang = settings.language;
   const activeBranch = branches.find(b => b.id === activeBranchId) || branches[0];
@@ -415,6 +417,7 @@ export const InstallmentsView: React.FC = () => {
       }
       createLockRef.current = true;
       setIsCreatingAgreement(true);
+      const loadingId = feedback.showLoading('Creating installment agreement...', sale.invoiceNumber || sale.customerName);
       try {
         const items: InstallmentProductItem[] = buildInstallmentItemsFromSaleItems(sale.items);
         const created = await createInstallmentAgreement({
@@ -429,10 +432,13 @@ export const InstallmentsView: React.FC = () => {
           agreementDate: sale.date.slice(0, 10),
           notes: agreementNote.trim() || undefined,
         });
+        feedback.showSuccess('Installment Agreement Created', `${created.agreementCode} for ${created.customerName}`, loadingId);
         setIsNewModalOpen(false);
         setSlipAgreement(created);
       } catch (err: any) {
-        setCreateError(err?.message || 'Failed to create installment agreement.');
+        const msg = err?.message || 'Failed to create installment agreement.';
+        setCreateError(msg);
+        feedback.showError('Failed to create agreement', msg, { id: loadingId });
       } finally {
         createLockRef.current = false;
         setIsCreatingAgreement(false);
@@ -470,6 +476,7 @@ export const InstallmentsView: React.FC = () => {
 
     createLockRef.current = true;
     setIsCreatingAgreement(true);
+    const loadingId = feedback.showLoading('Creating installment sale & schedule...', customer.name);
     try {
       const saleItems: SaleItem[] = draftItems.map(row => ({
         productId: row.productId,
@@ -547,10 +554,17 @@ export const InstallmentsView: React.FC = () => {
         notes: agreementNote.trim() || undefined,
       });
 
+      feedback.showSuccess(
+        'Installment Sale Recorded!',
+        `${createdAgreement.agreementCode} · Balance ${formatCurrency(draftTotals.balance, lang)}`,
+        loadingId
+      );
       setIsNewModalOpen(false);
       setSlipAgreement(createdAgreement);
     } catch (err: any) {
-      setCreateError(err?.message || 'Failed to record installment sale.');
+      const msg = err?.message || 'Failed to record installment sale.';
+      setCreateError(msg);
+      feedback.showError('Installment sale failed', msg, { id: loadingId });
     } finally {
       createLockRef.current = false;
       setIsCreatingAgreement(false);
@@ -596,6 +610,7 @@ export const InstallmentsView: React.FC = () => {
 
     payLockRef.current = true;
     setIsSubmittingPay(true);
+    const loadingId = feedback.showLoading('Recording installment payment...', collectingAgreement.agreementCode);
     try {
       const payment = await collectInstallmentPayment({
         agreementId: collectingAgreement.id,
@@ -616,8 +631,15 @@ export const InstallmentsView: React.FC = () => {
         };
 
       setLastCompletedPayment({ payment, agreement: refreshedAg });
+      feedback.showSuccess(
+        'Installment Payment Recorded!',
+        `${formatCurrency(payment.amount, lang)} collected (${payment.receiptNumber}).`,
+        loadingId
+      );
     } catch (err: any) {
-      setPayError(err?.message || 'Failed to record installment payment.');
+      const msg = err?.message || 'Failed to record installment payment.';
+      setPayError(msg);
+      feedback.showError('Installment payment failed', msg, { id: loadingId });
     } finally {
       payLockRef.current = false;
       setIsSubmittingPay(false);
@@ -626,17 +648,25 @@ export const InstallmentsView: React.FC = () => {
 
   const handleConfirmReverse = async (paymentId: string) => {
     if (!reversalReason.trim()) {
-      alert('Please enter a reason for reversing this installment payment.');
+      feedback.showWarning('Reason required', 'Please enter a reason for reversing this installment payment.');
       return;
     }
     if (isReversing) return;
     setIsReversing(true);
     try {
-      await reverseInstallmentPayment(paymentId, reversalReason.trim());
-      setReversingPaymentId(null);
-      setReversalReason('');
-    } catch (err: any) {
-      alert(err?.message || 'Failed to reverse payment.');
+      const res = await feedback.runAction({
+        actionKey: `installments:reverse:${paymentId}`,
+        loadingTitle: 'Reversing installment payment...',
+        successTitle: 'Payment Reversed',
+        successMessage: 'Installment balance and schedule updated cleanly.',
+        errorTitle: 'Failed to reverse payment',
+        onRetry: () => handleConfirmReverse(paymentId),
+        action: () => reverseInstallmentPayment(paymentId, reversalReason.trim()),
+      });
+      if (res.ok) {
+        setReversingPaymentId(null);
+        setReversalReason('');
+      }
     } finally {
       setIsReversing(false);
     }
@@ -1017,15 +1047,21 @@ export const InstallmentsView: React.FC = () => {
                   </button>
                   <button
                     type="button"
-                    onClick={() =>
-                      printInstallmentPaymentReceipt({
+                    onClick={() => {
+                      const res = printInstallmentPaymentReceipt({
                         payment: lastCompletedPayment.payment,
                         agreement: lastCompletedPayment.agreement,
                         settings,
                         activeBranch,
-                      })
-                    }
-                    className="flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-white bg-[#0B2A6B] hover:brightness-110 rounded-lg cursor-pointer"
+                      });
+                      if (res.opened) {
+                        feedback.showInfo('Print dialog opened', `Receipt ${lastCompletedPayment.payment.receiptNumber} sent to print dialog.`);
+                      } else if (!res.cancelled && res.error) {
+                        feedback.showError('Print failed', res.error);
+                      }
+                    }}
+                    title="Print installment payment receipt"
+                    className="flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-white bg-[#0B2A6B] hover:brightness-110 rounded-lg active:scale-95 transition-all cursor-pointer"
                   >
                     <Printer className="w-4 h-4" />
                     <span>Print Payment Receipt</span>

@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { useTheme } from '../../context/ThemeContext';
+import { useActionFeedback } from '../../context/ActionFeedbackContext';
 import { UserRole } from '../../types';
 import { normalizeRoleKey, roleKeyToLegacyUserRole } from '../../utils/rbacDefaults';
 import { APP_IDENTITY } from '../../config/appIdentity';
@@ -78,6 +79,7 @@ export const Header: React.FC<HeaderProps> = ({
   } = useApp();
 
   const { theme, toggleTheme } = useTheme();
+  const feedback = useActionFeedback();
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const notifRef = useRef<HTMLDivElement>(null);
 
@@ -157,8 +159,9 @@ export const Header: React.FC<HeaderProps> = ({
           <button
             type="button"
             onClick={onToggleSidebar}
+            title={isSidebarOpen ? 'Close navigation menu' : 'Open navigation menu'}
             aria-label={isSidebarOpen ? 'Close navigation menu' : 'Open navigation menu'}
-            className="lg:hidden p-2 rounded-[10px] bg-white/10 hover:bg-white/15 border border-white/15 text-white transition-colors cursor-pointer"
+            className="lg:hidden p-2 rounded-[10px] bg-white/10 hover:bg-white/15 active:scale-95 border border-white/15 text-white transition-all cursor-pointer"
           >
             {isSidebarOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
           </button>
@@ -207,7 +210,14 @@ export const Header: React.FC<HeaderProps> = ({
               <select
                 aria-label="Select Branch"
                 value={activeBranchId}
-                onChange={(e) => setActiveBranchId(e.target.value)}
+                onChange={(e) => {
+                  const nextId = e.target.value;
+                  setActiveBranchId(nextId);
+                  const branchName = branches.find(b => b.id === nextId)?.name;
+                  if (branchName) {
+                    feedback.showInfo('Branch Switched', `Active branch: ${branchName}`, 'header_branch');
+                  }
+                }}
                 className="bg-transparent font-semibold text-white focus:outline-none cursor-pointer pr-1 max-w-[105px] xl:max-w-[120px] [&>option]:bg-[#101B3F] [&>option]:text-white"
               >
                 {branches.length === 0 ? (
@@ -276,7 +286,11 @@ export const Header: React.FC<HeaderProps> = ({
           <select
             aria-label="Select Language"
             value={settings.language || 'en'}
-            onChange={(e) => updateSettings({ language: e.target.value as 'en' | 'bn' })}
+            onChange={(e) => {
+              const langCode = e.target.value as 'en' | 'bn';
+              updateSettings({ language: langCode });
+              feedback.showInfo('Language Updated', langCode === 'bn' ? 'Switched to বাংলা' : 'Switched to English', 'header_lang');
+            }}
             className="bg-transparent font-medium text-white focus:outline-none cursor-pointer [&>option]:bg-[#101B3F] [&>option]:text-white"
           >
             <option value="en">English</option>
@@ -352,7 +366,7 @@ export const Header: React.FC<HeaderProps> = ({
                 ? `Refresh Data without logout · Last refreshed: ${new Date(lastSyncAt).toLocaleTimeString()}`
                 : 'Refresh Data without logout'
             }
-            className="flex items-center gap-1.5 px-2.5 py-2 rounded-[10px] bg-[#243B70]/65 hover:bg-[#243B70] border border-white/15 hover:border-[#FF9D32]/50 text-slate-100 text-[11px] font-bold transition-colors disabled:opacity-50 cursor-pointer whitespace-nowrap"
+            className="flex items-center gap-1.5 px-2.5 py-2 rounded-[10px] bg-[#243B70]/65 hover:bg-[#243B70] active:scale-95 border border-white/15 hover:border-[#FF9D32]/50 text-slate-100 text-[11px] font-bold transition-all disabled:opacity-50 cursor-pointer whitespace-nowrap"
           >
             <RefreshCw className={`w-3.5 h-3.5 text-[#FF9D32] ${isSyncing || isOfflineSyncing ? 'animate-spin' : ''}`} />
             <span className="hidden xl:inline">{isSyncing ? 'Refreshing...' : 'Refresh'}</span>
@@ -397,10 +411,14 @@ export const Header: React.FC<HeaderProps> = ({
         {/* Light / Dark Theme Switcher */}
         <button
           type="button"
-          onClick={toggleTheme}
+          onClick={() => {
+            const nextMode = theme === 'dark' ? 'Light Mode' : 'Dark Mode';
+            toggleTheme();
+            feedback.showInfo('Theme Updated', `Switched to ${nextMode}`, 'header_theme');
+          }}
           aria-label={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
           title={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
-          className="p-2 rounded-[10px] bg-[#243B70]/55 hover:bg-[#243B70] border border-white/15 hover:border-[#FF9D32]/50 text-[#FF9D32] transition-colors cursor-pointer"
+          className="p-2 rounded-[10px] bg-[#243B70]/55 hover:bg-[#243B70] active:scale-95 border border-white/15 hover:border-[#FF9D32]/50 text-[#FF9D32] transition-all cursor-pointer"
         >
           {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
         </button>
@@ -413,7 +431,7 @@ export const Header: React.FC<HeaderProps> = ({
               onClick={() => setNotificationsOpen(v => !v)}
               aria-label="Notifications"
               title="Operational Notifications"
-              className="relative p-2 rounded-[10px] bg-[#243B70]/55 hover:bg-[#243B70] border border-white/15 hover:border-[#FF9D32]/50 text-slate-200 transition-colors cursor-pointer"
+              className="relative p-2 rounded-[10px] bg-[#243B70]/55 hover:bg-[#243B70] active:scale-95 border border-white/15 hover:border-[#FF9D32]/50 text-slate-200 transition-all cursor-pointer"
             >
               <Bell className="w-4 h-4" />
               {alerts.length > 0 && (
@@ -519,8 +537,9 @@ export const Header: React.FC<HeaderProps> = ({
         <button
           type="button"
           onClick={() => signOut()}
+          aria-label="Logout"
           title={user ? `Signed in as ${user.email}. Click to Logout` : 'Logout'}
-          className="flex items-center gap-1.5 px-2.5 py-2 text-xs font-semibold text-slate-300 hover:text-white hover:bg-[#F06464]/20 hover:border-[#F06464]/50 rounded-[10px] border border-white/15 bg-[#243B70]/45 transition-colors cursor-pointer"
+          className="flex items-center gap-1.5 px-2.5 py-2 text-xs font-semibold text-slate-300 hover:text-white hover:bg-[#F06464]/20 hover:border-[#F06464]/50 active:scale-95 rounded-[10px] border border-white/15 bg-[#243B70]/45 transition-all cursor-pointer"
         >
           <LogOut className="w-4 h-4" />
           <span className="hidden xl:inline">Logout</span>

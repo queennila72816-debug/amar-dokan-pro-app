@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useApp } from '../../context/AppContext';
+import { useActionFeedback } from '../../context/ActionFeedbackContext';
 import { StockAdjustment, Product } from '../../types';
 import { formatCurrency, formatDate, exportToCSV, toBnNumber } from '../../utils/formatters';
 import { ProductThumbnail } from '../common/ProductThumbnail';
@@ -21,6 +22,7 @@ import {
 
 export const InventoryView: React.FC = () => {
   const { products, branches, stockMovements, adjustStock, transferStock, settings, activeBranchId, currentUserRole } = useApp();
+  const feedback = useActionFeedback();
   const isBn = false;
   const lang = settings.language;
 
@@ -82,25 +84,35 @@ export const InventoryView: React.FC = () => {
 
   const handleAdjustSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (isSubmittingAdj || !adjProductId || adjQty === '' || adjQty === 0) return;
+    if (isSubmittingAdj) return;
+    if (!adjProductId || adjQty === '' || adjQty === 0) {
+      feedback.showWarning('Invalid Adjustment', 'Please select a product and enter a non-zero quantity.');
+      return;
+    }
     const prod = activeProducts.find(p => p.id === adjProductId);
     if (!prod) {
-      alert('Please select a valid active product.');
+      feedback.showWarning('Invalid Product', 'Please select a valid active product.');
       return;
     }
     if (prod.currentStock + Number(adjQty) < 0) {
-      alert(`Resulting stock cannot be negative! Current stock of '${prod.name}' is ${prod.currentStock} ${prod.unit}.`);
+      feedback.showWarning(
+        'Insufficient Stock',
+        `Resulting stock cannot be negative! Current stock of '${prod.name}' is ${prod.currentStock} ${prod.unit}.`
+      );
       return;
     }
 
     setIsSubmittingAdj(true);
+    const toastId = `stock_adj_${prod.id}`;
+    feedback.showLoading('Updating inventory...', `Adjusting ${prod.name} (${Number(adjQty) > 0 ? `+${adjQty}` : adjQty} ${prod.unit})`, toastId);
     try {
       await adjustStock(adjProductId, Number(adjQty), adjReason, adjNote);
       setShowAdjustmentModal(false);
       setAdjQty('');
       setAdjNote('');
+      feedback.showSuccess('Stock Updated!', `${prod.name} inventory adjusted cleanly.`, toastId);
     } catch (err: any) {
-      alert(`Stock adjustment failed: ${err.message || 'Database error'}`);
+      feedback.showError('Stock adjustment failed', err?.message || 'Database error', { id: toastId });
     } finally {
       setIsSubmittingAdj(false);
     }
@@ -110,28 +122,36 @@ export const InventoryView: React.FC = () => {
     e.preventDefault();
     if (isSubmittingTransfer) return;
     if (branches.length < 2) {
-      alert('At least 2 branches are required to transfer stock between locations.');
+      feedback.showWarning('Branch Transfer Unavailable', 'At least 2 branches are required to transfer stock between locations.');
       return;
     }
     if (!tfProductId || tfQty === '' || Number(tfQty) <= 0 || !fromBranch || !toBranch || fromBranch === toBranch) {
-      alert('Please select a valid product, positive quantity, and two different branches!');
+      feedback.showWarning('Invalid Transfer', 'Please select a valid product, positive quantity, and two different branches.');
       return;
     }
 
+    const prod = activeProducts.find(p => p.id === tfProductId);
     setIsSubmittingTransfer(true);
+    const toastId = `stock_transfer_${tfProductId}`;
+    feedback.showLoading('Transferring stock...', prod ? `Moving ${tfQty} ${prod.unit} of ${prod.name}` : 'Updating branch inventory', toastId);
     try {
       await transferStock(tfProductId, Number(tfQty), fromBranch, toBranch, tfNote);
       setShowTransferModal(false);
       setTfQty('');
       setTfNote('');
+      feedback.showSuccess('Branch Transfer Complete', 'Inventory transferred between branches cleanly.', toastId);
     } catch (err: any) {
-      alert(`Branch transfer failed: ${err.message || 'Database error'}`);
+      feedback.showError('Branch transfer failed', err?.message || 'Database error', { id: toastId });
     } finally {
       setIsSubmittingTransfer(false);
     }
   };
 
   const handleExportCSV = () => {
+    if (activeProducts.length === 0) {
+      feedback.showInfo('Nothing to export', 'No active products found in inventory.');
+      return;
+    }
     const rows: (string | number)[][] = [
       ['Product Name', 'SKU', 'Category', 'Unit', 'Stock Qty', 'Purchase Price', 'Total Cost Valuation', 'Sale Price', 'Total Retail Value'],
       ...activeProducts.map(p => [
@@ -147,6 +167,7 @@ export const InventoryView: React.FC = () => {
       ]),
     ];
     exportToCSV(`amar-dokan-stock-valuation-${Date.now()}`, rows);
+    feedback.showSuccess('CSV Exported', `Exported stock valuation for ${activeProducts.length} products.`);
   };
 
   return (
@@ -254,28 +275,32 @@ export const InventoryView: React.FC = () => {
           <button
             type="button"
             onClick={() => setIsStockScannerOpen(true)}
-            className="flex items-center gap-1.5 px-3 py-1.5 text-white bg-[#087F8C] hover:bg-[#066974] rounded-lg font-bold transition-colors cursor-pointer shadow-xs"
+            title="Scan barcode or QR to inspect product stock"
+            className="flex items-center gap-1.5 px-3 py-1.5 text-white bg-[#087F8C] hover:bg-[#066974] active:scale-95 rounded-lg font-bold transition-all cursor-pointer shadow-xs"
           >
             <ScanLine className="w-3.5 h-3.5" />
             <span>{'Scan to Check Stock'}</span>
           </button>
           <button
             onClick={() => setShowAdjustmentModal(true)}
-            className="flex items-center gap-1.5 px-3 py-1.5 text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg border border-slate-200 font-semibold transition-colors"
+            title="Adjust stock count for damaged, lost, or audited items"
+            className="flex items-center gap-1.5 px-3 py-1.5 text-slate-700 bg-slate-100 hover:bg-slate-200 active:scale-95 rounded-lg border border-slate-200 font-semibold transition-all cursor-pointer"
           >
             <ArrowDownUp className="w-3.5 h-3.5 text-slate-600" />
             <span>{'Stock Adjust'}</span>
           </button>
           <button
             onClick={() => setShowTransferModal(true)}
-            className="flex items-center gap-1.5 px-3 py-1.5 text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg border border-slate-200 font-semibold transition-colors"
+            title="Transfer stock between branches"
+            className="flex items-center gap-1.5 px-3 py-1.5 text-slate-700 bg-slate-100 hover:bg-slate-200 active:scale-95 rounded-lg border border-slate-200 font-semibold transition-all cursor-pointer"
           >
             <GitFork className="w-3.5 h-3.5 text-slate-600" />
             <span>{'Branch Transfer'}</span>
           </button>
           <button
             onClick={handleExportCSV}
-            className="flex items-center gap-1.5 px-3 py-1.5 text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg border border-slate-200 font-semibold transition-colors"
+            title="Export stock valuation table to CSV"
+            className="flex items-center gap-1.5 px-3 py-1.5 text-slate-700 bg-slate-100 hover:bg-slate-200 active:scale-95 rounded-lg border border-slate-200 font-semibold transition-all cursor-pointer"
           >
             <Download className="w-3.5 h-3.5 text-slate-600" />
             <span>{'Export'}</span>

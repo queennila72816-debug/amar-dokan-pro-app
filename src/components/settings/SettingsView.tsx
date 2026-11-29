@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useApp } from '../../context/AppContext';
+import { useActionFeedback } from '../../context/ActionFeedbackContext';
 import { APP_IDENTITY } from '../../config/appIdentity';
 import { isSupabaseConfigured } from '../../lib/supabase';
 import {
@@ -143,6 +144,7 @@ export const SettingsView: React.FC = () => {
     pendingOfflineCount,
     setOfflineSyncModalOpen,
   } = useApp();
+  const actionFeedback = useActionFeedback();
 
   const canEditSettings =
     (isAdmin || hasPermission('application_settings', 'edit')) &&
@@ -270,21 +272,31 @@ export const SettingsView: React.FC = () => {
     ];
   }, [userBusinesses, activeBusinessId, settings.shopName, settings.businessType, currentUserRole, activeSubscription]);
 
-  const handleSaveSettings = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleSaveSettings = async (e?: React.FormEvent) => {
+    e?.preventDefault();
+    if (!canEditSettings) {
+      actionFeedback.showWarning('Permission denied', 'Only authorized administrators can modify settings.');
+      return;
+    }
     if (!shopName.trim() || !mobile.trim() || !address.trim()) {
-      showFeedback('error', 'Shop name, business phone, and address are required.');
+      const msg = 'Shop name, business phone, and address are required.';
+      showFeedback('error', msg);
+      actionFeedback.showWarning('Required fields missing', msg);
       return;
     }
     const cleanVat = Number(vatTaxRate);
     if (!Number.isFinite(cleanVat) || cleanVat < 0 || cleanVat > 100) {
-      showFeedback('error', 'VAT / Tax rate must be between 0% and 100%.');
+      const msg = 'VAT / Tax rate must be between 0% and 100%.';
+      showFeedback('error', msg);
+      actionFeedback.showWarning('Invalid VAT rate', msg);
       return;
     }
 
     const cleanPin = adminAuthorizationPin.trim();
     if (cleanPin && cleanPin.length < 4) {
-      showFeedback('error', 'Admin Override PIN must be at least 4 characters.');
+      const msg = 'Admin Override PIN must be at least 4 characters.';
+      showFeedback('error', msg);
+      actionFeedback.showWarning('Invalid Override PIN', msg);
       return;
     }
 
@@ -296,54 +308,101 @@ export const SettingsView: React.FC = () => {
       invoiceWatermarkSize: clampWatermarkSize(printerSettings.invoiceWatermarkSize),
       invoiceWatermarkOpacity: clampWatermarkOpacity(printerSettings.invoiceWatermarkOpacity),
     };
+
+    const currentPrinter = getPrinterSettings(settings);
+    const currentLogo = getShopLogo(settings, activeBusinessId);
+    const normalizedFY = settings.financialYear || `${new Date().getFullYear()}-${new Date().getFullYear() + 1}`;
+    const hasNoChanges =
+      !cleanPin &&
+      shopName.trim() === (settings.shopName || '').trim() &&
+      ownerName.trim() === (settings.ownerName || '').trim() &&
+      tagline.trim() === (settings.tagline || '').trim() &&
+      address.trim() === (settings.address || '').trim() &&
+      mobile.trim() === (settings.mobile || '').trim() &&
+      email.trim() === (settings.email || '').trim() &&
+      websiteUrl.trim() === (settings.websiteUrl || '').trim() &&
+      marketplaceUrl.trim() === (settings.marketplaceUrl || '').trim() &&
+      socialMedia.trim() === (settings.socialMedia || '').trim() &&
+      logoUrl === currentLogo &&
+      cleanVat === Number(settings.vatTaxRate) &&
+      vatRegistrationNo.trim() === (settings.vatRegistrationNo || '').trim() &&
+      invoiceFormat === (settings.invoiceFormat || 'thermal') &&
+      businessType === settings.businessType &&
+      (currency.trim() || 'BDT (৳)') === (settings.currency || 'BDT (৳)') &&
+      financialYear.trim() === normalizedFY.trim() &&
+      inventoryCostingMethod === (settings.inventoryCostingMethod || 'fifo') &&
+      expenseAllocationMethod === (settings.expenseAllocationMethod || 'units_sold') &&
+      Math.max(1, Number(defaultExpectedMonthlyUnits) || 300) === (settings.defaultExpectedMonthlyUnits ?? 300) &&
+      Math.max(0, Number(defaultTargetMarginPercent) || 0) === (settings.defaultTargetMarginPercent ?? 25) &&
+      strictDiscountProtection === Boolean(settings.strictDiscountProtection) &&
+      offlineSalesEnabled === (settings.offlineSalesEnabled !== false) &&
+      JSON.stringify(syncedPrinter) === JSON.stringify(currentPrinter);
+
+    if (hasNoChanges) {
+      actionFeedback.showInfo('No changes detected', 'Settings are already up to date.');
+      return;
+    }
+
     savePrinterSettings(syncedPrinter);
     saveShopLogo(logoUrl, activeBusinessId);
 
-    try {
-      let hasPinAfterSave = Boolean(settings.hasAdminOverridePin || cleanPin);
-      if (isSupabaseConfigured && isValidUuid(activeBusinessId)) {
-        const res = await belowFloorService.saveProtectionSettings(activeBusinessId, {
+    const result = await actionFeedback.runAction({
+      actionKey: 'settings:save',
+      loadingTitle: 'Saving settings...',
+      loadingMessage: 'Updating store profile, tax, and printer preferences.',
+      successTitle: 'Settings Saved',
+      successMessage: 'Settings saved and synchronized cleanly.',
+      errorTitle: 'Failed to save settings',
+      onRetry: () => handleSaveSettings(),
+      action: async () => {
+        let hasPinAfterSave = Boolean(settings.hasAdminOverridePin || cleanPin);
+        if (isSupabaseConfigured && isValidUuid(activeBusinessId)) {
+          const res = await belowFloorService.saveProtectionSettings(activeBusinessId, {
+            strictDiscountProtection,
+            offlineSalesEnabled,
+            overridePin: cleanPin || undefined,
+          });
+          if (res) {
+            hasPinAfterSave = res.hasAdminOverridePin;
+          }
+        }
+
+        await updateSettings({
+          shopName: shopName.trim(),
+          ownerName: ownerName.trim(),
+          tagline: tagline.trim(),
+          address: address.trim(),
+          mobile: mobile.trim(),
+          email: email.trim(),
+          websiteUrl: websiteUrl.trim(),
+          marketplaceUrl: marketplaceUrl.trim(),
+          socialMedia: socialMedia.trim(),
+          logoUrl,
+          vatTaxRate: cleanVat,
+          vatRegistrationNo: vatRegistrationNo.trim(),
+          invoiceFormat,
+          businessType,
+          currency: currency.trim() || 'BDT (৳)',
+          financialYear: financialYear.trim(),
+          inventoryCostingMethod,
+          expenseAllocationMethod,
+          defaultExpectedMonthlyUnits: Math.max(1, Number(defaultExpectedMonthlyUnits) || 300),
+          defaultTargetMarginPercent: Math.max(0, Number(defaultTargetMarginPercent) || 0),
           strictDiscountProtection,
           offlineSalesEnabled,
-          overridePin: cleanPin || undefined,
+          hasAdminOverridePin: hasPinAfterSave,
+          ...(!isSupabaseConfigured && cleanPin ? { adminAuthorizationPin: cleanPin } : {}),
+          printerSettings: syncedPrinter,
         });
-        if (res) {
-          hasPinAfterSave = res.hasAdminOverridePin;
-        }
-      }
+      },
+    });
 
-      await updateSettings({
-        shopName: shopName.trim(),
-        ownerName: ownerName.trim(),
-        tagline: tagline.trim(),
-        address: address.trim(),
-        mobile: mobile.trim(),
-        email: email.trim(),
-        websiteUrl: websiteUrl.trim(),
-        marketplaceUrl: marketplaceUrl.trim(),
-        socialMedia: socialMedia.trim(),
-        logoUrl,
-        vatTaxRate: cleanVat,
-        vatRegistrationNo: vatRegistrationNo.trim(),
-        invoiceFormat,
-        businessType,
-        currency: currency.trim() || 'BDT (৳)',
-        financialYear: financialYear.trim(),
-        inventoryCostingMethod,
-        expenseAllocationMethod,
-        defaultExpectedMonthlyUnits: Math.max(1, Number(defaultExpectedMonthlyUnits) || 300),
-        defaultTargetMarginPercent: Math.max(0, Number(defaultTargetMarginPercent) || 0),
-        strictDiscountProtection,
-        offlineSalesEnabled,
-        hasAdminOverridePin: hasPinAfterSave,
-        ...(!isSupabaseConfigured && cleanPin ? { adminAuthorizationPin: cleanPin } : {}),
-        printerSettings: syncedPrinter,
-      });
+    if (result.ok) {
       setAdminAuthorizationPin('');
       setPrinterSettings(syncedPrinter);
       showFeedback('success', 'Settings saved and synchronized.');
-    } catch (err: any) {
-      showFeedback('error', err?.message || 'Failed to save settings to database.');
+    } else if (!result.skippedDuplicate) {
+      showFeedback('error', result.error?.message || 'Failed to save settings to database.');
     }
   };
 
@@ -424,13 +483,16 @@ export const SettingsView: React.FC = () => {
     const previewBranch = branches.find((b) => b.id === sampleSale.branchId) || branches[0] || null;
     const payload = previewInvoice(sampleSale, previewSettingsObj, invoiceFormat, previewBranch);
     setInvoicePreviewPayload(payload);
+    actionFeedback.showInfo('Preview ready', `${invoiceFormat.toUpperCase()} invoice preview opened.`);
   };
 
   const handleLogoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     if (file.size > 1024 * 1024 * 2) {
-      showFeedback('error', 'Please select a logo image smaller than 2MB.');
+      const msg = 'Please select a logo image smaller than 2MB.';
+      showFeedback('error', msg);
+      actionFeedback.showWarning('Logo file too large', msg);
       return;
     }
 
@@ -503,8 +565,11 @@ export const SettingsView: React.FC = () => {
       });
       setEditingStore(null);
       showFeedback('success', `Store "${editingStore.name.trim()}" updated successfully.`);
+      actionFeedback.showSuccess('Store Updated', `Updated "${editingStore.name.trim()}".`);
     } catch (err: any) {
-      showFeedback('error', err?.message || 'Failed to update store.');
+      const msg = err?.message || 'Failed to update store.';
+      showFeedback('error', msg);
+      actionFeedback.showError('Store update failed', msg);
     } finally {
       setSavingStoreEdit(false);
     }
@@ -513,18 +578,24 @@ export const SettingsView: React.FC = () => {
   const handleConfirmDeleteStore = async () => {
     if (!deleteTargetStore) return;
     if (deleteConfirmInput.trim() !== deleteTargetStore.businessName.trim()) {
-      showFeedback('error', 'Store name did not match. Deletion cancelled.');
+      const msg = 'Store name did not match. Deletion cancelled.';
+      showFeedback('error', msg);
+      actionFeedback.showWarning('Confirmation mismatch', msg);
       return;
     }
     setDeletingStore(true);
+    const loadingId = actionFeedback.showLoading('Deleting store...', deleteTargetStore.businessName);
     try {
       const removedName = deleteTargetStore.businessName;
       await deleteBusinessStore(deleteTargetStore.businessId);
       setDeleteTargetStore(null);
       setDeleteConfirmInput('');
       showFeedback('success', `Store "${removedName}" has been removed.`);
+      actionFeedback.showSuccess('Store Deleted', `Removed "${removedName}".`, loadingId);
     } catch (err: any) {
-      showFeedback('error', err?.message || 'Unable to delete store.');
+      const msg = err?.message || 'Unable to delete store.';
+      showFeedback('error', msg);
+      actionFeedback.showError('Delete store failed', msg, { id: loadingId });
     } finally {
       setDeletingStore(false);
     }
@@ -540,6 +611,7 @@ export const SettingsView: React.FC = () => {
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
     showFeedback('success', 'JSON backup downloaded.');
+    actionFeedback.showSuccess('Backup Exported', 'Full store JSON backup downloaded.');
   };
 
   const handleRestoreFile = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -553,8 +625,10 @@ export const SettingsView: React.FC = () => {
         const success = restoreData(content);
         if (success) {
           showFeedback('success', 'Backup restored successfully.');
+          actionFeedback.showSuccess('Backup Restored', 'Store records imported from JSON backup.');
         } else {
           showFeedback('error', 'Invalid backup JSON file.');
+          actionFeedback.showError('Invalid backup file', 'Selected JSON file is corrupted or unsupported.');
         }
       }
     };
@@ -562,12 +636,22 @@ export const SettingsView: React.FC = () => {
   };
 
   const handleSyncNow = async () => {
+    if (!isOnline) {
+      actionFeedback.showWarning('Offline', 'Connect to internet before running cloud sync.');
+      return;
+    }
     setSyncNotice(null);
+    const loadingId = actionFeedback.showLoading('Syncing cloud data...', 'Synchronizing multi-device records with Supabase.');
     const res = await syncNow();
     setSyncNotice({
       tone: res.success ? 'success' : 'error',
       text: res.message,
     });
+    if (res.success) {
+      actionFeedback.showSuccess('Cloud Sync Complete', res.message, loadingId);
+    } else {
+      actionFeedback.showError('Cloud Sync Failed', res.message, { id: loadingId, onRetry: handleSyncNow });
+    }
   };
 
   const formattedLastSync = useMemo(() => {
@@ -2403,8 +2487,9 @@ export const SettingsView: React.FC = () => {
                   resetToDemoData();
                   setConfirmDemoResetOpen(false);
                   showFeedback('success', 'Demo data reset successfully.');
+                  actionFeedback.showSuccess('Demo Data Restored', 'Local workspace reset to initial sample data.');
                 }}
-                className="px-4 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold cursor-pointer"
+                className="px-4 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold active:scale-95 transition-all cursor-pointer"
               >
                 Confirm Reset
               </button>

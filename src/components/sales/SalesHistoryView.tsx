@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
+import { useActionFeedback } from '../../context/ActionFeedbackContext';
 import { Sale } from '../../types';
 import { formatCurrency, formatDate, toBnNumber } from '../../utils/formatters';
 import { InvoiceModal } from '../pos/InvoiceModal';
@@ -27,6 +28,7 @@ import { isSalesmanOrCashierRole } from '../../utils/rbacDefaults';
 
 export const SalesHistoryView: React.FC = () => {
   const { sales, recordSaleReturn, quickRefundSale, voidSale, deleteSale, isAdmin, currentUserRole, user, sellers, employees, currentEmployee, branches, auditLogs, settings, hasPermission } = useApp();
+  const feedback = useActionFeedback();
   const isBn = false;
   const lang = settings.language;
 
@@ -152,24 +154,40 @@ export const SalesHistoryView: React.FC = () => {
     setQuickRefundReason('Customer returned items and requested full refund');
   };
 
-  const handleConfirmQuickRefund = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!quickRefundTarget || isProcessingRefund) return;
+  const executeQuickRefund = async (targetSale: Sale, reason: string) => {
+    if (isProcessingRefund) return;
     setActionError(null);
-
     setIsProcessingRefund(true);
+    const toastId = `refund_${targetSale.id}`;
+    feedback.showLoading('Processing refund...', `Restoring stock & ledger for ${targetSale.invoiceNumber}`, toastId);
     try {
-      const success = await quickRefundSale(quickRefundTarget.id, quickRefundReason);
+      const success = await quickRefundSale(targetSale.id, reason);
       if (success) {
         setQuickRefundTarget(null);
+        feedback.showSuccess('Refund Completed', `Invoice ${targetSale.invoiceNumber} refunded cleanly.`, toastId);
       } else {
-        setActionError('Could not complete refund. Already returned or voided.');
+        const msg = 'Could not complete refund. Already returned or voided.';
+        setActionError(msg);
+        feedback.showWarning('Refund Unavailable', msg, toastId);
       }
     } catch (err: any) {
-      setActionError(`Refund failed: ${err.message || 'Database error'}`);
+      const msg = err?.message || 'Database error';
+      setActionError(`Refund failed: ${msg}`);
+      feedback.showError('Refund failed', msg, {
+        id: toastId,
+        onRetry: () => {
+          void executeQuickRefund(targetSale, reason);
+        },
+      });
     } finally {
       setIsProcessingRefund(false);
     }
+  };
+
+  const handleConfirmQuickRefund = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!quickRefundTarget || isProcessingRefund) return;
+    await executeQuickRefund(quickRefundTarget, quickRefundReason);
   };
 
   const handleOpenReturnModal = (sale: Sale) => {
@@ -188,11 +206,15 @@ export const SalesHistoryView: React.FC = () => {
 
     const item = returnSale.items[returnItemIdx];
     if (!item) {
-      setActionError('Please select a valid item to return.');
+      const msg = 'Please select a valid item to return.';
+      setActionError(msg);
+      feedback.showWarning('Invalid Selection', msg);
       return;
     }
     if (returnQty > item.quantity || returnQty < 1) {
-      setActionError('Return quantity must be between 1 and purchased quantity!');
+      const msg = 'Return quantity must be between 1 and purchased quantity!';
+      setActionError(msg);
+      feedback.showWarning('Invalid Quantity', msg);
       return;
     }
 
@@ -201,11 +223,14 @@ export const SalesHistoryView: React.FC = () => {
         ? Math.round((item.total / item.quantity) * 100) / 100
         : item.unitPrice;
     const returnTxId = `sh-ret-${returnSale.id}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const targetSale = returnSale;
 
     setIsProcessingRefund(true);
+    const toastId = `return_${targetSale.id}`;
+    feedback.showLoading('Processing return...', `Updating stock & balance for ${targetSale.invoiceNumber}`, toastId);
     try {
       await recordSaleReturn(
-        returnSale.id,
+        targetSale.id,
         [
           {
             productId: item.productId,
@@ -221,8 +246,11 @@ export const SalesHistoryView: React.FC = () => {
       );
 
       setReturnSale(null);
+      feedback.showSuccess('Return Recorded', `${returnQty}× ${item.productName} processed.`, toastId);
     } catch (err: any) {
-      setActionError(`Return failed: ${err.message || 'Database error'}`);
+      const msg = err?.message || 'Database error';
+      setActionError(`Return failed: ${msg}`);
+      feedback.showError('Return failed', msg, { id: toastId });
     } finally {
       setIsProcessingRefund(false);
     }
@@ -571,9 +599,11 @@ export const SalesHistoryView: React.FC = () => {
                               onClick={() => {
                                 setPrintError(null);
                                 setPreviewPayload(previewInvoice(sale, settings));
+                                feedback.showInfo('Preview ready', `Invoice ${sale.invoiceNumber}`, 'sales_preview');
                               }}
-                              className="p-1 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded transition-colors cursor-pointer"
+                              className="p-1 text-slate-600 hover:text-slate-900 hover:bg-slate-100 active:scale-95 rounded transition-all cursor-pointer"
                               title={'Print Preview'}
+                              aria-label={`Print preview ${sale.invoiceNumber}`}
                             >
                               <Eye className="w-3.5 h-3.5" />
                             </button>
@@ -582,12 +612,17 @@ export const SalesHistoryView: React.FC = () => {
                               onClick={() => {
                                 setPrintError(null);
                                 const res = printInvoice(sale, settings);
-                                if (!res.opened) {
-                                  setPrintError(res.error || 'Could not open system print dialog.');
+                                if (res.opened) {
+                                  feedback.showInfo('Print dialog opened', `Invoice ${sale.invoiceNumber}`, 'sales_print');
+                                } else if (!res.cancelled) {
+                                  const msg = res.error || 'Could not open system print dialog.';
+                                  setPrintError(msg);
+                                  feedback.showError('Print failed', msg);
                                 }
                               }}
-                              className="flex items-center gap-1 px-2 py-1 text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded font-medium transition-colors cursor-pointer"
+                              className="flex items-center gap-1 px-2 py-1 text-emerald-700 bg-emerald-50 hover:bg-emerald-100 active:scale-95 border border-emerald-200 rounded font-medium transition-all cursor-pointer"
                               title={'Print Invoice Directly'}
+                              aria-label={`Print invoice ${sale.invoiceNumber}`}
                             >
                               <Printer className="w-3.5 h-3.5" />
                               <span>{'Print'}</span>
@@ -599,8 +634,9 @@ export const SalesHistoryView: React.FC = () => {
                         {!isReturnedOrVoid && canEditSale && (
                           <button
                             onClick={() => handleOpenQuickRefund(sale)}
-                            className="flex items-center gap-1 px-2 py-1 text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded font-semibold transition-colors"
+                            className="flex items-center gap-1 px-2 py-1 text-rose-700 bg-rose-50 hover:bg-rose-100 active:scale-95 border border-rose-200 rounded font-semibold transition-all cursor-pointer"
                             title={'Quick Refund Transaction'}
+                            aria-label={`Quick refund ${sale.invoiceNumber}`}
                           >
                             <Undo2 className="w-3.5 h-3.5 text-rose-600" />
                             <span>{'Refund'}</span>
@@ -611,8 +647,9 @@ export const SalesHistoryView: React.FC = () => {
                         {!isReturnedOrVoid && canEditSale && (
                           <button
                             onClick={() => handleOpenReturnModal(sale)}
-                            className="p-1 text-amber-600 hover:text-amber-800 hover:bg-amber-50 rounded transition-colors"
+                            className="p-1 text-amber-600 hover:text-amber-800 hover:bg-amber-50 active:scale-95 rounded transition-all cursor-pointer"
                             title={'Item Return'}
+                            aria-label={`Return item from ${sale.invoiceNumber}`}
                           >
                             <RotateCcw className="w-3.5 h-3.5" />
                           </button>
@@ -622,8 +659,9 @@ export const SalesHistoryView: React.FC = () => {
                         {(canDeleteSale || isAdmin) && (
                           <button
                             onClick={() => setSaleToDelete(sale)}
-                            className="p-1 text-rose-500 hover:text-rose-700 hover:bg-rose-50 rounded transition-colors"
+                            className="p-1 text-rose-500 hover:text-rose-700 hover:bg-rose-50 active:scale-95 rounded transition-all cursor-pointer"
                             title={'Delete Invoice (Authorized Only)'}
+                            aria-label={`Delete invoice ${sale.invoiceNumber}`}
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -1035,18 +1073,24 @@ export const SalesHistoryView: React.FC = () => {
                 type="button"
                 disabled={isDeletingSale}
                 onClick={async () => {
+                  const target = saleToDelete;
                   setIsDeletingSale(true);
+                  const toastId = `delete_sale_${target.id}`;
+                  feedback.showLoading('Deleting invoice...', `Reversing stock & ledger for ${target.invoiceNumber}`, toastId);
                   try {
-                    await deleteSale(saleToDelete.id);
+                    await deleteSale(target.id);
                     setSaleToDelete(null);
+                    feedback.showSuccess('Invoice Deleted', `${target.invoiceNumber} deleted and stock reversed.`, toastId);
                   } catch (err: any) {
-                    setActionError(`Failed to delete invoice: ${err.message || 'Database error'}`);
+                    const msg = err?.message || 'Database error';
+                    setActionError(`Failed to delete invoice: ${msg}`);
                     setSaleToDelete(null);
+                    feedback.showError('Failed to delete invoice', msg, { id: toastId });
                   } finally {
                     setIsDeletingSale(false);
                   }
                 }}
-                className="px-4 py-1.5 text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 rounded-lg flex items-center gap-1.5 shadow-xs transition-colors"
+                className="px-4 py-1.5 text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 active:scale-95 disabled:opacity-60 rounded-lg flex items-center gap-1.5 shadow-xs transition-all cursor-pointer"
               >
                 <Trash2 className="w-3.5 h-3.5" />
                 <span>{isDeletingSale ? ('Deleting...') : ('Delete Invoice')}</span>

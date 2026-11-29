@@ -1,5 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { useApp } from '../../context/AppContext';
+import { useActionFeedback } from '../../context/ActionFeedbackContext';
 import {
   ComboOffer,
   ComboOfferItem,
@@ -152,6 +153,7 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
     hasPermission,
     sales,
   } = useApp();
+  const feedback = useActionFeedback();
 
   const roleKey = normalizeRoleKey(currentUserRole);
   const isAdmin = isAuthenticatedAdmin || roleKey === 'super_admin';
@@ -1032,27 +1034,28 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
 
     setIsSavingOffer(true);
     setBannerMessage(null);
+    const loadingId = feedback.showLoading(
+      editingOfferId ? 'Updating combo offer...' : 'Saving combo offer...',
+      payload.name
+    );
     try {
       if (editingOfferId) {
         await updateComboOffer(editingOfferId, payload);
-        setBannerMessage({
-          tone: 'success',
-          text: `Updated combo "${payload.name}" without affecting inventory stock.`,
-        });
+        const msg = `Updated combo "${payload.name}" without affecting inventory stock.`;
+        setBannerMessage({ tone: 'success', text: msg });
+        feedback.showSuccess('Combo Updated', msg, loadingId);
       } else {
         await addComboOffer(payload);
-        setBannerMessage({
-          tone: 'success',
-          text: `Saved combo "${payload.name}" cleanly (zero stock deducted until sold).`,
-        });
+        const msg = `Saved combo "${payload.name}" cleanly (zero stock deducted until sold).`;
+        setBannerMessage({ tone: 'success', text: msg });
+        feedback.showSuccess('Combo Saved', msg, loadingId);
       }
       resetForm();
       setActiveTab('offers');
     } catch (err: any) {
-      setBannerMessage({
-        tone: 'error',
-        text: err?.message || 'Failed to save combo offer.',
-      });
+      const msg = err?.message || 'Failed to save combo offer.';
+      setBannerMessage({ tone: 'error', text: msg });
+      feedback.showError('Failed to save combo', msg, { id: loadingId });
     } finally {
       setIsSavingOffer(false);
     }
@@ -1061,24 +1064,34 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
   const handleConfirmDeleteOffer = async () => {
     if (!deleteTargetOffer || !canDeleteCombos || isDeletingOffer) return;
     setIsDeletingOffer(true);
+    const targetName = deleteTargetOffer.name;
     try {
-      await deleteComboOffer(deleteTargetOffer.id);
-      setBannerMessage({
-        tone: 'success',
-        text: `Deleted combo offer "${deleteTargetOffer.name}".`,
+      const res = await feedback.runAction({
+        actionKey: `combo:delete:${deleteTargetOffer.id}`,
+        loadingTitle: 'Deleting combo offer...',
+        successTitle: 'Combo Deleted',
+        successMessage: `Deleted combo offer "${targetName}".`,
+        errorTitle: 'Failed to delete combo offer',
+        onRetry: handleConfirmDeleteOffer,
+        action: () => deleteComboOffer(deleteTargetOffer.id),
       });
-      setDeleteTargetOffer(null);
-    } catch (err: any) {
-      setBannerMessage({
-        tone: 'error',
-        text: err?.message || 'Failed to delete combo offer.',
-      });
+      if (res.ok) {
+        setBannerMessage({
+          tone: 'success',
+          text: `Deleted combo offer "${targetName}".`,
+        });
+        setDeleteTargetOffer(null);
+      }
     } finally {
       setIsDeletingOffer(false);
     }
   };
 
   const exportAnalyticsCSV = () => {
+    if (analyticsData.bestSellingCombos.length === 0) {
+      feedback.showInfo('No data to export', 'No combo analytics records found in the selected date window.');
+      return;
+    }
     const headers = [
       'Offer Name',
       'Packages Sold',
@@ -1105,7 +1118,8 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
-    URL.revokeObjectURL(url);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    feedback.showSuccess('Combo Analytics Exported', `${analyticsData.bestSellingCombos.length} rows exported to CSV.`);
   };
 
   return (
@@ -1571,13 +1585,15 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
                           try {
                             await navigator.clipboard.writeText(link);
                             setCopiedOfferId(offer.id);
+                            feedback.showSuccess('Link Copied', `Shareable link for "${offer.name}" copied.`);
                             setTimeout(() => setCopiedOfferId(prev => (prev === offer.id ? null : prev)), 2000);
                           } catch {
                             setBannerMessage({ tone: 'warning', text: `Combo Link: ${link}` });
+                            feedback.showWarning('Clipboard restricted', `Combo Link: ${link}`);
                           }
                         }}
                         title="Copy Marketplace Offer Link"
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-semibold cursor-pointer whitespace-nowrap"
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-semibold active:scale-95 transition-all cursor-pointer whitespace-nowrap"
                       >
                         {copiedOfferId === offer.id ? (
                           <Check className="w-3.5 h-3.5 text-emerald-600" />
@@ -1592,18 +1608,31 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
                           type="button"
                           onClick={async () => {
                             const nextPub = !offer.isPublishedOnline;
-                            await updateComboOffer(offer.id, {
-                              isPublishedOnline: nextPub,
-                              marketplaceSlug: offer.marketplaceSlug || buildMarketplaceSlug(offer),
-                            });
-                            setBannerMessage({
-                              tone: 'success',
-                              text: nextPub
+                            const res = await feedback.runAction({
+                              actionKey: `combo:publish:${offer.id}`,
+                              loadingTitle: nextPub ? 'Publishing combo online...' : 'Unpublishing combo...',
+                              successTitle: nextPub ? 'Published Online' : 'Unpublished Online',
+                              successMessage: nextPub
                                 ? `"${offer.name}" published for Online Marketplace orders.`
                                 : `"${offer.name}" unpublished from Online Marketplace.`,
+                              errorTitle: 'Failed to update publish state',
+                              action: () =>
+                                updateComboOffer(offer.id, {
+                                  isPublishedOnline: nextPub,
+                                  marketplaceSlug: offer.marketplaceSlug || buildMarketplaceSlug(offer),
+                                }),
                             });
+                            if (res.ok) {
+                              setBannerMessage({
+                                tone: 'success',
+                                text: nextPub
+                                  ? `"${offer.name}" published for Online Marketplace orders.`
+                                  : `"${offer.name}" unpublished from Online Marketplace.`,
+                              });
+                            }
                           }}
-                          className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-bold cursor-pointer whitespace-nowrap ${
+                          title={offer.isPublishedOnline ? 'Unpublish from online marketplace' : 'Publish to online marketplace'}
+                          className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-bold active:scale-95 transition-all cursor-pointer whitespace-nowrap ${
                             offer.isPublishedOnline
                               ? 'bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100'
                               : 'bg-teal-50 text-teal-700 border border-teal-200 hover:bg-teal-100'
@@ -1633,7 +1662,8 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
                           type="button"
                           onClick={() => setPreviewOffer(offer)}
                           title="Preview Customer Bundle Card"
-                          className="p-1.5 text-slate-600 hover:text-teal-700 hover:bg-teal-50 rounded-lg cursor-pointer"
+                          aria-label={`Preview ${offer.name}`}
+                          className="p-1.5 text-slate-600 hover:text-teal-700 hover:bg-teal-50 rounded-lg active:scale-95 transition-all cursor-pointer"
                         >
                           <Eye className="w-3.5 h-3.5" />
                         </button>
@@ -1642,7 +1672,8 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
                           type="button"
                           onClick={() => setDetailsOffer(offer)}
                           title="View Details & Sales History"
-                          className="p-1.5 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg cursor-pointer"
+                          aria-label={`View history for ${offer.name}`}
+                          className="p-1.5 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg active:scale-95 transition-all cursor-pointer"
                         >
                           <History className="w-3.5 h-3.5" />
                         </button>
@@ -1653,7 +1684,8 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
                               type="button"
                               onClick={() => handleOpenEdit(offer)}
                               title="Edit Combo"
-                              className="p-1.5 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg cursor-pointer"
+                              aria-label={`Edit ${offer.name}`}
+                              className="p-1.5 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg active:scale-95 transition-all cursor-pointer"
                             >
                               <Edit2 className="w-3.5 h-3.5" />
                             </button>
@@ -1662,7 +1694,8 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
                               type="button"
                               onClick={() => handleDuplicate(offer)}
                               title="Duplicate Combo"
-                              className="p-1.5 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg cursor-pointer"
+                              aria-label={`Duplicate ${offer.name}`}
+                              className="p-1.5 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg active:scale-95 transition-all cursor-pointer"
                             >
                               <Copy className="w-3.5 h-3.5" />
                             </button>
@@ -1670,18 +1703,38 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
                             {offer.status === 'active' ? (
                               <button
                                 type="button"
-                                onClick={() => toggleOfferStatus(offer.id, 'paused')}
+                                onClick={() =>
+                                  feedback.runAction({
+                                    actionKey: `combo:status:${offer.id}`,
+                                    loadingTitle: 'Pausing combo...',
+                                    successTitle: 'Combo Paused',
+                                    successMessage: `"${offer.name}" paused.`,
+                                    errorTitle: 'Failed to pause combo',
+                                    action: () => toggleOfferStatus(offer.id, 'paused'),
+                                  })
+                                }
                                 title="Pause Combo"
-                                className="p-1.5 text-amber-600 hover:bg-amber-50 rounded-lg cursor-pointer"
+                                aria-label={`Pause ${offer.name}`}
+                                className="p-1.5 text-amber-600 hover:bg-amber-50 rounded-lg active:scale-95 transition-all cursor-pointer"
                               >
                                 <Pause className="w-3.5 h-3.5" />
                               </button>
                             ) : (
                               <button
                                 type="button"
-                                onClick={() => toggleOfferStatus(offer.id, 'active')}
+                                onClick={() =>
+                                  feedback.runAction({
+                                    actionKey: `combo:status:${offer.id}`,
+                                    loadingTitle: 'Activating combo...',
+                                    successTitle: 'Combo Activated',
+                                    successMessage: `"${offer.name}" is now active.`,
+                                    errorTitle: 'Failed to activate combo',
+                                    action: () => toggleOfferStatus(offer.id, 'active'),
+                                  })
+                                }
                                 title="Activate Combo"
-                                className="p-1.5 text-emerald-600 hover:bg-emerald-50 rounded-lg cursor-pointer"
+                                aria-label={`Activate ${offer.name}`}
+                                className="p-1.5 text-emerald-600 hover:bg-emerald-50 rounded-lg active:scale-95 transition-all cursor-pointer"
                               >
                                 <Play className="w-3.5 h-3.5" />
                               </button>
@@ -1690,9 +1743,19 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
                             {offer.status !== 'archived' && (
                               <button
                                 type="button"
-                                onClick={() => archiveComboOffer(offer.id)}
+                                onClick={() =>
+                                  feedback.runAction({
+                                    actionKey: `combo:archive:${offer.id}`,
+                                    loadingTitle: 'Archiving combo...',
+                                    successTitle: 'Combo Archived',
+                                    successMessage: `"${offer.name}" moved to archive.`,
+                                    errorTitle: 'Failed to archive combo',
+                                    action: () => archiveComboOffer(offer.id),
+                                  })
+                                }
                                 title="Archive Combo"
-                                className="p-1.5 text-slate-500 hover:text-slate-800 hover:bg-slate-100 rounded-lg cursor-pointer"
+                                aria-label={`Archive ${offer.name}`}
+                                className="p-1.5 text-slate-500 hover:text-slate-800 hover:bg-slate-100 rounded-lg active:scale-95 transition-all cursor-pointer"
                               >
                                 <Archive className="w-3.5 h-3.5" />
                               </button>
@@ -1703,7 +1766,8 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
                                 type="button"
                                 onClick={() => setDeleteTargetOffer(offer)}
                                 title="Delete Combo (Admin Only)"
-                                className="p-1.5 text-rose-500 hover:text-rose-700 hover:bg-rose-50 rounded-lg cursor-pointer"
+                                aria-label={`Delete ${offer.name}`}
+                                className="p-1.5 text-rose-500 hover:text-rose-700 hover:bg-rose-50 rounded-lg active:scale-95 transition-all cursor-pointer"
                               >
                                 <Trash2 className="w-3.5 h-3.5" />
                               </button>
@@ -2730,18 +2794,23 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
 
                       const handleOrderMove = async (next: MarketplaceComboOrderStatus) => {
                         setProcessingOrderId(order.id);
+                        const loadingId = feedback.showLoading(
+                          `Updating order ${order.orderNumber}...`,
+                          `Moving status to "${next}".`
+                        );
                         try {
                           const updated = await updateMarketplaceOrderStatus(order.id, next);
-                          setBannerMessage({
-                            tone: 'success',
-                            text: updated.linkedInvoiceNumber
-                              ? `Order ${updated.orderNumber} updated to "${next}" · Invoice ${updated.linkedInvoiceNumber}.`
-                              : `Order ${updated.orderNumber} updated to "${next}".`,
-                          });
+                          const msg = updated.linkedInvoiceNumber
+                            ? `Order ${updated.orderNumber} updated to "${next}" · Invoice ${updated.linkedInvoiceNumber}.`
+                            : `Order ${updated.orderNumber} updated to "${next}".`;
+                          setBannerMessage({ tone: 'success', text: msg });
+                          feedback.showSuccess('Online Order Updated', msg, loadingId);
                         } catch (err: any) {
-                          setBannerMessage({
-                            tone: 'error',
-                            text: err?.message || 'Failed to update online order status.',
+                          const msg = err?.message || 'Failed to update online order status.';
+                          setBannerMessage({ tone: 'error', text: msg });
+                          feedback.showError('Order update failed', msg, {
+                            id: loadingId,
+                            onRetry: () => handleOrderMove(next),
                           });
                         } finally {
                           setProcessingOrderId(null);
@@ -3061,18 +3130,22 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
                         comboPrintFormat,
                         activeBranch
                       );
-                      if (!res.opened && !res.cancelled) {
-                        setPreviewActionError(
-                          res.error || 'Could not open browser print dialog.'
-                        );
+                      if (res.opened) {
+                        feedback.showInfo('Print dialog opened', `${previewOffer.name} ready for printing.`);
+                      } else if (!res.cancelled) {
+                        const msg = res.error || 'Could not open browser print dialog.';
+                        setPreviewActionError(msg);
+                        feedback.showError('Print failed', msg);
                       }
                     } catch (err: any) {
-                      setPreviewActionError(err?.message || 'Failed to print combo.');
+                      const msg = err?.message || 'Failed to print combo.';
+                      setPreviewActionError(msg);
+                      feedback.showError('Print failed', msg);
                     } finally {
                       setIsPrintingCombo(false);
                     }
                   }}
-                  className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-[#101B3F] hover:bg-[#1b2d66] disabled:opacity-60 text-white text-xs font-bold shadow-xs transition-colors cursor-pointer"
+                  className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-[#101B3F] hover:bg-[#1b2d66] disabled:opacity-60 text-white text-xs font-bold shadow-xs active:scale-95 transition-all cursor-pointer"
                 >
                   {isPrintingCombo ? (
                     <Loader2 className="w-4 h-4 animate-spin" />
@@ -3089,6 +3162,7 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
                     if (isDownloadingComboPdf || !previewOffer) return;
                     setPreviewActionError(null);
                     setIsDownloadingComboPdf(true);
+                    const loadingId = feedback.showLoading('Generating combo PDF...', previewOffer.name);
                     try {
                       const activeBranch =
                         branches.find(
@@ -3106,15 +3180,21 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
                         activeBranch
                       );
                       if (!res.ok) {
-                        setPreviewActionError(res.error || 'Failed to download PDF.');
+                        const msg = res.error || 'Failed to download PDF.';
+                        setPreviewActionError(msg);
+                        feedback.showError('PDF download failed', msg, { id: loadingId });
+                      } else {
+                        feedback.showSuccess('Combo PDF Downloaded', `Saved ${previewOffer.name} PDF.`, loadingId);
                       }
                     } catch (err: any) {
-                      setPreviewActionError(err?.message || 'Failed to generate combo PDF.');
+                      const msg = err?.message || 'Failed to generate combo PDF.';
+                      setPreviewActionError(msg);
+                      feedback.showError('PDF download failed', msg, { id: loadingId });
                     } finally {
                       setIsDownloadingComboPdf(false);
                     }
                   }}
-                  className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 disabled:opacity-60 text-white text-xs font-bold shadow-xs transition-colors cursor-pointer"
+                  className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 disabled:opacity-60 text-white text-xs font-bold shadow-xs active:scale-95 transition-all cursor-pointer"
                 >
                   {isDownloadingComboPdf ? (
                     <Loader2 className="w-4 h-4 animate-spin" />

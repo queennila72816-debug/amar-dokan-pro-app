@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
+import { useActionFeedback } from '../../context/ActionFeedbackContext';
 import { resolveBusinessProfile } from '../../config/appIdentity';
 import { Supplier, PaymentMethod } from '../../types';
 import { formatCurrency, formatDate, toBnNumber } from '../../utils/formatters';
@@ -18,6 +19,7 @@ import {
 
 export const SuppliersView: React.FC = () => {
   const { suppliers, supplierTransactions, addSupplier, updateSupplier, deleteSupplier, isAdmin, paySupplierDue, accounts, settings, branches, activeBranchId, hasPermission } = useApp();
+  const feedback = useActionFeedback();
   const canPaySupplierDue = isAdmin || hasPermission('due_collection', 'create');
   const canEditSupplier = isAdmin || hasPermission('supplier_management', 'edit');
   const canDeleteSupplier = isAdmin || hasPermission('supplier_management', 'delete');
@@ -85,17 +87,23 @@ export const SuppliersView: React.FC = () => {
     e.preventDefault();
     if (isSubmitting) return;
     if (!name.trim() || !company.trim() || !mobile.trim()) {
-      alert('Company name, contact person, and mobile number are required.');
+      feedback.showWarning('Required Fields Missing', 'Company name, contact person, and mobile number are required.');
       return;
     }
 
     const parsedOpeningDue = openingDue === '' ? 0 : Number(openingDue);
     if (parsedOpeningDue < 0) {
-      alert('Opening due cannot be negative.');
+      feedback.showWarning('Invalid Value', 'Opening due cannot be negative.');
       return;
     }
 
     setIsSubmitting(true);
+    const toastId = editingSupplier ? `supp_update_${editingSupplier.id}` : 'supp_create';
+    feedback.showLoading(
+      editingSupplier ? 'Updating supplier...' : 'Adding supplier...',
+      company.trim(),
+      toastId
+    );
     try {
       if (editingSupplier) {
         await updateSupplier(editingSupplier.id, {
@@ -105,6 +113,7 @@ export const SuppliersView: React.FC = () => {
           address: address.trim() || undefined,
           email: email.trim() || undefined,
         });
+        feedback.showSuccess('Supplier Updated', `${company.trim()} saved cleanly.`, toastId);
       } else {
         await addSupplier({
           name: name.trim(),
@@ -114,11 +123,12 @@ export const SuppliersView: React.FC = () => {
           email: email.trim() || undefined,
           openingDue: parsedOpeningDue,
         });
+        feedback.showSuccess('Supplier Added!', `${company.trim()} added cleanly.`, toastId);
       }
 
       setIsModalOpen(false);
     } catch (err: any) {
-      alert(`Supplier save failed: ${err.message || 'Database error'}`);
+      feedback.showError('Supplier save failed', err?.message || 'Database error', { id: toastId });
     } finally {
       setIsSubmitting(false);
     }
@@ -138,24 +148,27 @@ export const SuppliersView: React.FC = () => {
 
     const amount = Number(payAmount);
     if (!amount || amount <= 0) {
-      alert('Please enter a valid payment amount greater than 0.');
+      feedback.showWarning('Invalid Amount', 'Please enter a valid payment amount greater than 0.');
       return;
     }
     if (amount > payingSupplier.currentDue) {
-      alert(`Payment amount cannot exceed payable due balance (৳${payingSupplier.currentDue}).`);
+      feedback.showWarning('Invalid Amount', `Payment amount cannot exceed payable due balance (৳${payingSupplier.currentDue}).`);
       return;
     }
 
     const targetAccountId = payAccountId || accounts[0]?.id;
     if (!targetAccountId) {
-      alert('Please select a valid payment account.');
+      feedback.showWarning('Account Required', 'Please select a valid payment account.');
       return;
     }
 
+    const targetSupplier = payingSupplier;
     setIsSubmitting(true);
+    const toastId = `supp_pay_${targetSupplier.id}`;
+    feedback.showLoading('Recording payment...', `Paying ৳${amount} to ${targetSupplier.company || targetSupplier.name}`, toastId);
     try {
       await paySupplierDue(
-        payingSupplier.id,
+        targetSupplier.id,
         amount,
         payMethod,
         targetAccountId,
@@ -163,8 +176,9 @@ export const SuppliersView: React.FC = () => {
       );
 
       setPayingSupplier(null);
+      feedback.showSuccess('Payment Recorded!', `৳${amount} paid to ${targetSupplier.company || targetSupplier.name}.`, toastId);
     } catch (err: any) {
-      alert(`Supplier payment failed: ${err.message || 'Database error'}`);
+      feedback.showError('Supplier payment failed', err?.message || 'Database error', { id: toastId });
     } finally {
       setIsSubmitting(false);
     }
@@ -614,15 +628,23 @@ export const SuppliersView: React.FC = () => {
                 type="button"
                 disabled={supplierToDelete.currentDue > 0}
                 onClick={async () => {
+                  const target = supplierToDelete;
+                  const toastId = `delete_supp_${target.id}`;
+                  feedback.showLoading('Deleting supplier...', target.company || target.name, toastId);
                   try {
-                    const res = await deleteSupplier(supplierToDelete.id);
+                    const res = await deleteSupplier(target.id);
                     if (res.success) {
                       setSupplierToDelete(null);
+                      feedback.showSuccess('Supplier Deleted', `${target.company || target.name} removed cleanly.`, toastId);
                     } else {
-                      setDeleteSupplierError(res.message || 'Error deleting supplier');
+                      const msg = res.message || 'Error deleting supplier';
+                      setDeleteSupplierError(msg);
+                      feedback.showWarning('Cannot Delete Supplier', msg, toastId);
                     }
                   } catch (err: any) {
-                    setDeleteSupplierError(err.message || 'Error deleting supplier from database');
+                    const msg = err?.message || 'Error deleting supplier from database';
+                    setDeleteSupplierError(msg);
+                    feedback.showError('Delete failed', msg, { id: toastId });
                   }
                 }}
                 className={`px-4 py-1.5 text-xs font-bold text-white rounded-lg flex items-center gap-1.5 shadow-xs transition-colors ${
@@ -742,15 +764,20 @@ export const SuppliersView: React.FC = () => {
             <div className="flex justify-end gap-2 pt-2 border-t">
               <button
                 type="button"
-                onClick={() =>
-                  printSupplierStatement(
+                onClick={() => {
+                  const res = printSupplierStatement(
                     ledgerSupplier,
                     supplierTransactions.filter(t => t.supplierId === ledgerSupplier.id),
                     settings,
                     activeBranch
-                  )
-                }
-                className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg cursor-pointer"
+                  );
+                  if (res?.opened) {
+                    feedback.showInfo('Print dialog opened', `Statement for ${ledgerSupplier.company || ledgerSupplier.name}`, 'supp_stmt_print');
+                  } else if (res && !res.cancelled) {
+                    feedback.showError('Print failed', res.error || 'Could not open system print dialog.');
+                  }
+                }}
+                className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 active:scale-95 rounded-lg transition-all cursor-pointer"
               >
                 <Printer className="w-3.5 h-3.5" />
                 <span>Print Statement</span>

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { InstallmentAgreement, InvoicePaperSize, Sale, ShopSettings } from '../../types';
 import { useApp } from '../../context/AppContext';
+import { useActionFeedback } from '../../context/ActionFeedbackContext';
 import { APP_IDENTITY, resolveBusinessProfile } from '../../config/appIdentity';
 import { formatCurrency, formatDate, formatTime } from '../../utils/formatters';
 import {
@@ -45,6 +46,7 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
   onOpenInstallmentSlip,
 }) => {
   const { hasPermission, branches, activeBranchId, products } = useApp();
+  const feedback = useActionFeedback();
   const canPrintInvoice = hasPermission('invoice_printing', 'print');
   const printerCfg = getPrinterSettings(settings);
   const defaultPaper = printerCfg.invoicePaperSize || settings.invoiceFormat || 'thermal';
@@ -80,7 +82,9 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
 
   const handlePrint = () => {
     if (!canPrintInvoice) {
-      setPrintError('Your role does not have Invoice Printing permission.');
+      const msg = 'Your role does not have Invoice Printing permission.';
+      setPrintError(msg);
+      feedback.showWarning('Permission Denied', msg);
       return;
     }
     if (isPrinting) return;
@@ -89,12 +93,17 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
     try {
       const res = printInvoice(sale, settings, format, activeBranch);
       if (!res.opened && !res.cancelled) {
-        setPrintError(res.error || 'Could not open system print dialog.');
+        const msg = res.error || 'Could not open system print dialog.';
+        setPrintError(msg);
+        feedback.showError('Invoice Print Failed', msg, { onRetry: handlePrint });
       } else if (res.opened) {
+        feedback.showInfo('Print dialog opened', `Invoice ${sale.invoiceNumber}`, 'invoice_print_dialog');
         speakVoiceEvent('invoice_created');
       }
     } catch (err: any) {
-      setPrintError(err?.message || 'Unexpected error while preparing invoice print.');
+      const msg = err?.message || 'Unexpected error while preparing invoice print.';
+      setPrintError(msg);
+      feedback.showError('Invoice Print Failed', msg, { onRetry: handlePrint });
     } finally {
       setIsPrinting(false);
     }
@@ -104,6 +113,7 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
     setPrintError(null);
     const payload = previewInvoice(sale, settings, format, activeBranch);
     setPreviewPayload(payload);
+    feedback.showInfo('Preview ready', `Invoice ${sale.invoiceNumber} (${format.toUpperCase()})`, 'invoice_preview');
     speakVoiceEvent('invoice_created');
   };
 
@@ -142,7 +152,10 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
     const ok = await copyTextSafely(text);
     if (ok) {
       setCopied(true);
+      feedback.showSuccess('Invoice summary copied', `Copied ${sale.invoiceNumber} to clipboard`);
       setTimeout(() => setCopied(false), 2000);
+    } else {
+      feedback.showWarning('Copy failed', 'Unable to access clipboard. Please copy manually.');
     }
   };
 
@@ -196,7 +209,9 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
               <button
                 type="button"
                 onClick={onClose}
-                className="p-1.5 text-slate-400 hover:text-slate-600 rounded-lg hover:bg-slate-200/60 transition-colors"
+                title="Close invoice modal"
+                aria-label="Close invoice modal"
+                className="p-1.5 text-slate-400 hover:text-slate-600 active:scale-95 rounded-lg hover:bg-slate-200/60 transition-all cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -770,7 +785,8 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
                   <button
                     type="button"
                     onClick={handleOpenPreview}
-                    className="flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs md:text-sm font-semibold text-slate-800 bg-slate-100 hover:bg-slate-200 rounded-lg border border-slate-300 transition-colors cursor-pointer"
+                    title="Preview formatted invoice before printing"
+                    className="flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs md:text-sm font-semibold text-slate-800 bg-slate-100 hover:bg-slate-200 active:scale-95 rounded-lg border border-slate-300 transition-all cursor-pointer"
                   >
                     <Eye className="w-4 h-4 text-slate-700" />
                     <span>Print Preview</span>
@@ -779,10 +795,11 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
                     type="button"
                     onClick={handlePrint}
                     disabled={isPrinting}
-                    className="flex items-center justify-center gap-2 px-4 py-2 text-xs md:text-sm font-semibold text-white bg-[#087F8C] bg-gradient-to-r from-[#087F8C] to-[#10B981] hover:brightness-110 disabled:opacity-60 rounded-[10px] shadow-xs transition-all cursor-pointer"
+                    title="Open browser print dialog for invoice"
+                    className="flex items-center justify-center gap-2 px-4 py-2 text-xs md:text-sm font-semibold text-white bg-[#087F8C] bg-gradient-to-r from-[#087F8C] to-[#10B981] hover:brightness-110 active:scale-95 disabled:opacity-60 rounded-[10px] shadow-xs transition-all cursor-pointer"
                   >
                     <Printer className="w-4 h-4" />
-                    <span>{isPrinting ? 'Printing...' : 'Print Invoice'}</span>
+                    <span>{isPrinting ? 'Opening Print...' : 'Print Invoice'}</span>
                   </button>
                 </>
               )}

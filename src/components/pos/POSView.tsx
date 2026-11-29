@@ -1,5 +1,6 @@
 import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { useApp } from '../../context/AppContext';
+import { useActionFeedback } from '../../context/ActionFeedbackContext';
 import {
   Product,
   ProductVariant,
@@ -106,6 +107,7 @@ export const POSView: React.FC = () => {
     isOnline,
     reloadBelowFloorApprovals,
   } = useApp();
+  const feedback = useActionFeedback();
   const isBn = false;
   const lang = settings.language;
 
@@ -213,6 +215,13 @@ export const POSView: React.FC = () => {
 
   const showPosNotice = (tone: 'success' | 'warning' | 'error', text: string) => {
     setPosNotice({ tone, text });
+    if (tone === 'success') {
+      feedback.showSuccess('POS', text, 'pos_inline_notice');
+    } else if (tone === 'warning') {
+      feedback.showWarning('POS Notice', text, 'pos_inline_notice');
+    } else {
+      feedback.showError('POS Error', text, { id: 'pos_inline_notice' });
+    }
     if (noticeTimerRef.current !== null) {
       window.clearTimeout(noticeTimerRef.current);
     }
@@ -911,6 +920,7 @@ export const POSView: React.FC = () => {
 
     inFlightSubmitRef.current = true;
     setIsSubmittingSale(true);
+    feedback.showLoading('Completing sale...', 'Saving invoice, stock & payment ledger', 'pos_checkout');
 
     try {
       // Build Payments array dynamically from user's configured accounts
@@ -1137,9 +1147,21 @@ export const POSView: React.FC = () => {
       setCompletedInstallmentAgreement(createdAgreement);
       setCompletedSale(saleRecord);
       setIsMobileCartOpen(false);
+      feedback.showSuccess(
+        'Sale Completed!',
+        `Invoice ${saleRecord.invoiceNumber} created (${formatCurrency(saleRecord.total, lang)}).`,
+        'pos_checkout'
+      );
       speakVoiceEvent('sale_success', { followUpEvent: 'invoice_created' });
     } catch (err: any) {
-      showPosNotice('error', `Sale checkout failed: ${err.message || 'Database transaction error'}`);
+      const errMsg = err?.message || 'Database transaction error';
+      setPosNotice({ tone: 'error', text: `Sale checkout failed: ${errMsg}` });
+      feedback.showError('Sale checkout failed', errMsg, {
+        id: 'pos_checkout',
+        onRetry: () => {
+          void handleCompleteSale(adminNameOverride, overrideToken, overrideReason);
+        },
+      });
     } finally {
       inFlightSubmitRef.current = false;
       setIsSubmittingSale(false);
@@ -1149,23 +1171,34 @@ export const POSView: React.FC = () => {
   // Quick Customer Creation
   const handleQuickAddCustomer = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newCustName.trim()) return;
+    if (!newCustName.trim()) {
+      feedback.showWarning('Invalid Input', 'Please enter customer name.');
+      return;
+    }
 
-    try {
-      const created = await addCustomer({
-        name: newCustName.trim(),
-        mobile: newCustMobile.trim(),
-        customerType: 'retail',
-        creditLimit: 10000,
-      });
-
-      setSelectedCustomerId(created.id);
-      setNewCustName('');
-      setNewCustMobile('');
-      setShowAddCustomerModal(false);
-      speakVoiceEvent('customer_saved');
-    } catch (err: any) {
-      showPosNotice('error', `Failed to add customer: ${err.message || 'Database error'}`);
+    const res = await feedback.runAction({
+      actionKey: 'pos_quick_add_customer',
+      loadingTitle: 'Adding customer...',
+      successTitle: 'Customer added!',
+      successMessage: created => `${created.name} selected for checkout`,
+      errorTitle: 'Failed to add customer',
+      fn: async () => {
+        const created = await addCustomer({
+          name: newCustName.trim(),
+          mobile: newCustMobile.trim(),
+          customerType: 'retail',
+          creditLimit: 10000,
+        });
+        setSelectedCustomerId(created.id);
+        setNewCustName('');
+        setNewCustMobile('');
+        setShowAddCustomerModal(false);
+        speakVoiceEvent('customer_saved');
+        return created;
+      },
+    });
+    if (!res.ok && res.error) {
+      setPosNotice({ tone: 'error', text: `Failed to add customer: ${res.error}` });
     }
   };
 
@@ -1713,7 +1746,9 @@ export const POSView: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => updateComboCartQuantity(entry.instanceId, entry.quantity - 1)}
-                      className="w-5 h-5 rounded bg-white border border-slate-200 flex items-center justify-center text-slate-600 hover:bg-slate-100 transition-colors cursor-pointer"
+                      title="Decrease combo quantity"
+                      aria-label="Decrease combo quantity"
+                      className="w-5 h-5 rounded bg-white border border-slate-200 flex items-center justify-center text-slate-600 hover:bg-slate-100 active:scale-95 transition-all cursor-pointer"
                     >
                       <Minus className="w-3 h-3" />
                     </button>
@@ -1723,7 +1758,9 @@ export const POSView: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => updateComboCartQuantity(entry.instanceId, entry.quantity + 1)}
-                      className="w-5 h-5 rounded bg-white border border-slate-200 flex items-center justify-center text-slate-600 hover:bg-slate-100 transition-colors cursor-pointer"
+                      title="Increase combo quantity"
+                      aria-label="Increase combo quantity"
+                      className="w-5 h-5 rounded bg-white border border-slate-200 flex items-center justify-center text-slate-600 hover:bg-slate-100 active:scale-95 transition-all cursor-pointer"
                     >
                       <Plus className="w-3 h-3" />
                     </button>
@@ -1737,7 +1774,9 @@ export const POSView: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => removeComboFromCart(entry.instanceId)}
-                      className="text-rose-500 hover:text-rose-700 p-0.5 transition-colors cursor-pointer"
+                      title="Remove combo from cart"
+                      aria-label="Remove combo from cart"
+                      className="text-rose-500 hover:text-rose-700 p-0.5 active:scale-95 transition-all cursor-pointer"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
@@ -1814,7 +1853,9 @@ export const POSView: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => updateQuantity(idx, item.quantity - 1)}
-                    className="w-5 h-5 rounded bg-white border border-slate-200 flex items-center justify-center text-slate-600 hover:bg-slate-100 transition-colors"
+                    title="Decrease item quantity"
+                    aria-label="Decrease item quantity"
+                    className="w-5 h-5 rounded bg-white border border-slate-200 flex items-center justify-center text-slate-600 hover:bg-slate-100 active:scale-95 transition-all cursor-pointer"
                   >
                     <Minus className="w-3 h-3" />
                   </button>
@@ -1824,7 +1865,9 @@ export const POSView: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => updateQuantity(idx, item.quantity + 1)}
-                    className="w-5 h-5 rounded bg-white border border-slate-200 flex items-center justify-center text-slate-600 hover:bg-slate-100 transition-colors"
+                    title="Increase item quantity"
+                    aria-label="Increase item quantity"
+                    className="w-5 h-5 rounded bg-white border border-slate-200 flex items-center justify-center text-slate-600 hover:bg-slate-100 active:scale-95 transition-all cursor-pointer"
                   >
                     <Plus className="w-3 h-3" />
                   </button>
@@ -1838,7 +1881,9 @@ export const POSView: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => removeFromCart(idx)}
-                    className="text-rose-500 hover:text-rose-700 p-0.5 transition-colors"
+                    title="Remove item from cart"
+                    aria-label="Remove item from cart"
+                    className="text-rose-500 hover:text-rose-700 p-0.5 active:scale-95 transition-all cursor-pointer"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                   </button>

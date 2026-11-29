@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { useApp } from '../../context/AppContext';
+import { useActionFeedback } from '../../context/ActionFeedbackContext';
 import { Employee, ExpensePaymentStatus, PaymentMethod, UserRole } from '../../types';
 import { formatCurrency } from '../../utils/formatters';
 import {
@@ -25,6 +26,7 @@ import {
 
 export const EmployeesView: React.FC = () => {
   const { employees, expenses, addEmployee, deleteEmployee, isAdmin, isAuthenticatedAdmin, disburseSalary, accounts, settings, branches, hasPermission } = useApp();
+  const feedback = useActionFeedback();
   const canViewSalary = isAdmin || isAuthenticatedAdmin;
   const canDisburseSalary = isAdmin || hasPermission('accounts_transactions', 'create');
   const canDeleteEmp = isAdmin || hasPermission('user_management', 'delete');
@@ -97,6 +99,8 @@ export const EmployeesView: React.FC = () => {
 
     setAddFormError(null);
     setIsSubmitting(true);
+    const toastId = 'emp_create';
+    feedback.showLoading('Adding employee...', name.trim(), toastId);
     try {
       const cleanUser = (
         username.trim() ||
@@ -124,8 +128,11 @@ export const EmployeesView: React.FC = () => {
       });
 
       setIsAddModalOpen(false);
+      feedback.showSuccess('Employee Added!', `${name.trim()} account created cleanly.`, toastId);
     } catch (err: any) {
-      setAddFormError(err?.message || 'Failed to save employee to database.');
+      const msg = err?.message || 'Failed to save employee to database.';
+      setAddFormError(msg);
+      feedback.showError('Employee save failed', msg, { id: toastId });
     } finally {
       setIsSubmitting(false);
     }
@@ -164,40 +171,45 @@ export const EmployeesView: React.FC = () => {
     if (!payingEmployee || isSubmitting) return;
     const normalizedMonth = parseYearMonth(payMonth);
     if (!normalizedMonth || !isValidYearMonth(normalizedMonth)) {
-      alert('Please select a valid Salary Month (YYYY-MM).');
+      feedback.showWarning('Invalid Salary Month', 'Please select a valid Salary Month (YYYY-MM).');
       return;
     }
     if (!payAmount || payAmount <= 0) {
-      alert('Please enter a valid salary amount greater than 0.');
+      feedback.showWarning('Invalid Amount', 'Please enter a valid salary amount greater than 0.');
       return;
     }
     if (payStatus === 'paid' && !payDate) {
-      alert('Please select a Payment Date.');
+      feedback.showWarning('Payment Date Required', 'Please select a Payment Date.');
       return;
     }
     const targetAccountId = payAccountId || accounts[0]?.id || '';
     if (payStatus === 'paid' && !targetAccountId) {
-      alert('Please select or create a payment account first.');
+      feedback.showWarning('Account Required', 'Please select or create a payment account first.');
       return;
     }
     if (salaryDuplicateWarning && !confirmDuplicateSalary) {
-      alert('Duplicate salary entry detected for this month. Confirm the warning checkbox to proceed.');
+      feedback.showWarning('Duplicate Salary Entry', 'Duplicate salary entry detected for this month. Confirm the warning checkbox to proceed.');
       return;
     }
 
+    const targetEmp = payingEmployee;
     setIsSubmitting(true);
+    const toastId = `salary_${targetEmp.id}_${normalizedMonth}`;
+    feedback.showLoading('Processing payroll...', `Recording salary for ${targetEmp.name}`, toastId);
     try {
-      await disburseSalary(payingEmployee.id, normalizedMonth, targetAccountId, payAmount, {
+      await disburseSalary(targetEmp.id, normalizedMonth, targetAccountId, payAmount, {
         paymentDate: payDate || undefined,
         paymentMethod: payMethod,
         paymentStatus: payStatus,
       });
-      alert(
-        `Salary of ৳${payAmount} (${payStatus.toUpperCase()}) for ${formatExpenseMonthLabel(normalizedMonth)} (${normalizedMonth}) recorded for ${payingEmployee.name}!`
-      );
       setPayingEmployee(null);
+      feedback.showSuccess(
+        'Salary Recorded!',
+        `৳${payAmount} (${payStatus.toUpperCase()}) for ${formatExpenseMonthLabel(normalizedMonth)} recorded for ${targetEmp.name}.`,
+        toastId
+      );
     } catch (err: any) {
-      alert(err?.message || 'Failed to disburse salary.');
+      feedback.showError('Salary disbursement failed', err?.message || 'Failed to disburse salary.', { id: toastId });
     } finally {
       setIsSubmitting(false);
     }
@@ -743,12 +755,16 @@ export const EmployeesView: React.FC = () => {
                 type="button"
                 disabled={isDeletingEmployee}
                 onClick={async () => {
+                  const target = employeeToDelete;
                   setIsDeletingEmployee(true);
+                  const toastId = `delete_emp_${target.id}`;
+                  feedback.showLoading('Removing employee...', target.name, toastId);
                   try {
-                    await deleteEmployee(employeeToDelete.id);
+                    await deleteEmployee(target.id);
                     setEmployeeToDelete(null);
+                    feedback.showSuccess('Employee Deleted', `${target.name} removed cleanly.`, toastId);
                   } catch (err: any) {
-                    alert(`Failed to delete employee: ${err.message || 'Database error'}`);
+                    feedback.showError('Failed to delete employee', err?.message || 'Database error', { id: toastId });
                   } finally {
                     setIsDeletingEmployee(false);
                   }

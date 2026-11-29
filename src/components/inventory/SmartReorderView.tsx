@@ -1,5 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { useApp } from '../../context/AppContext';
+import { useActionFeedback } from '../../context/ActionFeedbackContext';
 import { Product, ProductVariant, Supplier, ReorderSuggestion, DraftPurchaseOrder, Purchase } from '../../types';
 import { formatCurrency, formatDate } from '../../utils/formatters';
 import { ComboboxOption, SearchableCombobox } from '../common/SearchableCombobox';
@@ -24,6 +25,7 @@ import {
 
 export const SmartReorderView: React.FC = () => {
   const { products, sales, suppliers, recordPurchase, activeBranchId, branches } = useApp();
+  const feedback = useActionFeedback();
 
   // Settings for formulas
   const [analysisDays, setAnalysisDays] = useState<number>(30); // 7, 14, 30 days
@@ -238,11 +240,15 @@ export const SmartReorderView: React.FC = () => {
 
   // Convert Draft PO directly into Purchase
   const handleConfirmPurchase = async () => {
-    if (draftItems.length === 0 || isCreatingPo) return;
+    if (draftItems.length === 0) {
+      feedback.showWarning('No Items Selected', 'Add at least one reorder item before creating a Purchase Order.');
+      return;
+    }
+    if (isCreatingPo) return;
 
     const supplier = suppliers.find(s => s.id === poSupplierId) || suppliers[0];
     if (!supplier) {
-      alert('Please create or select a supplier before creating a Purchase Order.');
+      feedback.showWarning('Supplier Required', 'Please create or select a supplier before creating a Purchase Order.');
       return;
     }
 
@@ -273,12 +279,23 @@ export const SmartReorderView: React.FC = () => {
     };
 
     setIsCreatingPo(true);
+    const toastId = 'smart_reorder_create_po';
+    feedback.showLoading('Creating Purchase Order...', `Restocking ${draftItems.length} low-stock item(s)`, toastId);
     try {
       await recordPurchase(purchasePayload);
       setIsDraftPoModalOpen(false);
-      alert('Purchase successfully created! Product and variant inventory levels have been updated.');
+      feedback.showSuccess(
+        'Purchase Order Created!',
+        'Product and variant inventory levels have been updated cleanly.',
+        toastId
+      );
     } catch (err: any) {
-      alert(err?.message || 'Failed to create purchase order in database.');
+      feedback.showError('Purchase order failed', err?.message || 'Failed to create purchase order in database.', {
+        id: toastId,
+        onRetry: () => {
+          void handleConfirmPurchase();
+        },
+      });
     } finally {
       setIsCreatingPo(false);
     }

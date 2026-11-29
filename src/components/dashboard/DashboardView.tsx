@@ -270,42 +270,48 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         <div className="flex flex-wrap items-center gap-2">
           <button
             onClick={onOpenPOS}
-            className="flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-white bg-[#087F8C] bg-gradient-to-r from-[#087F8C] to-[#10B981] hover:brightness-110 rounded-[10px] shadow-sm shadow-[#087F8C]/25 transition-all cursor-pointer"
+            title="Open Point of Sale terminal"
+            className="flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-white bg-[#087F8C] bg-gradient-to-r from-[#087F8C] to-[#10B981] hover:brightness-110 active:scale-95 rounded-[10px] shadow-sm shadow-[#087F8C]/25 transition-all cursor-pointer"
           >
             <ShoppingCart className="w-4 h-4" />
             <span>New Sale</span>
           </button>
           <button
             onClick={onOpenNewPurchase}
-            className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-[#4169E1] dark:text-[#93C5FD] bg-[#4169E1]/10 hover:bg-[#4169E1]/15 rounded-[10px] border border-[#4169E1]/25 transition-colors cursor-pointer"
+            title="Record a new supplier purchase order"
+            className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-[#4169E1] dark:text-[#93C5FD] bg-[#4169E1]/10 hover:bg-[#4169E1]/15 active:scale-95 rounded-[10px] border border-[#4169E1]/25 transition-all cursor-pointer"
           >
             <ShoppingBag className="w-4 h-4" />
             <span>Purchase</span>
           </button>
           <button
             onClick={() => onNavigate('pricing-calculator')}
-            className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-[#087F8C] dark:text-[#5EEAD4] bg-[#087F8C]/10 hover:bg-[#087F8C]/15 rounded-[10px] border border-[#087F8C]/25 transition-colors cursor-pointer"
+            title="Open Smart Price Calculator"
+            className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-[#087F8C] dark:text-[#5EEAD4] bg-[#087F8C]/10 hover:bg-[#087F8C]/15 active:scale-95 rounded-[10px] border border-[#087F8C]/25 transition-all cursor-pointer"
           >
             <Calculator className="w-4 h-4" />
             <span>Price Calculator</span>
           </button>
           <button
             onClick={onOpenAddProduct}
-            className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-[#6366F1] dark:text-[#A5B4FC] bg-[#6366F1]/10 hover:bg-[#6366F1]/15 rounded-[10px] border border-[#6366F1]/25 transition-colors cursor-pointer"
+            title="Add a new product to catalog"
+            className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-[#6366F1] dark:text-[#A5B4FC] bg-[#6366F1]/10 hover:bg-[#6366F1]/15 active:scale-95 rounded-[10px] border border-[#6366F1]/25 transition-all cursor-pointer"
           >
             <Boxes className="w-4 h-4" />
             <span>Add Product</span>
           </button>
           <button
             onClick={onOpenAddCustomer}
-            className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-[#06B6D4] dark:text-[#67E8F9] bg-[#06B6D4]/10 hover:bg-[#06B6D4]/15 rounded-[10px] border border-[#06B6D4]/25 transition-colors cursor-pointer"
+            title="Add a new customer account"
+            className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-[#06B6D4] dark:text-[#67E8F9] bg-[#06B6D4]/10 hover:bg-[#06B6D4]/15 active:scale-95 rounded-[10px] border border-[#06B6D4]/25 transition-all cursor-pointer"
           >
             <Users className="w-4 h-4" />
             <span>Customer</span>
           </button>
           <button
             onClick={onOpenAddExpense}
-            className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-[#F06464] dark:text-[#FCA5A5] bg-[#F06464]/10 hover:bg-[#F06464]/15 rounded-[10px] border border-[#F06464]/25 transition-colors cursor-pointer"
+            title="Record an operating expense"
+            className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-[#F06464] dark:text-[#FCA5A5] bg-[#F06464]/10 hover:bg-[#F06464]/15 active:scale-95 rounded-[10px] border border-[#F06464]/25 transition-all cursor-pointer"
           >
             <Wallet className="w-4 h-4" />
             <span>Expense</span>
@@ -326,7 +332,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               key={opt.id}
               type="button"
               onClick={() => setTimeRange(opt.id)}
-              className={`px-3 py-1 rounded-[8px] text-xs font-semibold transition-all cursor-pointer ${
+              title={`Show KPIs for ${opt.label}`}
+              className={`px-3 py-1 rounded-[8px] text-xs font-semibold active:scale-95 transition-all cursor-pointer ${
                 timeRange === opt.id
                   ? 'bg-[#101B35] dark:bg-[#D6AD60] text-white dark:text-[#0B1428] shadow-xs'
                   : 'text-[#64748B] dark:text-slate-400 hover:text-[#172033] dark:hover:text-white'

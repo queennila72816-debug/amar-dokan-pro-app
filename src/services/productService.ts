@@ -107,7 +107,177 @@ async function syncVariantColorsSafely(
   return colorIdByNorm;
 }
 
+export interface BarcodeStudioPageQuery {
+  businessId: string;
+  page?: number;
+  pageSize?: number;
+  searchQuery?: string;
+  category?: string;
+  forceRefresh?: boolean;
+}
+
+export interface BarcodeStudioPageResult {
+  products: Product[];
+  totalProducts: number;
+  page: number;
+  pageSize: number;
+  totalPages: number;
+  categories: string[];
+  fromCache: boolean;
+}
+
+const BARCODE_STUDIO_CACHE_TTL_MS = 30_000;
+const BARCODE_STUDIO_MAX_CACHE_ENTRIES = 30;
+const barcodePageCache = new Map<string, { expiresAt: number; data: BarcodeStudioPageResult }>();
+const barcodeCategoryCache = new Map<string, { expiresAt: number; categories: string[] }>();
+
+export function invalidateBarcodeStudioCache(businessId?: string): void {
+  if (!businessId) {
+    barcodePageCache.clear();
+    barcodeCategoryCache.clear();
+    return;
+  }
+  const prefix = `${businessId}|`;
+  for (const key of barcodePageCache.keys()) {
+    if (key.startsWith(prefix)) {
+      barcodePageCache.delete(key);
+    }
+  }
+  barcodeCategoryCache.delete(businessId);
+}
+
 export const productService = {
+  async fetchBarcodeStudioPage(params: BarcodeStudioPageQuery): Promise<BarcodeStudioPageResult> {
+    if (!isSupabaseConfigured) {
+      throw new Error('Supabase client is not configured.');
+    }
+
+    const page = Math.max(1, Math.floor(params.page || 1));
+    const pageSize = Math.max(10, Math.min(100, Math.floor(params.pageSize || 50)));
+    const search = (params.searchQuery || '').trim();
+    const category = (params.category || 'all').trim() || 'all';
+    const cacheKey = `${params.businessId}|${page}|${pageSize}|${search.toLowerCase()}|${category}`;
+
+    if (!params.forceRefresh) {
+      const cached = barcodePageCache.get(cacheKey);
+      if (cached && cached.expiresAt > Date.now()) {
+        return { ...cached.data, fromCache: true };
+      }
+    }
+
+    const from = (page - 1) * pageSize;
+    const to = from + pageSize - 1;
+
+    // If search query is provided, find any matching product_ids via variant SKU/barcode too
+    let matchedVariantProductIds: string[] = [];
+    if (search) {
+      const safePattern = search.replace(/[%_(),]/g, ' ').trim();
+      if (safePattern) {
+        const { data: varMatches } = await supabase
+          .from('product_variants')
+          .select('product_id')
+          .eq('business_id', params.businessId)
+          .or(`sku.ilike.%${safePattern}%,barcode.ilike.%${safePattern}%,color.ilike.%${safePattern}%,size.ilike.%${safePattern}%`)
+          .limit(60);
+        if (Array.isArray(varMatches)) {
+          matchedVariantProductIds = Array.from(
+            new Set(varMatches.map((r: any) => r.product_id).filter(Boolean))
+          );
+        }
+      }
+    }
+
+    let query = supabase
+      .from('products')
+      .select(
+        'id, name, sku, barcode, category_name, image_url, purchase_price, sale_price, current_stock, min_stock_alert, unit, has_variants, is_active, branch_id, created_at, updated_at, product_variants(id, color_id, color, color_hex, size, sku, barcode, stock, additional_price, sale_price, min_stock_alert, is_active)',
+        { count: 'exact' }
+      )
+      .eq('business_id', params.businessId)
+      .neq('is_active', false)
+      .order('created_at', { ascending: false });
+
+    if (category !== 'all') {
+      query = query.eq('category_name', category);
+    }
+
+    if (search) {
+      const safePattern = search.replace(/[%_(),]/g, ' ').trim();
+      if (safePattern) {
+        const orClauses = [
+          `name.ilike.%${safePattern}%`,
+          `sku.ilike.%${safePattern}%`,
+          `barcode.ilike.%${safePattern}%`,
+        ];
+        if (matchedVariantProductIds.length > 0) {
+          orClauses.push(`id.in.(${matchedVariantProductIds.join(',')})`);
+        }
+        query = query.or(orClauses.join(','));
+      }
+    }
+
+    query = query.range(from, to);
+
+    let categories: string[] = [];
+    const cachedCats = barcodeCategoryCache.get(params.businessId);
+    const shouldFetchCats = !cachedCats || cachedCats.expiresAt <= Date.now() || params.forceRefresh;
+
+    const [{ data, count, error }, catRes] = await Promise.all([
+      query,
+      shouldFetchCats
+        ? supabase
+            .from('products')
+            .select('category_name')
+            .eq('business_id', params.businessId)
+            .neq('is_active', false)
+            .limit(1000)
+        : Promise.resolve({ data: null, error: null }),
+    ]);
+
+    if (error) throw error;
+
+    if (shouldFetchCats && Array.isArray(catRes?.data)) {
+      const catSet = new Set<string>();
+      catRes.data.forEach((row: any) => {
+        if (row?.category_name) catSet.add(String(row.category_name));
+      });
+      categories = Array.from(catSet).sort((a, b) => a.localeCompare(b));
+      barcodeCategoryCache.set(params.businessId, {
+        expiresAt: Date.now() + BARCODE_STUDIO_CACHE_TTL_MS,
+        categories,
+      });
+    } else if (cachedCats) {
+      categories = cachedCats.categories;
+    }
+
+    const mapped = (data || []).map(p => mapDbProductToProduct(p));
+    const totalProducts = typeof count === 'number' ? count : mapped.length;
+    const totalPages = Math.max(1, Math.ceil(totalProducts / pageSize));
+
+    const result: BarcodeStudioPageResult = {
+      products: mapped,
+      totalProducts,
+      page,
+      pageSize,
+      totalPages,
+      categories,
+      fromCache: false,
+    };
+
+    if (barcodePageCache.size >= BARCODE_STUDIO_MAX_CACHE_ENTRIES) {
+      const oldestKey = barcodePageCache.keys().next().value;
+      if (oldestKey !== undefined) {
+        barcodePageCache.delete(oldestKey);
+      }
+    }
+    barcodePageCache.set(cacheKey, {
+      expiresAt: Date.now() + BARCODE_STUDIO_CACHE_TTL_MS,
+      data: result,
+    });
+
+    return result;
+  },
+
   async fetchProducts(businessId?: string): Promise<Product[]> {
     if (!isSupabaseConfigured) {
       throw new Error('Supabase client is not configured.');
@@ -257,6 +427,7 @@ export const productService = {
     const iMap = new Map<string, ProductColorImage[]>([
       [data.id, media.images.filter(i => i.productId === data.id)],
     ]);
+    invalidateBarcodeStudioCache(businessId);
     return mapDbProductToProduct(data, cMap, iMap);
   },
 
@@ -401,6 +572,7 @@ export const productService = {
     const iMap = new Map<string, ProductColorImage[]>([
       [id, media.images.filter(i => i.productId === id)],
     ]);
+    invalidateBarcodeStudioCache(businessId || data.business_id);
     return mapDbProductToProduct(data, cMap, iMap);
   },
 
@@ -420,6 +592,7 @@ export const productService = {
 
     const { error } = await query;
     if (error) throw error;
+    invalidateBarcodeStudioCache(businessId);
     return true;
   },
 
@@ -435,6 +608,7 @@ export const productService = {
 
     const { error } = await query;
     if (error) throw error;
+    invalidateBarcodeStudioCache(businessId);
     return true;
   },
 };

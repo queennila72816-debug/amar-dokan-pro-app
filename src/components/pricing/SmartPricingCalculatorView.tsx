@@ -11,6 +11,7 @@ import {
 import { formatCurrency } from '../../utils/formatters';
 import { pricingService, defaultMonthlyBudget } from '../../services/pricingService';
 import { printFinancialReport } from '../../utils/printEngine';
+import { useActionFeedback } from '../../context/ActionFeedbackContext';
 import {
   Calculator,
   Save,
@@ -34,6 +35,7 @@ import {
 
 export const SmartPricingCalculatorView: React.FC = () => {
   const { products, addProduct, updateProduct, categories, settings, isAdmin, expenses } = useApp();
+  const feedback = useActionFeedback();
   const lang = settings.language;
 
   // Selected existing product or new calculation
@@ -197,7 +199,7 @@ export const SmartPricingCalculatorView: React.FC = () => {
     if (isSavingProduct) return;
     setSaveSuccessMsg(null);
     if (!productName.trim()) {
-      alert('Please specify a product name before saving to catalog.');
+      feedback.showWarning('Product name required', 'Please specify a product name before saving to catalog.');
       return;
     }
 
@@ -222,24 +224,36 @@ export const SmartPricingCalculatorView: React.FC = () => {
 
     setIsSavingProduct(true);
     try {
-      if (selectedProductId && existingProd) {
-        await updateProduct(selectedProductId, basePricingPayload);
-        setSaveSuccessMsg(`Product "${productName}" pricing updated (existing stock preserved)!`);
-      } else {
-        await addProduct({
-          ...basePricingPayload,
-          barcode: `${Date.now().toString().slice(-8)}`,
-          currentStock: Math.max(0, Number(batchQuantity) || 0),
-          minStockAlert: 5,
-          unit: 'pcs',
-          businessType: (settings.businessType || 'clothing') as BusinessType,
-          isActive: true,
-        });
-        setSaveSuccessMsg(`New product "${productName}" added to catalog with calculated fair pricing!`);
+      const result = await feedback.runAction({
+        actionKey: `pricing:save:${selectedProductId || 'new'}`,
+        loadingTitle: selectedProductId && existingProd ? 'Updating product pricing...' : 'Saving new product...',
+        successTitle: selectedProductId && existingProd ? 'Product Pricing Updated' : 'Product Added to Catalog',
+        successMessage: selectedProductId && existingProd
+          ? `Updated pricing for "${productName.trim()}" while preserving stock.`
+          : `Added "${productName.trim()}" with calculated fair pricing.`,
+        errorTitle: 'Failed to save product',
+        onRetry: handleSaveToCatalog,
+        action: async () => {
+          if (selectedProductId && existingProd) {
+            await updateProduct(selectedProductId, basePricingPayload);
+            return `Product "${productName}" pricing updated (existing stock preserved)!`;
+          }
+          await addProduct({
+            ...basePricingPayload,
+            barcode: `${Date.now().toString().slice(-8)}`,
+            currentStock: Math.max(0, Number(batchQuantity) || 0),
+            minStockAlert: 5,
+            unit: 'pcs',
+            businessType: (settings.businessType || 'clothing') as BusinessType,
+            isActive: true,
+          });
+          return `New product "${productName}" added to catalog with calculated fair pricing!`;
+        },
+      });
+      if (result.ok && result.data) {
+        setSaveSuccessMsg(result.data);
+        setTimeout(() => setSaveSuccessMsg(null), 3000);
       }
-      setTimeout(() => setSaveSuccessMsg(null), 3000);
-    } catch (err: any) {
-      alert(`Failed to save product: ${err.message || 'Database error'}`);
     } finally {
       setIsSavingProduct(false);
     }
@@ -264,8 +278,10 @@ export const SmartPricingCalculatorView: React.FC = () => {
       ],
       settings
     );
-    if (!res.opened && res.error) {
-      alert(res.error);
+    if (res.opened) {
+      feedback.showInfo('Print dialog opened', 'Follow your browser print prompt to print or save the costing sheet.');
+    } else if (!res.cancelled && res.error) {
+      feedback.showError('Print failed', res.error, { onRetry: handlePrintCostingSheet });
     }
   };
 
@@ -293,8 +309,10 @@ export const SmartPricingCalculatorView: React.FC = () => {
         <div className="flex items-center gap-2">
           <button
             type="button"
+            title="Print product costing sheet"
+            aria-label="Print Sheet"
             onClick={handlePrintCostingSheet}
-            className="flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl border border-slate-200 transition-colors cursor-pointer"
+            className="flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl border border-slate-200 active:scale-95 transition-all cursor-pointer"
           >
             <Printer className="w-4 h-4 text-slate-600" />
             <span>Print Sheet</span>
@@ -302,9 +320,10 @@ export const SmartPricingCalculatorView: React.FC = () => {
           {isAdmin && (
             <button
               type="button"
+              title="Apply and save calculated pricing to product catalog"
               disabled={isSavingProduct}
               onClick={handleSaveToCatalog}
-              className="flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 rounded-xl shadow-sm shadow-emerald-700/20 active:scale-[0.98] transition-all cursor-pointer"
+              className="flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 rounded-xl shadow-sm shadow-emerald-700/20 active:scale-95 transition-all cursor-pointer"
             >
               <Save className="w-4 h-4" />
               <span>{isSavingProduct ? 'Saving...' : 'Apply & Save to Catalog'}</span>

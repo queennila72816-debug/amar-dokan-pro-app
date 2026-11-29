@@ -110,4 +110,7 @@ export const exportToCSV = (filename: string, rows: (string | number)[][]) => {
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
+  if (typeof window !== 'undefined') {
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
 };

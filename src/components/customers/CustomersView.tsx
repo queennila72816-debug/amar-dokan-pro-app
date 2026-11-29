@@ -1,5 +1,6 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { useApp } from '../../context/AppContext';
+import { useActionFeedback } from '../../context/ActionFeedbackContext';
 import { resolveBusinessProfile } from '../../config/appIdentity';
 import { Customer, DueCategoryStatus, DueOverdueDurationFilter, DueReceivableRecord, InstallmentAgreement, InstallmentPaymentRecord, PaymentMethod } from '../../types';
 import { formatCurrency, formatDate, toBnNumber } from '../../utils/formatters';
@@ -70,6 +71,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ isAddModalOpen: pr
     currentEmployee,
     currentUserRole,
   } = useApp();
+  const feedback = useActionFeedback();
   const canEditCustomer = isAdmin || hasPermission('customer_management', 'edit');
   const canDeleteCustomer = isAdmin || hasPermission('customer_management', 'delete');
   const canEditDueDate = isAdmin || hasPermission('due_collection', 'edit') || hasPermission('customer_management', 'edit');
@@ -273,8 +275,9 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ isAddModalOpen: pr
     try {
       const compressed = await compressKycImageFile(file);
       setter(compressed);
+      feedback.showSuccess('Photo Ready', 'Image compressed and attached.');
     } catch (err: any) {
-      alert(err?.message || 'Could not process image file.');
+      feedback.showError('Image Error', err?.message || 'Could not process image file.');
     }
   };
 
@@ -282,7 +285,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ isAddModalOpen: pr
     e.preventDefault();
     if (isSubmitting) return;
     if (!name.trim() || !mobile.trim()) {
-      alert('Customer name and mobile number are required.');
+      feedback.showWarning('Required Fields Missing', 'Customer name and mobile number are required.');
       return;
     }
 
@@ -290,11 +293,17 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ isAddModalOpen: pr
     const parsedCreditLimit = Number.isNaN(Number(creditLimit)) ? 10000 : Number(creditLimit);
 
     if (parsedOpeningDue < 0 || parsedCreditLimit < 0) {
-      alert('Opening due and credit limit cannot be negative.');
+      feedback.showWarning('Invalid Value', 'Opening due and credit limit cannot be negative.');
       return;
     }
 
     setIsSubmitting(true);
+    const toastId = editingCustomer ? `cust_update_${editingCustomer.id}` : 'cust_create';
+    feedback.showLoading(
+      editingCustomer ? 'Updating customer...' : 'Adding customer...',
+      name.trim(),
+      toastId
+    );
     try {
       if (editingCustomer) {
         await updateCustomer(editingCustomer.id, {
@@ -311,6 +320,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ isAddModalOpen: pr
           kycConsent,
           kycConsentAt: kycConsent ? editingCustomer.kycConsentAt || new Date().toISOString() : undefined,
         });
+        feedback.showSuccess('Customer Updated', `${name.trim()} saved cleanly.`, toastId);
       } else {
         await addCustomer({
           name: name.trim(),
@@ -327,12 +337,13 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ isAddModalOpen: pr
           kycConsent,
           kycConsentAt: kycConsent ? new Date().toISOString() : undefined,
         });
+        feedback.showSuccess('Customer Added!', `${name.trim()} added cleanly.`, toastId);
         speakVoiceEvent('customer_saved');
       }
 
       closeModal();
     } catch (err: any) {
-      alert(`Customer save failed: ${err.message || 'Database error'}`);
+      feedback.showError('Customer save failed', err?.message || 'Database error', { id: toastId });
     } finally {
       setIsSubmitting(false);
     }
@@ -400,6 +411,8 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ isAddModalOpen: pr
     }
     setIsSavingDueDate(true);
     setDueDateEditError(null);
+    const toastId = `due_date_${editingDueRecord.sourceId}`;
+    feedback.showLoading('Updating due date...', editingDueRecord.customerName, toastId);
     try {
       if (editingDueRecord.sourceType === 'credit_sale') {
         await updateSaleDueDate(editingDueRecord.sourceId, editingDueDateInput || null);
@@ -407,8 +420,11 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ isAddModalOpen: pr
         await updateInstallmentDueDate(editingDueRecord.sourceId, editingDueDateInput);
       }
       setEditingDueRecord(null);
+      feedback.showSuccess('Due Date Updated', 'Payment due date saved cleanly.', toastId);
     } catch (err: any) {
-      setDueDateEditError(err?.message || 'Failed to update payment due date.');
+      const msg = err?.message || 'Failed to update payment due date.';
+      setDueDateEditError(msg);
+      feedback.showError('Due Date Update Failed', msg, { id: toastId });
     } finally {
       setIsSavingDueDate(false);
     }
@@ -424,24 +440,27 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ isAddModalOpen: pr
 
     const amount = Number(collectAmount);
     if (!amount || amount <= 0) {
-      alert('Please enter a valid collection amount greater than 0.');
+      feedback.showWarning('Invalid Amount', 'Please enter a valid collection amount greater than 0.');
       return;
     }
     if (amount > maxCollectable + 0.01) {
-      alert(`Collection amount cannot exceed balance (৳${maxCollectable}).`);
+      feedback.showWarning('Invalid Amount', `Collection amount cannot exceed balance (৳${maxCollectable}).`);
       return;
     }
 
     const targetAccountId = collectAccountId || accounts[0]?.id;
     if (!targetAccountId) {
-      alert('Please select a valid deposit account.');
+      feedback.showWarning('Account Required', 'Please select a valid deposit account.');
       return;
     }
 
+    const targetCustomer = collectingCustomer;
     setIsSubmitting(true);
+    const toastId = `collect_due_${targetCustomer.id}`;
+    feedback.showLoading('Recording payment...', `Collecting ৳${amount} from ${targetCustomer.name}`, toastId);
     try {
       await collectCustomerDue(
-        collectingCustomer.id,
+        targetCustomer.id,
         amount,
         collectMethod,
         targetAccountId,
@@ -456,9 +475,10 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ isAddModalOpen: pr
 
       setCollectingCustomer(null);
       setCollectingSaleRecord(null);
+      feedback.showSuccess('Payment Collected!', `৳${amount} received from ${targetCustomer.name}.`, toastId);
       speakVoiceEvent('payment_received');
     } catch (err: any) {
-      alert(`Customer due collection failed: ${err.message || 'Database error'}`);
+      feedback.showError('Due collection failed', err?.message || 'Database error', { id: toastId });
     } finally {
       setIsSubmitting(false);
     }
@@ -1359,15 +1379,20 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ isAddModalOpen: pr
             <div className="flex justify-end gap-2 pt-2 border-t">
               <button
                 type="button"
-                onClick={() =>
-                  printCustomerStatement(
+                onClick={() => {
+                  const res = printCustomerStatement(
                     ledgerCustomer,
                     customerTransactions.filter(t => t.customerId === ledgerCustomer.id),
                     settings,
                     activeBranch
-                  )
-                }
-                className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg cursor-pointer"
+                  );
+                  if (res?.opened) {
+                    feedback.showInfo('Print dialog opened', `Statement for ${ledgerCustomer.name}`, 'cust_stmt_print');
+                  } else if (res && !res.cancelled) {
+                    feedback.showError('Print failed', res.error || 'Could not open system print dialog.');
+                  }
+                }}
+                className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 active:scale-95 rounded-lg transition-all cursor-pointer"
               >
                 <Printer className="w-3.5 h-3.5" />
                 <span>Print Statement</span>
@@ -1680,15 +1705,23 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ isAddModalOpen: pr
                 type="button"
                 disabled={customerToDelete.currentDue > 0}
                 onClick={async () => {
+                  const target = customerToDelete;
+                  const toastId = `delete_cust_${target.id}`;
+                  feedback.showLoading('Deleting customer...', target.name, toastId);
                   try {
-                    const res = await deleteCustomer(customerToDelete.id);
+                    const res = await deleteCustomer(target.id);
                     if (res.success) {
                       setCustomerToDelete(null);
+                      feedback.showSuccess('Customer Deleted', `${target.name} removed cleanly.`, toastId);
                     } else {
-                      setDeleteCustomerError(res.message || 'Error deleting customer');
+                      const msg = res.message || 'Error deleting customer';
+                      setDeleteCustomerError(msg);
+                      feedback.showWarning('Cannot Delete Customer', msg, toastId);
                     }
                   } catch (err: any) {
-                    setDeleteCustomerError(err.message || 'Error deleting customer from database');
+                    const msg = err?.message || 'Error deleting customer from database';
+                    setDeleteCustomerError(msg);
+                    feedback.showError('Delete failed', msg, { id: toastId });
                   }
                 }}
                 className={`px-4 py-1.5 text-xs font-bold text-white rounded-lg flex items-center gap-1.5 shadow-xs transition-colors ${
@@ -2066,15 +2099,20 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ isAddModalOpen: pr
                   </button>
                   <button
                     type="button"
-                    onClick={() =>
-                      printInstallmentPaymentReceipt({
+                    onClick={() => {
+                      const res = printInstallmentPaymentReceipt({
                         payment: completedInstPayment.payment,
                         agreement: completedInstPayment.agreement,
                         settings,
                         activeBranch,
-                      })
-                    }
-                    className="flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-white bg-[#0B2A6B] rounded-lg"
+                      });
+                      if (res?.opened) {
+                        feedback.showInfo('Print dialog opened', `Receipt ${completedInstPayment.payment.receiptNumber}`, 'inst_receipt_print');
+                      } else if (res && !res.cancelled) {
+                        feedback.showError('Print failed', res.error || 'Could not open system print dialog.');
+                      }
+                    }}
+                    className="flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-white bg-[#0B2A6B] active:scale-95 rounded-lg transition-all cursor-pointer"
                   >
                     <Printer className="w-4 h-4" />
                     <span>Print Receipt</span>
@@ -2089,11 +2127,15 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ isAddModalOpen: pr
                   setInstPayError(null);
                   const amt = roundMoney(Number(instPayAmount) || 0);
                   if (amt <= 0 || amt > collectingAgreement.remainingDue + 0.01) {
-                    setInstPayError(`Enter an amount between ৳1 and ${formatCurrency(collectingAgreement.remainingDue, lang)}.`);
+                    const msg = `Enter an amount between ৳1 and ${formatCurrency(collectingAgreement.remainingDue, lang)}.`;
+                    setInstPayError(msg);
+                    feedback.showWarning('Invalid Amount', msg);
                     return;
                   }
                   instPayLockRef.current = true;
                   setIsSubmittingInstPay(true);
+                  const toastId = `cust_inst_pay_${collectingAgreement.id}`;
+                  feedback.showLoading('Recording installment...', `Collecting ${formatCurrency(amt, lang)}`, toastId);
                   try {
                     const pmt = await collectInstallmentPayment({
                       agreementId: collectingAgreement.id,
@@ -2111,8 +2153,11 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ isAddModalOpen: pr
                       remainingDue: roundMoney(Math.max(0, collectingAgreement.remainingDue - amt)),
                     };
                     setCompletedInstPayment({ payment: pmt, agreement: updatedAg });
+                    feedback.showSuccess('Installment Recorded!', `Receipt ${pmt.receiptNumber} saved.`, toastId);
                   } catch (err: any) {
-                    setInstPayError(err?.message || 'Failed to record payment.');
+                    const msg = err?.message || 'Failed to record payment.';
+                    setInstPayError(msg);
+                    feedback.showError('Installment payment failed', msg, { id: toastId });
                   } finally {
                     instPayLockRef.current = false;
                     setIsSubmittingInstPay(false);

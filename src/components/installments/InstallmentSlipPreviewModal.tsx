@@ -12,6 +12,7 @@ import {
   printInstallmentSlip,
 } from '../../utils/installmentSlipExport';
 import { cancelActivePrintJob } from '../../utils/printEngine';
+import { useActionFeedback } from '../../context/ActionFeedbackContext';
 import {
   Download,
   Eye,
@@ -49,6 +50,7 @@ export const InstallmentSlipPreviewModal: React.FC<InstallmentSlipPreviewModalPr
   initialLanguage = 'bn',
   onClose,
 }) => {
+  const feedback = useActionFeedback();
   const [slipLanguage, setSlipLanguage] = useState<InstallmentSlipLanguage>(initialLanguage);
   const [zoom, setZoom] = useState<number>(0.85);
   const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
@@ -99,11 +101,17 @@ export const InstallmentSlipPreviewModal: React.FC<InstallmentSlipPreviewModalPr
         customer,
         language: slipLanguage,
       });
-      if (!res.opened && !res.cancelled) {
-        setActionError(res.error || 'Could not open system print dialog.');
+      if (res.opened) {
+        feedback.showInfo('Print dialog opened', `Customer slip ${agreement.agreementCode} ready for printing.`);
+      } else if (!res.cancelled) {
+        const msg = res.error || 'Could not open system print dialog.';
+        setActionError(msg);
+        feedback.showError('Print failed', msg, { onRetry: handlePrint });
       }
     } catch (err: any) {
-      setActionError(err?.message || 'Could not open system print dialog.');
+      const msg = err?.message || 'Could not open system print dialog.';
+      setActionError(msg);
+      feedback.showError('Print failed', msg, { onRetry: handlePrint });
     } finally {
       setIsPrinting(false);
     }
@@ -113,6 +121,7 @@ export const InstallmentSlipPreviewModal: React.FC<InstallmentSlipPreviewModalPr
     if (isDownloadingPdf) return;
     setActionError(null);
     setIsDownloadingPdf(true);
+    const loadingId = feedback.showLoading('Generating A4 PDF...', agreement.agreementCode);
     try {
       await downloadInstallmentSlipPdf({
         agreement,
@@ -121,8 +130,11 @@ export const InstallmentSlipPreviewModal: React.FC<InstallmentSlipPreviewModalPr
         customer,
         language: slipLanguage,
       });
+      feedback.showSuccess('Slip PDF Downloaded', `Saved ${agreement.agreementCode} as A4 PDF.`, loadingId);
     } catch (err: any) {
-      setActionError(err?.message || 'Failed to generate A4 PDF. Please try printing to PDF.');
+      const msg = err?.message || 'Failed to generate A4 PDF. Please try printing to PDF.';
+      setActionError(msg);
+      feedback.showError('PDF download failed', msg, { id: loadingId, onRetry: handleDownloadPdf });
     } finally {
       setIsDownloadingPdf(false);
     }

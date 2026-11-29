@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
+import { useActionFeedback } from '../../context/ActionFeedbackContext';
 import { Branch } from '../../types';
 import { toBnNumber } from '../../utils/formatters';
 import {
@@ -15,6 +16,7 @@ import {
 
 export const BranchesView: React.FC = () => {
   const { branches, addBranch, deleteBranch, activeBranchId, setActiveBranchId, settings, isAdmin } = useApp();
+  const feedback = useActionFeedback();
   const isBn = false;
 
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -25,23 +27,35 @@ export const BranchesView: React.FC = () => {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (isSubmitting || !name.trim() || !location.trim()) return;
+    if (isSubmitting) return;
+    if (!name.trim() || !location.trim()) {
+      feedback.showWarning('Missing required fields', 'Branch name and location are required.');
+      return;
+    }
 
     setIsSubmitting(true);
     try {
-      await addBranch({
-        name: name.trim(),
-        location: location.trim(),
-        mobile: mobile.trim() || settings.mobile,
-        isMain: branches.length === 0,
+      const branchName = name.trim();
+      const result = await feedback.runAction({
+        actionKey: 'branches:create',
+        loadingTitle: 'Creating branch...',
+        successTitle: 'Branch Created',
+        successMessage: `"${branchName}" is ready for inventory & sales.`,
+        errorTitle: 'Failed to create branch',
+        action: () =>
+          addBranch({
+            name: branchName,
+            location: location.trim(),
+            mobile: mobile.trim() || settings.mobile,
+            isMain: branches.length === 0,
+          }),
       });
-
-      setIsModalOpen(false);
-      setName('');
-      setLocation('');
-      setMobile('');
-    } catch (err: any) {
-      alert(`Failed to create branch: ${err.message || 'Database error'}`);
+      if (result.ok) {
+        setIsModalOpen(false);
+        setName('');
+        setLocation('');
+        setMobile('');
+      }
     } finally {
       setIsSubmitting(false);
     }
@@ -129,14 +143,27 @@ export const BranchesView: React.FC = () => {
                     )}
                     {isAdmin && !branch.isMain && branches.length > 1 && (
                       <button
+                        type="button"
                         onClick={async () => {
                           if (confirm(`Delete branch "${branch.name}"?`)) {
-                            const res = await deleteBranch(branch.id);
-                            if (!res.success) alert(res.message);
+                            await feedback.runAction({
+                              actionKey: `branches:delete:${branch.id}`,
+                              loadingTitle: `Deleting branch "${branch.name}"...`,
+                              successTitle: 'Branch Deleted',
+                              successMessage: `"${branch.name}" has been removed.`,
+                              errorTitle: 'Failed to delete branch',
+                              action: async () => {
+                                const res = await deleteBranch(branch.id);
+                                if (!res.success) {
+                                  throw new Error(res.message || 'Cannot delete branch.');
+                                }
+                              },
+                            });
                           }
                         }}
-                        className="p-1 text-slate-400 hover:text-rose-600 rounded transition-colors"
+                        className="p-1 text-slate-400 hover:text-rose-600 rounded active:scale-95 transition-all cursor-pointer"
                         title="Delete Branch"
+                        aria-label={`Delete branch ${branch.name}`}
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
@@ -151,8 +178,13 @@ export const BranchesView: React.FC = () => {
 
                   {!isActive && (
                     <button
-                      onClick={() => setActiveBranchId(branch.id)}
-                      className="px-3 py-1 bg-slate-800 hover:bg-slate-900 text-white text-xs font-semibold rounded-lg transition-colors cursor-pointer"
+                      type="button"
+                      onClick={() => {
+                        setActiveBranchId(branch.id);
+                        feedback.showInfo('Branch Switched', `Active outlet changed to "${branch.name}".`);
+                      }}
+                      title={`Switch active outlet to ${branch.name}`}
+                      className="px-3 py-1 bg-slate-800 hover:bg-slate-900 text-white text-xs font-semibold rounded-lg active:scale-95 transition-all cursor-pointer"
                     >
                       {'Switch Branch'}
                     </button>

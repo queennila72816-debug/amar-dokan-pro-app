@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
+import { useActionFeedback } from '../../context/ActionFeedbackContext';
 import { Seller } from '../../types';
 import { formatCurrency, formatDate } from '../../utils/formatters';
 import {
@@ -25,6 +26,7 @@ import {
 
 export const SellerManagementView: React.FC = () => {
   const { sellers, addSeller, updateSeller, toggleSellerStatus, resetSellerPassword, branches, sales, settings } = useApp();
+  const feedback = useActionFeedback();
   const lang = settings.language;
 
   // Search & Filters
@@ -139,6 +141,7 @@ export const SellerManagementView: React.FC = () => {
     }
 
     setIsSubmitting(true);
+    const loadingId = feedback.showLoading('Creating seller account...', fullName.trim());
     try {
       const assignedBranch = branches.find(b => b.id === selectedBranchId);
       await addSeller({
@@ -152,6 +155,7 @@ export const SellerManagementView: React.FC = () => {
         status: isActiveStatus ? 'active' : 'inactive',
       });
 
+      feedback.showSuccess('Seller Account Created', `${fullName.trim()} can now sign in to POS.`, loadingId);
       setFormSuccess('Seller account created successfully!');
       setTimeout(() => {
         setIsAddModalOpen(false);
@@ -165,7 +169,9 @@ export const SellerManagementView: React.FC = () => {
         setFormSuccess(null);
       }, 1000);
     } catch (err: any) {
-      setFormError(err.message || 'Failed to create seller account.');
+      const msg = err.message || 'Failed to create seller account.';
+      setFormError(msg);
+      feedback.showError('Failed to create seller', msg, { id: loadingId });
     } finally {
       setIsSubmitting(false);
     }
@@ -179,17 +185,24 @@ export const SellerManagementView: React.FC = () => {
     setIsUpdating(true);
     try {
       const assignedBranch = branches.find(b => b.id === editBranchId);
-      await updateSeller(editingSeller.id, {
-        fullName: editFullName.trim(),
-        phone: editPhone.trim(),
-        branchId: editBranchId,
-        branchName: assignedBranch?.name,
-        status: editStatus,
+      const result = await feedback.runAction({
+        actionKey: `seller:edit:${editingSeller.id}`,
+        loadingTitle: 'Updating seller details...',
+        successTitle: 'Seller Updated',
+        successMessage: `${editFullName.trim()} details saved.`,
+        errorTitle: 'Update failed',
+        action: () =>
+          updateSeller(editingSeller.id, {
+            fullName: editFullName.trim(),
+            phone: editPhone.trim(),
+            branchId: editBranchId,
+            branchName: assignedBranch?.name,
+            status: editStatus,
+          }),
       });
-
-      setEditingSeller(null);
-    } catch (err: any) {
-      alert(`Update failed: ${err.message}`);
+      if (result.ok) {
+        setEditingSeller(null);
+      }
     } finally {
       setIsUpdating(false);
     }
@@ -210,6 +223,7 @@ export const SellerManagementView: React.FC = () => {
     }
 
     setIsResettingPass(true);
+    const loadingId = feedback.showLoading('Resetting seller password...', passwordResetSeller.fullName);
     try {
       const result = await resetSellerPassword(
         passwordResetSeller.email || `${passwordResetSeller.username}@amardokanpro.internal`,
@@ -219,12 +233,16 @@ export const SellerManagementView: React.FC = () => {
 
       if (result.success) {
         setResetMsg({ type: 'success', text: result.message });
+        feedback.showSuccess('Password Reset', result.message, loadingId);
         setTimeout(() => setPasswordResetSeller(null), 1500);
       } else {
         setResetMsg({ type: 'error', text: result.message });
+        feedback.showError('Password Reset Failed', result.message, { id: loadingId });
       }
     } catch (err: any) {
-      setResetMsg({ type: 'error', text: err.message || 'Failed to reset password.' });
+      const msg = err.message || 'Failed to reset password.';
+      setResetMsg({ type: 'error', text: msg });
+      feedback.showError('Password Reset Failed', msg, { id: loadingId });
     } finally {
       setIsResettingPass(false);
     }
@@ -238,11 +256,15 @@ export const SellerManagementView: React.FC = () => {
     );
     if (!confirmChange) return;
 
-    try {
-      await toggleSellerStatus(seller.id, nextStatus);
-    } catch (err: any) {
-      alert(`Status update failed: ${err.message}`);
-    }
+    await feedback.runAction({
+      actionKey: `seller:toggle:${seller.id}`,
+      loadingTitle: `${nextStatus === 'active' ? 'Activating' : 'Deactivating'} ${seller.fullName}...`,
+      successTitle: `Seller ${nextStatus === 'active' ? 'Activated' : 'Deactivated'}`,
+      successMessage: `${seller.fullName} is now ${nextStatus}.`,
+      errorTitle: 'Status update failed',
+      onRetry: () => handleToggleStatus(seller),
+      action: () => toggleSellerStatus(seller.id, nextStatus),
+    });
   };
 
   return (
@@ -448,36 +470,44 @@ export const SellerManagementView: React.FC = () => {
                       <div className="flex items-center justify-end gap-1">
                         {/* View Performance */}
                         <button
+                          type="button"
                           onClick={() => setViewingSeller(seller)}
                           title="View Performance"
-                          className="p-1.5 text-slate-600 hover:text-emerald-700 hover:bg-emerald-50 rounded-lg transition-colors cursor-pointer"
+                          aria-label={`View performance for ${seller.fullName}`}
+                          className="p-1.5 text-slate-600 hover:text-emerald-700 hover:bg-emerald-50 rounded-lg active:scale-95 transition-all cursor-pointer"
                         >
                           <Eye className="w-4 h-4" />
                         </button>
 
                         {/* Edit Seller */}
                         <button
+                          type="button"
                           onClick={() => handleOpenEdit(seller)}
                           title="Edit Seller"
-                          className="p-1.5 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
+                          aria-label={`Edit seller ${seller.fullName}`}
+                          className="p-1.5 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg active:scale-95 transition-all cursor-pointer"
                         >
                           <Edit2 className="w-4 h-4" />
                         </button>
 
                         {/* Reset Password */}
                         <button
+                          type="button"
                           onClick={() => handleOpenResetPassword(seller)}
                           title="Reset Password"
-                          className="p-1.5 text-slate-600 hover:text-amber-700 hover:bg-amber-50 rounded-lg transition-colors cursor-pointer"
+                          aria-label={`Reset password for ${seller.fullName}`}
+                          className="p-1.5 text-slate-600 hover:text-amber-700 hover:bg-amber-50 rounded-lg active:scale-95 transition-all cursor-pointer"
                         >
                           <KeyRound className="w-4 h-4" />
                         </button>
 
                         {/* Toggle Status */}
                         <button
+                          type="button"
                           onClick={() => handleToggleStatus(seller)}
                           title={seller.status === 'active' ? 'Deactivate Seller' : 'Activate Seller'}
-                          className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
+                          aria-label={`${seller.status === 'active' ? 'Deactivate' : 'Activate'} ${seller.fullName}`}
+                          className={`p-1.5 rounded-lg active:scale-95 transition-all cursor-pointer ${
                             seller.status === 'active'
                               ? 'text-rose-600 hover:bg-rose-50'
                               : 'text-emerald-600 hover:bg-emerald-50'

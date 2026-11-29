@@ -1,5 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { useApp } from '../../context/AppContext';
+import { useActionFeedback } from '../../context/ActionFeedbackContext';
 import { resolveBusinessProfile } from '../../config/appIdentity';
 import { formatCurrency, formatDate, exportToCSV, toBnNumber } from '../../utils/formatters';
 import { getShopLogo, printFinancialReport } from '../../utils/printEngine';
@@ -26,6 +27,7 @@ import {
 
 export const ReportsView: React.FC = () => {
   const { sales, purchases, expenses, employees, accounts, products, customers, suppliers, settings, branches, activeBranchId, hasPermission, belowFloorApprovals } = useApp();
+  const feedback = useActionFeedback();
   const canExportReport = hasPermission('profit_loss_reports', 'export') || hasPermission('sales_reports', 'export');
   const lang = settings.language;
   const activeBranch = branches.find(b => b.id === activeBranchId) || branches[0];
@@ -289,6 +291,10 @@ export const ReportsView: React.FC = () => {
 
   // Export handler
   const handleExportCSV = () => {
+    if (!canExportReport) {
+      feedback.showWarning('Permission Denied', 'Your role does not have report export permission.');
+      return;
+    }
     if (reportTab === 'pnl') {
       const rows = [
         ['Business Name', biz.shopName],
@@ -310,7 +316,12 @@ export const ReportsView: React.FC = () => {
         ['Inventory Retail Valuation', stockSaleValue],
       ];
       exportToCSV(`pnl-report-${Date.now()}`, rows);
+      feedback.showSuccess('CSV Exported', 'Profit & Loss statement downloaded.');
     } else if (reportTab === 'products') {
+      if (productSalesMap.length === 0) {
+        feedback.showInfo('Nothing to export', 'No product sales found in the selected period.');
+        return;
+      }
       const rows = [
         ['Business Name', biz.shopName],
         ['Product-wise Sales & Profit Report'],
@@ -318,7 +329,12 @@ export const ReportsView: React.FC = () => {
         ...productSalesMap.map(p => [p.name, p.qty, p.revenue, p.profit]),
       ];
       exportToCSV(`product-sales-${Date.now()}`, rows);
+      feedback.showSuccess('CSV Exported', `Exported ${productSalesMap.length} product rows.`);
     } else if (reportTab === 'expenses') {
+      if (detailedReportExpenses.length === 0) {
+        feedback.showInfo('Nothing to export', 'No expense entries match the current filters.');
+        return;
+      }
       const rows = [
         ['Business Name', biz.shopName],
         ['Month-wise & Category Expense Report'],
@@ -357,7 +373,12 @@ export const ReportsView: React.FC = () => {
         ]),
       ];
       exportToCSV(`expense-report-${expMonthFilter || 'all'}-${Date.now()}`, rows);
+      feedback.showSuccess('CSV Exported', `Exported ${detailedReportExpenses.length} expense entries.`);
     } else if (reportTab === 'variants') {
+      if (variantSalesList.length === 0) {
+        feedback.showInfo('Nothing to export', 'No variant sales found in the selected period.');
+        return;
+      }
       const rows = [
         ['Business Name', biz.shopName],
         ['Apparel Variant Sales & Profit Report'],
@@ -366,6 +387,7 @@ export const ReportsView: React.FC = () => {
         ...variantSalesList.map(v => [v.name, v.variantDetails, v.sku, v.qty, v.revenue, v.profit]),
       ];
       exportToCSV(`variant-sales-${Date.now()}`, rows);
+      feedback.showSuccess('CSV Exported', `Exported ${variantSalesList.length} variant rows.`);
     } else if (reportTab === 'dues') {
       const dueCustomers = customers.filter(c => c.currentDue > 0);
       const dueSuppliers = suppliers.filter(s => s.currentDue > 0);
@@ -382,7 +404,12 @@ export const ReportsView: React.FC = () => {
         ...dueSuppliers.map(s => [s.company, s.mobile, s.currentDue]),
       ];
       exportToCSV(`due-balance-sheet-${Date.now()}`, rows);
+      feedback.showSuccess('CSV Exported', 'Receivable & payable summary downloaded.');
     } else if (reportTab === 'below_floor') {
+      if (filteredBelowFloorApprovals.length === 0) {
+        feedback.showInfo('Nothing to export', 'No below-floor approval logs found.');
+        return;
+      }
       const rows = [
         ['Business Name', biz.shopName],
         ['Below Minimum Safe Price Sales Audit Report'],
@@ -403,13 +430,26 @@ export const ReportsView: React.FC = () => {
         ]),
       ];
       exportToCSV(`below-floor-sales-${Date.now()}`, rows);
+      feedback.showSuccess('CSV Exported', `Exported ${filteredBelowFloorApprovals.length} approval records.`);
+    } else {
+      feedback.showInfo('Switch Tab to Export', 'Select P&L, Products, Variants, Expenses, Dues, or Audit tab to export CSV.');
     }
   };
 
   const handlePrintReport = () => {
     const periodLabel = dateRange.toUpperCase();
+    const notifyPrint = (res: any, reportLabel: string) => {
+      if (res?.opened) {
+        feedback.showInfo('Print dialog opened', reportLabel, 'report_print_dialog');
+      } else if (res && !res.cancelled) {
+        feedback.showError('Report Print Failed', res.error || 'Could not open system print dialog.', {
+          onRetry: handlePrintReport,
+        });
+      }
+    };
+
     if (reportTab === 'products') {
-      printFinancialReport(
+      const res = printFinancialReport(
         'Product-wise Sales & Profit Report',
         periodLabel,
         productSalesMap.map(p => ({
@@ -419,11 +459,12 @@ export const ReportsView: React.FC = () => {
         settings,
         activeBranch
       );
+      notifyPrint(res, 'Product-wise Sales & Profit Report');
       return;
     }
 
     if (reportTab === 'variants') {
-      printFinancialReport(
+      const res = printFinancialReport(
         'Size & Color Variant Sales Report',
         periodLabel,
         variantSalesList.map(v => ({
@@ -433,6 +474,7 @@ export const ReportsView: React.FC = () => {
         settings,
         activeBranch
       );
+      notifyPrint(res, 'Size & Color Variant Sales Report');
       return;
     }
 
@@ -442,7 +484,7 @@ export const ReportsView: React.FC = () => {
         : expUseTopDateRange
         ? periodLabel
         : 'ALL BILLING MONTHS';
-      printFinancialReport(
+      const res = printFinancialReport(
         'Month-wise & Operating Expense Report',
         expenseScopeLabel,
         [
@@ -461,11 +503,12 @@ export const ReportsView: React.FC = () => {
         settings,
         activeBranch
       );
+      notifyPrint(res, 'Expense Report');
       return;
     }
 
     if (reportTab === 'dues') {
-      printFinancialReport(
+      const res = printFinancialReport(
         'Receivable & Payable Balance Summary',
         periodLabel,
         [
@@ -477,11 +520,12 @@ export const ReportsView: React.FC = () => {
         settings,
         activeBranch
       );
+      notifyPrint(res, 'Receivable & Payable Summary');
       return;
     }
 
     if (reportTab === 'below_floor') {
-      printFinancialReport(
+      const res = printFinancialReport(
         'Below-Floor Sales Audit Report',
         periodLabel,
         [
@@ -498,10 +542,11 @@ export const ReportsView: React.FC = () => {
         settings,
         activeBranch
       );
+      notifyPrint(res, 'Below-Floor Sales Audit Report');
       return;
     }
 
-    printFinancialReport(
+    const res = printFinancialReport(
       'Financial Profit & Loss Statement',
       periodLabel,
       [
@@ -516,6 +561,7 @@ export const ReportsView: React.FC = () => {
       settings,
       activeBranch
     );
+    notifyPrint(res, 'Financial Profit & Loss Statement');
   };
 
   return (
@@ -596,7 +642,8 @@ export const ReportsView: React.FC = () => {
 
           <button
             onClick={handlePrintReport}
-            className="flex items-center gap-1.5 px-3 py-1.5 text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg font-semibold transition-colors cursor-pointer"
+            title="Open browser print dialog for current report"
+            className="flex items-center gap-1.5 px-3 py-1.5 text-white bg-emerald-600 hover:bg-emerald-700 active:scale-95 rounded-lg font-semibold transition-all cursor-pointer"
           >
             <Printer className="w-3.5 h-3.5" />
             <span>{'Print Report'}</span>
@@ -605,7 +652,8 @@ export const ReportsView: React.FC = () => {
           {canExportReport && (
             <button
               onClick={handleExportCSV}
-              className="flex items-center gap-1.5 px-3 py-1.5 text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg border border-slate-200 font-semibold transition-colors"
+              title="Export current report tab to CSV"
+              className="flex items-center gap-1.5 px-3 py-1.5 text-slate-700 bg-slate-100 hover:bg-slate-200 active:scale-95 rounded-lg border border-slate-200 font-semibold transition-all cursor-pointer"
             >
               <Download className="w-3.5 h-3.5 text-slate-600" />
               <span>{'Export CSV'}</span>

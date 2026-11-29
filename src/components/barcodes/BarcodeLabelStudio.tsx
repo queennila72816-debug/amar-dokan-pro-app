@@ -1,7 +1,8 @@
 import React, { useState, useMemo, useCallback, useRef, useEffect } from 'react';
 import { useApp } from '../../context/AppContext';
+import { useActionFeedback } from '../../context/ActionFeedbackContext';
 import { getBusinessDisplayName } from '../../config/appIdentity';
-import { LabelCodeFormat, LabelConfig, LabelTemplateId, PrinterSettings } from '../../types';
+import { LabelCodeFormat, LabelConfig, LabelTemplateId, PrinterSettings, Product } from '../../types';
 import { BarcodeSvg } from './BarcodeSvg';
 import { QrCodeSvg } from './QrCodeSvg';
 import { formatCurrency } from '../../utils/formatters';
@@ -17,7 +18,20 @@ import {
 } from '../../utils/printEngine';
 import { PrintPreviewModal } from '../printing/PrintPreviewModal';
 import { ProductThumbnail } from '../common/ProductThumbnail';
-import { inferColorHex, resolveProductImage } from '../../utils/productImageResolver';
+import { inferColorHex } from '../../utils/productImageResolver';
+import { isSupabaseConfigured, isValidUuid } from '../../lib/supabase';
+import { productService } from '../../services/productService';
+import {
+  BARCODE_DEFAULT_INITIAL_SELECTION_CAP,
+  BARCODE_OVERSCAN_ROWS,
+  BARCODE_ROW_HEIGHT_PX,
+  BARCODE_SERVER_PAGE_SIZE,
+  BARCODE_VIEWPORT_HEIGHT_PX,
+  buildStudioPrintItems,
+  computeVirtualWindow,
+  filterStudioPrintItems,
+  StudioPrintItem,
+} from '../../utils/barcodeStudioUtils';
 import {
   Printer,
   Barcode,
@@ -32,27 +46,13 @@ import {
   Loader2,
   X,
   RotateCcw,
+  ChevronLeft,
+  ChevronRight,
+  RefreshCw,
 } from 'lucide-react';
 
-interface PrintItem {
-  id: string;
-  productId: string;
-  variantId?: string;
-  productName: string;
-  variantDetails?: string;
-  size?: string;
-  color?: string;
-  thumbnailUrl?: string;
-  sku: string;
-  barcode: string;
-  price: number;
-  stock: number;
-  copies: number;
-  selected: boolean;
-}
-
 interface LabelQueueRowProps {
-  item: PrintItem;
+  item: StudioPrintItem;
   isChecked: boolean;
   copies: number;
   onToggle: (id: string, checked: boolean) => void;
@@ -63,20 +63,22 @@ const LabelQueueRow: React.FC<LabelQueueRowProps> = React.memo(
   ({ item, isChecked, copies, onToggle, onChangeCopies }) => {
     return (
       <tr
+        style={{ height: `${BARCODE_ROW_HEIGHT_PX}px` }}
         className={`hover:bg-purple-50/30 transition-colors ${
           isChecked ? 'bg-white' : 'bg-slate-50/50 opacity-60'
         }`}
       >
-        <td className="py-2.5 px-3 text-center">
+        <td className="py-2 px-3 text-center">
           <input
             type="checkbox"
             checked={isChecked}
+            aria-label={`Select ${item.productName}${item.variantDetails ? ` (${item.variantDetails})` : ''}`}
             onChange={e => onToggle(item.id, e.target.checked)}
             className="w-4 h-4 rounded text-purple-600 focus:ring-purple-500 cursor-pointer"
           />
         </td>
-        <td className="py-2.5 px-3">
-          <div className="flex items-center gap-2.5">
+        <td className="py-2 px-3">
+          <div className="flex items-center gap-2.5 min-w-0">
             <ProductThumbnail
               src={item.thumbnailUrl}
               alt={item.productName}
@@ -84,10 +86,12 @@ const LabelQueueRow: React.FC<LabelQueueRowProps> = React.memo(
               colorName={item.color}
               size="xs"
             />
-            <div>
-              <div className="font-bold text-slate-900">{item.productName}</div>
+            <div className="min-w-0">
+              <div className="font-bold text-slate-900 truncate max-w-[200px] sm:max-w-[240px]">
+                {item.productName}
+              </div>
               {item.variantDetails ? (
-                <span className="inline-block mt-0.5 px-2 py-0.5 rounded bg-purple-100 text-purple-800 font-medium text-[10px]">
+                <span className="inline-block mt-0.5 px-2 py-0.5 rounded bg-purple-100 text-purple-800 font-medium text-[10px] truncate max-w-[180px]">
                   {item.variantDetails}
                 </span>
               ) : (
@@ -96,14 +100,14 @@ const LabelQueueRow: React.FC<LabelQueueRowProps> = React.memo(
             </div>
           </div>
         </td>
-        <td className="py-2.5 px-3 font-mono">
-          <div className="font-semibold text-slate-800">{item.sku}</div>
-          <div className="text-[10px] text-slate-400">{item.barcode}</div>
+        <td className="py-2 px-3 font-mono">
+          <div className="font-semibold text-slate-800 truncate max-w-[150px]">{item.sku}</div>
+          <div className="text-[10px] text-slate-400 truncate max-w-[150px]">{item.barcode}</div>
         </td>
-        <td className="py-2.5 px-3 font-bold text-slate-900 font-mono-num">
+        <td className="py-2 px-3 font-bold text-slate-900 font-mono-num whitespace-nowrap">
           {formatCurrency(item.price, 'en')}
         </td>
-        <td className="py-2.5 px-3 font-mono text-slate-600">
+        <td className="py-2 px-3 font-mono text-slate-600 whitespace-nowrap">
           <span
             className={`px-1.5 py-0.5 rounded text-[11px] font-bold ${
               item.stock <= 0
@@ -116,12 +120,14 @@ const LabelQueueRow: React.FC<LabelQueueRowProps> = React.memo(
             {item.stock} pcs
           </span>
         </td>
-        <td className="py-2.5 px-3 text-center">
+        <td className="py-2 px-3 text-center">
           <div className="inline-flex items-center border border-slate-300 rounded-lg overflow-hidden bg-white">
             <button
               type="button"
               onClick={() => onChangeCopies(item.id, Math.max(1, copies - 1))}
-              className="px-2 py-1 hover:bg-slate-100 text-slate-600 font-bold cursor-pointer"
+              title="Decrease label copies"
+              aria-label={`Decrease copies for ${item.productName}`}
+              className="px-2 py-1 hover:bg-slate-100 active:scale-95 text-slate-600 font-bold cursor-pointer"
             >
               -
             </button>
@@ -129,6 +135,7 @@ const LabelQueueRow: React.FC<LabelQueueRowProps> = React.memo(
               type="number"
               min="1"
               max="500"
+              aria-label={`Print copies for ${item.productName}`}
               value={copies}
               onChange={e => onChangeCopies(item.id, Math.max(1, parseInt(e.target.value, 10) || 1))}
               className="w-12 text-center text-xs font-bold border-x border-slate-300 py-1"
@@ -136,7 +143,9 @@ const LabelQueueRow: React.FC<LabelQueueRowProps> = React.memo(
             <button
               type="button"
               onClick={() => onChangeCopies(item.id, copies + 1)}
-              className="px-2 py-1 hover:bg-slate-100 text-slate-600 font-bold cursor-pointer"
+              title="Increase label copies"
+              aria-label={`Increase copies for ${item.productName}`}
+              className="px-2 py-1 hover:bg-slate-100 active:scale-95 text-slate-600 font-bold cursor-pointer"
             >
               +
             </button>
@@ -150,13 +159,118 @@ const LabelQueueRow: React.FC<LabelQueueRowProps> = React.memo(
 LabelQueueRow.displayName = 'LabelQueueRow';
 
 export const BarcodeLabelStudio: React.FC = () => {
-  const { products, settings, pendingLabelSelection, setPendingLabelSelection } = useApp();
+  const {
+    products,
+    settings,
+    activeBusinessId,
+    isOnline,
+    pendingLabelSelection,
+    setPendingLabelSelection,
+  } = useApp();
+  const feedback = useActionFeedback();
   const savedPrinter = useMemo(() => getPrinterSettings(settings), [settings]);
   const shopLogo = getShopLogo(settings);
 
-  // Search & Filter
+  // Search, Debounced Search & Pagination
   const [searchQuery, setSearchQuery] = useState('');
+  const [debouncedSearchQuery, setDebouncedSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('all');
+  const [currentPage, setCurrentPage] = useState(1);
+
+  // Debounce search input by 300ms to prevent per-keystroke filtering/DB requests
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedSearchQuery(searchQuery);
+      setCurrentPage(1);
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [searchQuery]);
+
+  // Server-side pagination state (used when Supabase is configured & online)
+  const useServerPagination =
+    isSupabaseConfigured && isOnline && isValidUuid(activeBusinessId);
+  const [serverProducts, setServerProducts] = useState<Product[] | null>(null);
+  const [serverCategories, setServerCategories] = useState<string[]>([]);
+  const [serverTotalProducts, setServerTotalProducts] = useState(0);
+  const [serverTotalPages, setServerTotalPages] = useState(1);
+  const [isLoadingPage, setIsLoadingPage] = useState(false);
+  const [pageFetchError, setPageFetchError] = useState<string | null>(null);
+  const fetchCounterRef = useRef(0);
+
+  // Build O(1) lookup map from AppContext products so we preserve branch stock & color media
+  const contextProductMap = useMemo(() => {
+    const map = new Map<string, Product>();
+    for (let i = 0; i < products.length; i++) {
+      map.set(products[i].id, products[i]);
+    }
+    return map;
+  }, [products]);
+
+  const loadServerPage = useCallback(
+    async (pageToLoad: number, searchVal: string, categoryVal: string, forceRefresh = false) => {
+      if (!useServerPagination || !activeBusinessId) return;
+      const reqId = ++fetchCounterRef.current;
+      setIsLoadingPage(true);
+      setPageFetchError(null);
+
+      try {
+        const res = await productService.fetchBarcodeStudioPage({
+          businessId: activeBusinessId,
+          page: pageToLoad,
+          pageSize: BARCODE_SERVER_PAGE_SIZE,
+          searchQuery: searchVal,
+          category: categoryVal,
+          forceRefresh,
+        });
+        if (fetchCounterRef.current !== reqId) return;
+
+        // Merge with context product media / branch stock where available
+        const enriched = res.products.map(sp => {
+          const ctxProd = contextProductMap.get(sp.id);
+          if (!ctxProd) return sp;
+          return {
+            ...sp,
+            currentStock: ctxProd.currentStock,
+            variants: ctxProd.variants || sp.variants,
+            productColors: ctxProd.productColors,
+            productImages: ctxProd.productImages,
+            primaryImageUrl: ctxProd.primaryImageUrl || sp.primaryImageUrl,
+            image: ctxProd.image || sp.image,
+          };
+        });
+
+        setServerProducts(enriched);
+        setServerTotalProducts(res.totalProducts);
+        setServerTotalPages(res.totalPages);
+        if (res.categories.length > 0) {
+          setServerCategories(res.categories);
+        }
+      } catch (err: any) {
+        if (fetchCounterRef.current !== reqId) return;
+        const msg = err?.message || 'Failed to load products for Barcode Studio.';
+        setPageFetchError(msg);
+        setServerProducts(null); // graceful fallback to cached context products
+        feedback.showError('Unable to sync latest product page', msg, {
+          id: 'barcode-page-fetch-error',
+          onRetry: () => loadServerPage(pageToLoad, searchVal, categoryVal, true),
+        });
+      } finally {
+        if (fetchCounterRef.current === reqId) {
+          setIsLoadingPage(false);
+        }
+      }
+    },
+    [useServerPagination, activeBusinessId, contextProductMap, feedback]
+  );
+
+  useEffect(() => {
+    if (!useServerPagination) {
+      setServerProducts(null);
+      setPageFetchError(null);
+      return;
+    }
+    void loadServerPage(currentPage, debouncedSearchQuery, selectedCategory, false);
+  }, [useServerPagination, currentPage, debouncedSearchQuery, selectedCategory, loadServerPage]);
 
   // Label Configuration
   const [config, setConfig] = useState<LabelConfig>(() => ({
@@ -196,6 +310,8 @@ export const BarcodeLabelStudio: React.FC = () => {
   const [lastFailedAction, setLastFailedAction] = useState<'preview' | 'print' | null>(null);
 
   const previewAbortRef = useRef<AbortController | null>(null);
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const [scrollTop, setScrollTop] = useState(0);
 
   useEffect(() => {
     return () => {
@@ -204,108 +320,84 @@ export const BarcodeLabelStudio: React.FC = () => {
     };
   }, []);
 
-  // Flattened selectable items (Products & Variants)
-  const allPrintItems: PrintItem[] = useMemo(() => {
-    const list: PrintItem[] = [];
+  // Source products: server-paginated page when online & ready, otherwise context products
+  const sourceProducts = useMemo(() => {
+    if (useServerPagination && serverProducts !== null) {
+      return serverProducts;
+    }
+    return products;
+  }, [useServerPagination, serverProducts, products]);
 
-    products.forEach(p => {
-      if (p.hasVariants && p.variants && p.variants.length > 0) {
-        p.variants.forEach(v => {
-          const variantLabel = [v.color, v.size].filter(Boolean).join(' / ');
-          list.push({
-            id: v.id,
-            productId: p.id,
-            variantId: v.id,
-            productName: p.name,
-            variantDetails: variantLabel,
-            size: v.size,
-            color: v.color,
-            thumbnailUrl: resolveProductImage(p, {
-              colorId: v.colorId,
-              variantId: v.id,
-              colorName: v.color,
-            }),
-            sku: v.sku || `${p.code}-${v.id}`,
-            barcode: v.barcode || p.barcode || v.sku || p.code,
-            price: v.salePrice !== undefined ? v.salePrice : p.salePrice,
-            stock: v.stock,
-            copies: 1,
-            selected: true,
-          });
-        });
-      } else {
-        list.push({
-          id: p.id,
-          productId: p.id,
-          productName: p.name,
-          variantDetails: p.size || p.color ? [p.color, p.size].filter(Boolean).join(' / ') : undefined,
-          size: p.size,
-          color: p.color,
-          thumbnailUrl: resolveProductImage(p, { colorName: p.color }),
-          sku: p.code,
-          barcode: p.barcode || p.code,
-          price: p.salePrice,
-          stock: p.currentStock,
-          copies: 1,
-          selected: true,
-        });
-      }
-    });
-
-    return list;
-  }, [products]);
+  // O(N) flattening with precomputed category and lowercase search index
+  const allPrintItems: StudioPrintItem[] = useMemo(
+    () => buildStudioPrintItems(sourceProducts),
+    [sourceProducts]
+  );
 
   const [itemCopies, setItemCopies] = useState<Record<string, number>>({});
   const [selectedIds, setSelectedIds] = useState<Record<string, boolean>>({});
+  const initializedSelectionRef = useRef(false);
 
-  React.useEffect(() => {
+  // Initialize copies lazily and cap default initial selection so 2,000+ item stores never stall
+  useEffect(() => {
+    if (allPrintItems.length === 0) return;
+
     setItemCopies(prev => {
       let changed = false;
       const next: Record<string, number> = { ...prev };
-      allPrintItems.forEach(item => {
+      for (let i = 0; i < allPrintItems.length; i++) {
+        const item = allPrintItems[i];
         if (next[item.id] === undefined) {
           next[item.id] = Math.max(1, Math.min(item.stock || 1, 5));
           changed = true;
         }
-      });
+      }
       return changed ? next : prev;
     });
-    setSelectedIds(prev => {
-      let changed = false;
-      const next: Record<string, boolean> = { ...prev };
-      allPrintItems.forEach(item => {
-        if (next[item.id] === undefined) {
-          next[item.id] = true;
-          changed = true;
+
+    if (!initializedSelectionRef.current) {
+      initializedSelectionRef.current = true;
+      setSelectedIds(prev => {
+        const next: Record<string, boolean> = { ...prev };
+        const cap = Math.min(allPrintItems.length, BARCODE_DEFAULT_INITIAL_SELECTION_CAP);
+        for (let i = 0; i < cap; i++) {
+          const item = allPrintItems[i];
+          if (next[item.id] === undefined) {
+            next[item.id] = true;
+          }
         }
+        return next;
       });
-      return changed ? next : prev;
-    });
+    }
   }, [allPrintItems]);
 
   useEffect(() => {
     if (!pendingLabelSelection) return;
     const { productId, variantId } = pendingLabelSelection;
-    const targetProduct = products.find(p => p.id === productId);
+    const targetProduct = contextProductMap.get(productId);
     setPendingLabelSelection(null);
     if (!targetProduct) return;
 
+    const queryVal = targetProduct.code || targetProduct.name;
     setSelectedCategory('all');
-    setSearchQuery(targetProduct.code || targetProduct.name);
+    setSearchQuery(queryVal);
+    setDebouncedSearchQuery(queryVal);
+    setCurrentPage(1);
 
-    const matchingIds = new Set(
-      allPrintItems
-        .filter(item =>
-          variantId ? item.id === variantId : item.productId === productId
-        )
-        .map(item => item.id)
-    );
+    const matchingIds = new Set<string>();
+    if (variantId) {
+      matchingIds.add(variantId);
+    } else if (targetProduct.hasVariants && targetProduct.variants?.length) {
+      targetProduct.variants.forEach(v => matchingIds.add(v.id));
+    } else {
+      matchingIds.add(targetProduct.id);
+    }
 
     if (matchingIds.size > 0) {
       setSelectedIds(() => {
         const next: Record<string, boolean> = {};
-        allPrintItems.forEach(item => {
-          next[item.id] = matchingIds.has(item.id);
+        matchingIds.forEach(id => {
+          next[id] = true;
         });
         return next;
       });
@@ -316,35 +408,63 @@ export const BarcodeLabelStudio: React.FC = () => {
         });
         return next;
       });
+      feedback.showInfo('Item queued for label printing', targetProduct.name);
     }
-  }, [pendingLabelSelection, setPendingLabelSelection, products, allPrintItems]);
+  }, [pendingLabelSelection, setPendingLabelSelection, contextProductMap, feedback]);
 
   const categories = useMemo(() => {
+    if (serverCategories.length > 0) {
+      return ['all', ...serverCategories];
+    }
     const set = new Set<string>();
-    products.forEach(p => p.category && set.add(p.category));
-    return ['all', ...Array.from(set)];
-  }, [products]);
+    for (let i = 0; i < products.length; i++) {
+      const cat = products[i].category;
+      if (cat) set.add(cat);
+    }
+    return ['all', ...Array.from(set).sort((a, b) => a.localeCompare(b))];
+  }, [products, serverCategories]);
 
+  // O(N) filtering using precomputed category & debounced search query
   const filteredItems = useMemo(() => {
-    const q = searchQuery.toLowerCase().trim();
-    return allPrintItems.filter(item => {
-      const matchCat =
-        selectedCategory === 'all' ||
-        products.find(p => p.id === item.productId)?.category === selectedCategory;
-      const matchSearch =
-        !q ||
-        item.productName.toLowerCase().includes(q) ||
-        item.sku.toLowerCase().includes(q) ||
-        item.barcode.includes(q) ||
-        (item.variantDetails && item.variantDetails.toLowerCase().includes(q));
-      return matchCat && matchSearch;
-    });
-  }, [allPrintItems, searchQuery, selectedCategory, products]);
+    return filterStudioPrintItems(allPrintItems, debouncedSearchQuery, selectedCategory);
+  }, [allPrintItems, debouncedSearchQuery, selectedCategory]);
+
+  // Reset scroll to top when filter/page changes
+  useEffect(() => {
+    setScrollTop(0);
+    if (scrollContainerRef.current) {
+      scrollContainerRef.current.scrollTop = 0;
+    }
+  }, [debouncedSearchQuery, selectedCategory, currentPage]);
+
+  // Virtual window bounds — renders only ~15-22 visible DOM rows regardless of total item count
+  const virtualWindow = useMemo(
+    () =>
+      computeVirtualWindow(
+        filteredItems.length,
+        scrollTop,
+        BARCODE_VIEWPORT_HEIGHT_PX,
+        BARCODE_ROW_HEIGHT_PX,
+        BARCODE_OVERSCAN_ROWS
+      ),
+    [filteredItems.length, scrollTop]
+  );
+
+  const visibleItems = useMemo(
+    () => filteredItems.slice(virtualWindow.startIndex, virtualWindow.endIndex),
+    [filteredItems, virtualWindow.startIndex, virtualWindow.endIndex]
+  );
+
+  const handleTableScroll = useCallback((e: React.UIEvent<HTMLDivElement>) => {
+    setScrollTop(e.currentTarget.scrollTop);
+  }, []);
 
   const queuedPrintItems: PrintLabelItem[] = useMemo(() => {
-    return filteredItems
-      .filter(item => selectedIds[item.id])
-      .map(item => ({
+    const queued: PrintLabelItem[] = [];
+    for (let i = 0; i < filteredItems.length; i++) {
+      const item = filteredItems[i];
+      if (!selectedIds[item.id]) continue;
+      queued.push({
         productId: item.productId,
         variantId: item.variantId,
         productName: item.productName,
@@ -353,11 +473,17 @@ export const BarcodeLabelStudio: React.FC = () => {
         barcode: item.barcode || item.sku,
         price: item.price,
         copies: Math.max(1, itemCopies[item.id] || 1),
-      }));
+      });
+    }
+    return queued;
   }, [filteredItems, selectedIds, itemCopies]);
 
   const totalLabelsQueued = useMemo(() => {
-    return queuedPrintItems.reduce((sum, item) => sum + item.copies, 0);
+    let sum = 0;
+    for (let i = 0; i < queuedPrintItems.length; i++) {
+      sum += queuedPrintItems[i].copies;
+    }
+    return sum;
   }, [queuedPrintItems]);
 
   const handleToggleItem = useCallback((id: string, checked: boolean) => {
@@ -371,26 +497,41 @@ export const BarcodeLabelStudio: React.FC = () => {
 
   const handleSelectAll = useCallback(
     (select: boolean) => {
+      if (filteredItems.length === 0) {
+        feedback.showWarning('No matching items', 'Adjust your search or category filter first.');
+        return;
+      }
       setSelectedIds(prev => {
         const updated: Record<string, boolean> = { ...prev };
-        filteredItems.forEach(item => {
-          updated[item.id] = select;
-        });
+        for (let i = 0; i < filteredItems.length; i++) {
+          updated[filteredItems[i].id] = select;
+        }
         return updated;
       });
+      if (select) {
+        feedback.showInfo('Labels added to print queue', `Selected ${filteredItems.length} visible item(s).`);
+      } else {
+        feedback.showInfo('Print selection cleared', 'No items are currently selected.');
+      }
     },
-    [filteredItems]
+    [filteredItems, feedback]
   );
 
   const handleMatchStock = useCallback(() => {
+    if (filteredItems.length === 0) {
+      feedback.showWarning('No items available', 'Load or filter products before matching stock quantities.');
+      return;
+    }
     setItemCopies(prev => {
       const updatedCopies: Record<string, number> = { ...prev };
-      filteredItems.forEach(item => {
+      for (let i = 0; i < filteredItems.length; i++) {
+        const item = filteredItems[i];
         updatedCopies[item.id] = Math.max(1, item.stock);
-      });
+      }
       return updatedCopies;
     });
-  }, [filteredItems]);
+    feedback.showSuccess('Quantities matched to stock', `Updated label counts for ${filteredItems.length} item(s).`);
+  }, [filteredItems, feedback]);
 
   const dimensions = useMemo(() => {
     switch (config.template) {
@@ -450,19 +591,21 @@ export const BarcodeLabelStudio: React.FC = () => {
     }
     setIsGeneratingPreview(false);
     setPreviewProgress(null);
-  }, []);
+    feedback.dismiss('barcode-preview-job');
+  }, [feedback]);
 
   const handlePreviewSheet = useCallback(async () => {
     setJobError(null);
     setLastFailedAction(null);
 
     if (queuedPrintItems.length === 0) {
-      setJobError('Please select at least one item to preview labels.');
+      const msg = 'Please select at least one item to preview labels.';
+      setJobError(msg);
       setLastFailedAction('preview');
+      feedback.showWarning('No products selected', msg);
       return;
     }
 
-    // Cancel any previous unfinished preview job cleanly so rapid/repeated clicks never collide
     if (previewAbortRef.current) {
       previewAbortRef.current.abort();
     }
@@ -472,6 +615,11 @@ export const BarcodeLabelStudio: React.FC = () => {
     setIsGeneratingPreview(true);
     setPreviewProgress({ done: 0, total: totalLabelsQueued });
     setPreviewModalOpen(true);
+    feedback.showLoading(
+      'Generating barcodes...',
+      `Preparing ${totalLabelsQueued} label(s) for sheet preview`,
+      'barcode-preview-job'
+    );
 
     try {
       const payload = await previewProductLabelAsync(queuedPrintItems, config, effectiveSettings, {
@@ -484,13 +632,25 @@ export const BarcodeLabelStudio: React.FC = () => {
       });
       if (!controller.signal.aborted) {
         setPreviewPayload(payload);
+        feedback.showSuccess(
+          'Label sheet preview ready',
+          `Prepared ${totalLabelsQueued} label(s) cleanly.`,
+          'barcode-preview-job'
+        );
       }
     } catch (err: any) {
       if (err?.name === 'AbortError') {
         return;
       }
-      setJobError(err?.message || 'Failed to generate label preview.');
+      const msg = err?.message || 'Failed to generate label preview.';
+      setJobError(msg);
       setLastFailedAction('preview');
+      feedback.showError('Label preview failed', msg, {
+        id: 'barcode-preview-job',
+        onRetry: () => {
+          void handlePreviewSheet();
+        },
+      });
     } finally {
       if (previewAbortRef.current === controller) {
         previewAbortRef.current = null;
@@ -498,7 +658,7 @@ export const BarcodeLabelStudio: React.FC = () => {
       setIsGeneratingPreview(false);
       setPreviewProgress(null);
     }
-  }, [queuedPrintItems, totalLabelsQueued, config, effectiveSettings]);
+  }, [queuedPrintItems, totalLabelsQueued, config, effectiveSettings, feedback]);
 
   const handlePrint = useCallback(() => {
     if (isPrinting) return;
@@ -506,25 +666,46 @@ export const BarcodeLabelStudio: React.FC = () => {
     setLastFailedAction(null);
 
     if (queuedPrintItems.length === 0) {
-      setJobError('Please select at least one item to print labels.');
+      const msg = 'Please select at least one item to print labels.';
+      setJobError(msg);
       setLastFailedAction('print');
+      feedback.showWarning('No products selected', msg);
       return;
     }
 
     setIsPrinting(true);
+    feedback.showLoading('Preparing print...', `Generating ${totalLabelsQueued} barcode label(s)`, 'barcode-print-job');
     try {
       const res = printProductLabel(queuedPrintItems, config, effectiveSettings);
-      if (!res.opened && !res.cancelled) {
-        setJobError(res.error || 'Unable to open browser print dialog.');
+      if (res.opened) {
+        feedback.showInfo(
+          'Print dialog opened',
+          `Prepared ${totalLabelsQueued} label(s). Confirm printing in your browser dialog.`,
+          'barcode-print-job'
+        );
+      } else if (res.cancelled) {
+        feedback.dismiss('barcode-print-job');
+      } else {
+        const errMsg = res.error || 'Unable to open browser print dialog.';
+        setJobError(errMsg);
         setLastFailedAction('print');
+        feedback.showError('Print preparation failed', errMsg, {
+          id: 'barcode-print-job',
+          onRetry: () => handlePrint(),
+        });
       }
     } catch (err: any) {
-      setJobError(err?.message || 'Unexpected error while preparing print job.');
+      const errMsg = err?.message || 'Unexpected error while preparing print job.';
+      setJobError(errMsg);
       setLastFailedAction('print');
+      feedback.showError('Print preparation failed', errMsg, {
+        id: 'barcode-print-job',
+        onRetry: () => handlePrint(),
+      });
     } finally {
       setIsPrinting(false);
     }
-  }, [isPrinting, queuedPrintItems, config, effectiveSettings]);
+  }, [isPrinting, queuedPrintItems, totalLabelsQueued, config, effectiveSettings, feedback]);
 
   const previewItem = useMemo(
     () => filteredItems.find(i => selectedIds[i.id]) || filteredItems[0],
@@ -536,39 +717,62 @@ export const BarcodeLabelStudio: React.FC = () => {
     setJobError(null);
     setLastFailedAction(null);
 
-    const target = queuedPrintItems[0] || (previewItem
-      ? {
-          productId: previewItem.productId,
-          variantId: previewItem.variantId,
-          productName: previewItem.productName,
-          variantDetails: previewItem.variantDetails,
-          sku: previewItem.sku,
-          barcode: previewItem.barcode || previewItem.sku,
-          price: previewItem.price,
-          copies: 1,
-        }
-      : null);
+    const target =
+      queuedPrintItems[0] ||
+      (previewItem
+        ? {
+            productId: previewItem.productId,
+            variantId: previewItem.variantId,
+            productName: previewItem.productName,
+            variantDetails: previewItem.variantDetails,
+            sku: previewItem.sku,
+            barcode: previewItem.barcode || previewItem.sku,
+            price: previewItem.price,
+            copies: 1,
+          }
+        : null);
 
     if (!target) {
-      setJobError('Select at least one product to run a 1-label test print.');
+      const msg = 'Select at least one product to run a 1-label test print.';
+      setJobError(msg);
       setLastFailedAction('print');
+      feedback.showWarning('No products selected', msg);
       return;
     }
 
     setIsPrinting(true);
+    feedback.showLoading('Preparing test label...', target.productName, 'barcode-test-print');
     try {
       const res = printProductLabel([{ ...target, copies: 1 }], config, effectiveSettings);
-      if (!res.opened && !res.cancelled) {
-        setJobError(res.error || 'Unable to open browser print dialog.');
+      if (res.opened) {
+        feedback.showInfo(
+          'Print dialog opened',
+          `1 test label prepared for ${target.productName}.`,
+          'barcode-test-print'
+        );
+      } else if (res.cancelled) {
+        feedback.dismiss('barcode-test-print');
+      } else {
+        const errMsg = res.error || 'Unable to open browser print dialog.';
+        setJobError(errMsg);
         setLastFailedAction('print');
+        feedback.showError('Test print failed', errMsg, {
+          id: 'barcode-test-print',
+          onRetry: () => handleTestPrint(),
+        });
       }
     } catch (err: any) {
-      setJobError(err?.message || 'Unexpected error while preparing test print.');
+      const errMsg = err?.message || 'Unexpected error while preparing test print.';
+      setJobError(errMsg);
       setLastFailedAction('print');
+      feedback.showError('Test print failed', errMsg, {
+        id: 'barcode-test-print',
+        onRetry: () => handleTestPrint(),
+      });
     } finally {
       setIsPrinting(false);
     }
-  }, [isPrinting, queuedPrintItems, previewItem, config, effectiveSettings]);
+  }, [isPrinting, queuedPrintItems, previewItem, config, effectiveSettings, feedback]);
 
   const previewQrPayload = useMemo(() => {
     if (!previewItem) return '';
@@ -607,7 +811,9 @@ export const BarcodeLabelStudio: React.FC = () => {
               <button
                 type="button"
                 onClick={handleCancelPreview}
-                className="flex items-center gap-2 px-4 py-2.5 bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-xs font-bold rounded-xl transition-colors cursor-pointer"
+                title="Cancel preview generation"
+                aria-label="Cancel preview generation"
+                className="flex items-center gap-2 px-4 py-2.5 bg-rose-50 hover:bg-rose-100 active:scale-95 border border-rose-200 text-rose-700 text-xs font-bold rounded-xl transition-all cursor-pointer"
               >
                 <X className="w-4 h-4" />
                 <span>Cancel Preview</span>
@@ -617,7 +823,9 @@ export const BarcodeLabelStudio: React.FC = () => {
                 type="button"
                 onClick={handlePreviewSheet}
                 disabled={totalLabelsQueued === 0}
-                className="flex items-center gap-2 px-3.5 py-2.5 bg-slate-100 hover:bg-slate-200 border border-slate-300 disabled:opacity-50 text-slate-800 text-xs font-bold rounded-xl transition-colors cursor-pointer"
+                title="Preview selected barcode labels before printing"
+                aria-label="Preview label sheet"
+                className="flex items-center gap-2 px-3.5 py-2.5 bg-slate-100 hover:bg-slate-200 active:scale-95 border border-slate-300 disabled:opacity-50 text-slate-800 text-xs font-bold rounded-xl transition-all cursor-pointer"
               >
                 <Eye className="w-4 h-4" />
                 <span>Preview Sheet</span>
@@ -629,9 +837,10 @@ export const BarcodeLabelStudio: React.FC = () => {
               onClick={handleTestPrint}
               disabled={!previewItem || isPrinting}
               title="Open browser print dialog for 1 test label to verify thermal or A4 alignment"
-              className="flex items-center gap-1.5 px-3.5 py-2.5 bg-white hover:bg-slate-50 border border-purple-300 disabled:opacity-50 text-purple-700 text-xs font-bold rounded-xl transition-colors cursor-pointer"
+              aria-label="Test print 1 label"
+              className="flex items-center gap-1.5 px-3.5 py-2.5 bg-white hover:bg-slate-50 active:scale-95 border border-purple-300 disabled:opacity-50 text-purple-700 text-xs font-bold rounded-xl transition-all cursor-pointer"
             >
-              <Printer className="w-3.5 h-3.5" />
+              {isPrinting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Printer className="w-3.5 h-3.5" />}
               <span>Test Print (1)</span>
             </button>
 
@@ -639,7 +848,9 @@ export const BarcodeLabelStudio: React.FC = () => {
               type="button"
               onClick={handlePrint}
               disabled={totalLabelsQueued === 0 || isPrinting}
-              className="flex items-center gap-2 px-5 py-2.5 bg-purple-600 hover:bg-purple-700 disabled:opacity-50 text-white text-xs font-bold rounded-xl shadow-xs transition-colors cursor-pointer"
+              title="Open browser print dialog for all selected barcode labels"
+              aria-label="Print selected barcode labels"
+              className="flex items-center gap-2 px-5 py-2.5 bg-purple-600 hover:bg-purple-700 active:scale-95 disabled:opacity-50 text-white text-xs font-bold rounded-xl shadow-xs transition-all cursor-pointer"
             >
               {isPrinting ? (
                 <Loader2 className="w-4 h-4 animate-spin" />
@@ -662,7 +873,7 @@ export const BarcodeLabelStudio: React.FC = () => {
                 <button
                   type="button"
                   onClick={lastFailedAction === 'preview' ? handlePreviewSheet : handlePrint}
-                  className="flex items-center gap-1 px-2.5 py-1 bg-rose-600 hover:bg-rose-700 text-white rounded-lg font-bold cursor-pointer"
+                  className="flex items-center gap-1 px-2.5 py-1 bg-rose-600 hover:bg-rose-700 active:scale-95 text-white rounded-lg font-bold cursor-pointer"
                 >
                   <RotateCcw className="w-3 h-3" />
                   <span>Retry</span>
@@ -906,7 +1117,7 @@ export const BarcodeLabelStudio: React.FC = () => {
               </div>
             </div>
 
-            {/* Live Preview Box */}
+            {/* Live Preview Box (renders only the single active preview item) */}
             <div className="bg-white rounded-2xl p-5 border border-slate-200 shadow-xs space-y-3">
               <div className="flex items-center justify-between">
                 <h3 className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
@@ -928,7 +1139,7 @@ export const BarcodeLabelStudio: React.FC = () => {
                     {config.showShopName && (
                       <div className="flex items-center justify-center gap-1 text-[10px] font-black uppercase tracking-wider text-slate-900 leading-tight max-w-full truncate">
                         {config.showShopLogo && shopLogo && (
-                          <img src={shopLogo} alt="" className="h-3 max-w-[20px] object-contain" />
+                          <img src={shopLogo} alt="" loading="lazy" decoding="async" className="h-3 max-w-[20px] object-contain" />
                         )}
                         <span className="truncate">{getBusinessDisplayName(settings)}</span>
                       </div>
@@ -1027,6 +1238,9 @@ export const BarcodeLabelStudio: React.FC = () => {
                   <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
                     <Layers className="w-4 h-4 text-purple-600" />
                     <span>Select Items &amp; Print Quantities</span>
+                    {isLoadingPage && (
+                      <Loader2 className="w-3.5 h-3.5 text-purple-600 animate-spin" />
+                    )}
                   </h2>
                   <p className="text-xs text-slate-500 mt-0.5">
                     Check items to print and set label count for each clothing size &amp; color.
@@ -1034,11 +1248,13 @@ export const BarcodeLabelStudio: React.FC = () => {
                 </div>
 
                 {/* Bulk Quick Actions */}
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
                     onClick={() => handleSelectAll(true)}
-                    className="px-2.5 py-1.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg flex items-center gap-1.5 cursor-pointer"
+                    title="Select all visible items for printing"
+                    aria-label="Select all visible items"
+                    className="px-2.5 py-1.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 active:scale-95 rounded-lg flex items-center gap-1.5 transition-all cursor-pointer"
                   >
                     <CheckSquare className="w-3.5 h-3.5 text-purple-600" />
                     <span>Select All</span>
@@ -1046,7 +1262,9 @@ export const BarcodeLabelStudio: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => handleSelectAll(false)}
-                    className="px-2.5 py-1.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg flex items-center gap-1.5 cursor-pointer"
+                    title="Clear all selected items"
+                    aria-label="Clear selection"
+                    className="px-2.5 py-1.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 active:scale-95 rounded-lg flex items-center gap-1.5 transition-all cursor-pointer"
                   >
                     <Square className="w-3.5 h-3.5 text-slate-400" />
                     <span>Clear</span>
@@ -1054,12 +1272,27 @@ export const BarcodeLabelStudio: React.FC = () => {
                   <button
                     type="button"
                     onClick={handleMatchStock}
-                    className="px-2.5 py-1.5 text-xs font-bold text-purple-700 bg-purple-50 hover:bg-purple-100 border border-purple-200 rounded-lg flex items-center gap-1.5 cursor-pointer"
+                    className="px-2.5 py-1.5 text-xs font-bold text-purple-700 bg-purple-50 hover:bg-purple-100 active:scale-95 border border-purple-200 rounded-lg flex items-center gap-1.5 transition-all cursor-pointer"
                     title="Set label quantity equal to each variant's current stock"
+                    aria-label="Match label quantities to stock"
                   >
                     <Sparkles className="w-3.5 h-3.5" />
                     <span>Match Stock Qty</span>
                   </button>
+                  {useServerPagination && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void loadServerPage(currentPage, debouncedSearchQuery, selectedCategory, true)
+                      }
+                      disabled={isLoadingPage}
+                      title="Refresh product list"
+                      aria-label="Refresh product list"
+                      className="p-1.5 text-slate-600 hover:text-purple-700 bg-slate-100 hover:bg-purple-50 active:scale-95 rounded-lg transition-all disabled:opacity-50 cursor-pointer"
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 ${isLoadingPage ? 'animate-spin' : ''}`} />
+                    </button>
+                  )}
                 </div>
               </div>
 
@@ -1071,15 +1304,35 @@ export const BarcodeLabelStudio: React.FC = () => {
                     value={searchQuery}
                     onChange={e => setSearchQuery(e.target.value)}
                     placeholder="Search by product name, SKU, or barcode..."
-                    className="w-full pl-9 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-purple-500/20"
+                    aria-label="Search products for barcode labels"
+                    className="w-full pl-9 pr-8 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-purple-500/20"
                   />
                   <Tag className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+                  {searchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSearchQuery('');
+                        setDebouncedSearchQuery('');
+                        setCurrentPage(1);
+                      }}
+                      title="Clear search"
+                      aria-label="Clear search"
+                      className="absolute right-2.5 top-2 text-slate-400 hover:text-slate-700 p-0.5 rounded cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
                 </div>
 
                 <div className="sm:col-span-4">
                   <select
                     value={selectedCategory}
-                    onChange={e => setSelectedCategory(e.target.value)}
+                    onChange={e => {
+                      setSelectedCategory(e.target.value);
+                      setCurrentPage(1);
+                    }}
+                    aria-label="Filter by product category"
                     className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 focus:bg-white"
                   >
                     {categories.map(c => (
@@ -1091,8 +1344,28 @@ export const BarcodeLabelStudio: React.FC = () => {
                 </div>
               </div>
 
-              {/* Items Table */}
-              <div className="overflow-x-auto max-h-[600px] overflow-y-auto border border-slate-200 rounded-xl">
+              {pageFetchError && (
+                <div className="bg-amber-50 border border-amber-200 text-amber-900 px-3 py-2 rounded-xl text-xs flex items-center justify-between gap-2">
+                  <span>Showing cached inventory ({pageFetchError})</span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void loadServerPage(currentPage, debouncedSearchQuery, selectedCategory, true)
+                    }
+                    className="px-2 py-1 bg-amber-600 text-white rounded-lg font-bold text-[11px] cursor-pointer"
+                  >
+                    Retry
+                  </button>
+                </div>
+              )}
+
+              {/* Virtualized Items Table */}
+              <div
+                ref={scrollContainerRef}
+                onScroll={handleTableScroll}
+                style={{ maxHeight: `${BARCODE_VIEWPORT_HEIGHT_PX}px` }}
+                className="overflow-x-auto overflow-y-auto border border-slate-200 rounded-xl"
+              >
                 <table className="w-full text-left border-collapse text-xs">
                   <thead className="bg-slate-50 sticky top-0 z-10 border-b border-slate-200 text-slate-600 font-semibold">
                     <tr>
@@ -1105,7 +1378,13 @@ export const BarcodeLabelStudio: React.FC = () => {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {filteredItems.map(item => (
+                    {virtualWindow.topSpacerPx > 0 && (
+                      <tr aria-hidden="true">
+                        <td colSpan={6} style={{ height: `${virtualWindow.topSpacerPx}px`, padding: 0 }} />
+                      </tr>
+                    )}
+
+                    {visibleItems.map(item => (
                       <LabelQueueRow
                         key={item.id}
                         item={item}
@@ -1115,15 +1394,62 @@ export const BarcodeLabelStudio: React.FC = () => {
                         onChangeCopies={handleChangeCopies}
                       />
                     ))}
+
+                    {virtualWindow.bottomSpacerPx > 0 && (
+                      <tr aria-hidden="true">
+                        <td colSpan={6} style={{ height: `${virtualWindow.bottomSpacerPx}px`, padding: 0 }} />
+                      </tr>
+                    )}
                   </tbody>
                 </table>
 
-                {filteredItems.length === 0 && (
+                {filteredItems.length === 0 && !isLoadingPage && (
                   <div className="p-8 text-center text-slate-400 text-xs">
                     No products or variants found matching your search.
                   </div>
                 )}
+
+                {filteredItems.length === 0 && isLoadingPage && (
+                  <div className="p-8 text-center text-slate-500 text-xs flex items-center justify-center gap-2">
+                    <Loader2 className="w-4 h-4 animate-spin text-purple-600" />
+                    <span>Loading products...</span>
+                  </div>
+                )}
               </div>
+
+              {/* Subtle Server-Side Pagination Bar (only rendered when multi-page catalog exists) */}
+              {useServerPagination && serverProducts !== null && serverTotalPages > 1 && (
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 text-xs text-slate-600">
+                  <span>
+                    Page <strong>{currentPage}</strong> of <strong>{serverTotalPages}</strong> ·{' '}
+                    {serverTotalProducts} products
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={currentPage <= 1 || isLoadingPage}
+                      onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
+                      title="Previous product page"
+                      aria-label="Previous product page"
+                      className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-40 flex items-center gap-1 font-semibold cursor-pointer"
+                    >
+                      <ChevronLeft className="w-3.5 h-3.5" />
+                      <span>Prev</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={currentPage >= serverTotalPages || isLoadingPage}
+                      onClick={() => setCurrentPage(p => Math.min(serverTotalPages, p + 1))}
+                      title="Next product page"
+                      aria-label="Next product page"
+                      className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-40 flex items-center gap-1 font-semibold cursor-pointer"
+                    >
+                      <span>Next</span>
+                      <ChevronRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         </div>

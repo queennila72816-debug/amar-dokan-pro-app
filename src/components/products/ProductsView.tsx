@@ -1,5 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { useApp } from '../../context/AppContext';
+import { useActionFeedback } from '../../context/ActionFeedbackContext';
 import { getBusinessDisplayName } from '../../config/appIdentity';
 import { Product, ProductVariant, BusinessType } from '../../types';
 import { formatCurrency, toBnNumber } from '../../utils/formatters';
@@ -80,6 +81,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
     pendingEditProductId,
     setPendingEditProductId,
   } = useApp();
+  const feedback = useActionFeedback();
   const canCreateProduct = hasPermission('product_management', 'create');
   const canEditProduct = hasPermission('product_management', 'edit');
   const canDeleteProduct = hasPermission('product_management', 'delete') || isAdmin;
@@ -430,6 +432,12 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
       : Math.max(0, Number(currentStock) || 0);
 
     setIsSubmittingProduct(true);
+    const toastId = editingProduct ? `product_update_${editingProduct.id}` : 'product_create';
+    feedback.showLoading(
+      editingProduct ? 'Updating product...' : 'Adding product...',
+      cleanName,
+      toastId
+    );
     try {
       let finalCategory = (category || '').trim() || 'General';
       if (showNewCatInput && newCatName.trim()) {
@@ -470,15 +478,19 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
         if (calculatedStock !== editingProduct.currentStock) {
           speakVoiceEvent('stock_updated');
         }
+        feedback.showSuccess('Product Updated', `${cleanName} saved cleanly.`, toastId);
       } else {
         await addProduct(productPayload);
         if (calculatedStock > 0) {
           speakVoiceEvent('stock_updated');
         }
+        feedback.showSuccess('Product Added!', `${cleanName} added to catalog.`, toastId);
       }
       closeModal();
     } catch (err: any) {
-      setFormError(`Product save failed: ${err.message || 'Database error'}`);
+      const msg = err?.message || 'Database error';
+      setFormError(`Product save failed: ${msg}`);
+      feedback.showError('Product save failed', msg, { id: toastId });
     } finally {
       setIsSubmittingProduct(false);
     }
@@ -801,8 +813,9 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                           <button
                             type="button"
                             onClick={() => setPhotoManagerProductId(product.id)}
-                            className="p-1 text-teal-600 hover:text-teal-800 hover:bg-teal-50 rounded transition-colors cursor-pointer"
+                            className="p-1 text-teal-600 hover:text-teal-800 hover:bg-teal-50 active:scale-95 rounded transition-all cursor-pointer"
                             title="Manage Color Photos"
+                            aria-label={`Manage color photos for ${product.name}`}
                           >
                             <Camera className="w-4 h-4" />
                           </button>
@@ -820,8 +833,9 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                               setLabelTemplate(getPrinterSettings(settings).labelTemplate || '40x30');
                               setLabelPrintError(null);
                             }}
-                            className="p-1 text-slate-500 hover:text-slate-800 hover:bg-slate-100 rounded transition-colors cursor-pointer"
+                            className="p-1 text-slate-500 hover:text-slate-800 hover:bg-slate-100 active:scale-95 rounded transition-all cursor-pointer"
                             title={'Barcode & Label'}
+                            aria-label={`Barcode & label for ${product.name}`}
                           >
                             <Barcode className="w-4 h-4" />
                           </button>
@@ -829,8 +843,9 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                         {canEditProduct && (
                           <button
                             onClick={() => handleOpenEdit(product)}
-                            className="p-1 text-blue-600 hover:text-blue-800 hover:bg-blue-50 rounded transition-colors"
-                            title={'Edit'}
+                            className="p-1 text-blue-600 hover:text-blue-800 hover:bg-blue-50 active:scale-95 rounded transition-all cursor-pointer"
+                            title={'Edit Product'}
+                            aria-label={`Edit ${product.name}`}
                           >
                             <Edit2 className="w-4 h-4" />
                           </button>
@@ -839,47 +854,59 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                           product.isActive === false ? (
                             <>
                               <button
-                                onClick={async () => {
-                                  try {
-                                    await updateProduct(product.id, { isActive: true });
-                                  } catch (err: any) {
-                                    alert(`Failed to reactivate product: ${err.message || 'Database error'}`);
-                                  }
-                                }}
-                                className="p-1 text-emerald-600 hover:text-emerald-800 hover:bg-emerald-50 rounded transition-colors"
+                                onClick={() =>
+                                  feedback.runAction({
+                                    actionKey: `reactivate_product_${product.id}`,
+                                    loadingTitle: 'Reactivating product...',
+                                    successTitle: 'Product Reactivated',
+                                    successMessage: `${product.name} is active again`,
+                                    errorTitle: 'Failed to reactivate product',
+                                    fn: () => updateProduct(product.id, { isActive: true }),
+                                  })
+                                }
+                                className="p-1 text-emerald-600 hover:text-emerald-800 hover:bg-emerald-50 active:scale-95 rounded transition-all cursor-pointer"
                                 title={'Reactivate'}
+                                aria-label={`Reactivate ${product.name}`}
                               >
                                 <RotateCcw className="w-4 h-4" />
                               </button>
                               <button
-                                onClick={async () => {
+                                onClick={() => {
                                   if (confirm(`Permanently delete '${product.name}'? This cannot be undone.`)) {
-                                    try {
-                                      await deleteProduct(product.id, true);
-                                    } catch (err: any) {
-                                      alert(`Failed to permanently delete product: ${err.message || 'Database error'}`);
-                                    }
+                                    void feedback.runAction({
+                                      actionKey: `perm_delete_product_${product.id}`,
+                                      loadingTitle: 'Deleting permanently...',
+                                      successTitle: 'Product Deleted',
+                                      successMessage: `${product.name} removed permanently`,
+                                      errorTitle: 'Failed to permanently delete product',
+                                      fn: () => deleteProduct(product.id, true),
+                                    });
                                   }
                                 }}
-                                className="p-1 text-rose-500 hover:text-rose-700 hover:bg-rose-50 rounded transition-colors"
+                                className="p-1 text-rose-500 hover:text-rose-700 hover:bg-rose-50 active:scale-95 rounded transition-all cursor-pointer"
                                 title={'Delete Permanently'}
+                                aria-label={`Delete ${product.name} permanently`}
                               >
                                 <Trash2 className="w-4 h-4" />
                               </button>
                             </>
                           ) : (
                             <button
-                              onClick={async () => {
+                              onClick={() => {
                                 if (confirm(`Archive '${product.name}'? (You can reactivate or permanently delete it from Archived filter)`)) {
-                                  try {
-                                    await deleteProduct(product.id);
-                                  } catch (err: any) {
-                                    alert(`Failed to delete product: ${err.message || 'Database error'}`);
-                                  }
+                                  void feedback.runAction({
+                                    actionKey: `archive_product_${product.id}`,
+                                    loadingTitle: 'Archiving product...',
+                                    successTitle: 'Product Archived',
+                                    successMessage: `${product.name} moved to Archived`,
+                                    errorTitle: 'Failed to archive product',
+                                    fn: () => deleteProduct(product.id),
+                                  });
                                 }
                               }}
-                              className="p-1 text-rose-500 hover:text-rose-700 hover:bg-rose-50 rounded transition-colors"
+                              className="p-1 text-rose-500 hover:text-rose-700 hover:bg-rose-50 active:scale-95 rounded transition-all cursor-pointer"
                               title={'Archive / Delete'}
+                              aria-label={`Archive ${product.name}`}
                             >
                               <Trash2 className="w-4 h-4" />
                             </button>
@@ -1603,8 +1630,9 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                   onClick={() => {
                     setLabelPrintError(null);
                     setLabelPreviewPayload(previewProductLabel(modalPrintItems, modalLabelConfig, settings));
+                    feedback.showInfo('Label preview ready', barcodeModalProduct.name, 'product_label_preview');
                   }}
-                  className="flex items-center justify-center gap-1.5 flex-1 py-2 text-xs font-semibold text-slate-800 bg-slate-100 hover:bg-slate-200 border border-slate-300 rounded-lg cursor-pointer"
+                  className="flex items-center justify-center gap-1.5 flex-1 py-2 text-xs font-semibold text-slate-800 bg-slate-100 hover:bg-slate-200 active:scale-95 border border-slate-300 rounded-lg transition-all cursor-pointer"
                 >
                   <Eye className="w-3.5 h-3.5" />
                   <span>Preview</span>
@@ -1622,16 +1650,22 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                         modalLabelConfig,
                         settings
                       );
-                      if (!res.opened && !res.cancelled) {
-                        setLabelPrintError(res.error || 'Unable to open browser print dialog.');
+                      if (res.opened) {
+                        feedback.showInfo('Print dialog opened', `Test label for ${barcodeModalProduct.name}`, 'product_label_test');
+                      } else if (!res.cancelled) {
+                        const msg = res.error || 'Unable to open browser print dialog.';
+                        setLabelPrintError(msg);
+                        feedback.showError('Label Print Failed', msg);
                       }
                     } catch (err: any) {
-                      setLabelPrintError(err?.message || 'Unexpected error while preparing test print.');
+                      const msg = err?.message || 'Unexpected error while preparing test print.';
+                      setLabelPrintError(msg);
+                      feedback.showError('Label Print Failed', msg);
                     } finally {
                       setIsPrintingLabel(false);
                     }
                   }}
-                  className="flex items-center justify-center gap-1 px-3 py-2 text-xs font-bold text-purple-700 bg-purple-50 hover:bg-purple-100 border border-purple-200 rounded-lg cursor-pointer"
+                  className="flex items-center justify-center gap-1 px-3 py-2 text-xs font-bold text-purple-700 bg-purple-50 hover:bg-purple-100 active:scale-95 border border-purple-200 rounded-lg transition-all cursor-pointer"
                 >
                   <Printer className="w-3.5 h-3.5" />
                   <span>Test (1)</span>
@@ -1645,16 +1679,22 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                     setIsPrintingLabel(true);
                     try {
                       const res = printProductLabel(modalPrintItems, modalLabelConfig, settings);
-                      if (!res.opened && !res.cancelled) {
-                        setLabelPrintError(res.error || 'Unable to open browser print dialog.');
+                      if (res.opened) {
+                        feedback.showInfo('Print dialog opened', `${labelCopies} label(s) for ${barcodeModalProduct.name}`, 'product_label_print');
+                      } else if (!res.cancelled) {
+                        const msg = res.error || 'Unable to open browser print dialog.';
+                        setLabelPrintError(msg);
+                        feedback.showError('Label Print Failed', msg);
                       }
                     } catch (err: any) {
-                      setLabelPrintError(err?.message || 'Unexpected error while preparing label print.');
+                      const msg = err?.message || 'Unexpected error while preparing label print.';
+                      setLabelPrintError(msg);
+                      feedback.showError('Label Print Failed', msg);
                     } finally {
                       setIsPrintingLabel(false);
                     }
                   }}
-                  className="flex items-center justify-center gap-1.5 flex-1 py-2 text-xs font-bold text-white bg-purple-600 hover:bg-purple-700 disabled:opacity-60 rounded-lg shadow-xs cursor-pointer"
+                  className="flex items-center justify-center gap-1.5 flex-1 py-2 text-xs font-bold text-white bg-purple-600 hover:bg-purple-700 active:scale-95 disabled:opacity-60 rounded-lg shadow-xs transition-all cursor-pointer"
                 >
                   <Printer className="w-3.5 h-3.5" />
                   <span>{isPrintingLabel ? 'Preparing...' : 'Print Tag'}</span>
