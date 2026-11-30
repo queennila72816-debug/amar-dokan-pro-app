@@ -3,6 +3,7 @@ import { useApp } from '../../context/AppContext';
 import { useActionFeedback } from '../../context/ActionFeedbackContext';
 import { Seller } from '../../types';
 import { formatCurrency, formatDate } from '../../utils/formatters';
+import { Module2DIcon } from '../icons/Protiva2DIcons';
 import {
   Users,
   UserPlus,
@@ -272,10 +273,8 @@ export const SellerManagementView: React.FC = () => {
       {/* Header Bar */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 bg-white p-4 sm:p-6 rounded-2xl border border-slate-200 shadow-xs">
         <div>
-          <div className="flex items-center gap-2">
-            <div className="w-9 h-9 rounded-xl bg-emerald-600 flex items-center justify-center text-white shadow-sm shadow-emerald-600/20">
-              <Users className="w-5 h-5" />
-            </div>
+          <div className="flex items-center gap-3">
+            <Module2DIcon moduleId="sellers" size={40} />
             <div>
               <h1 className="text-lg sm:text-xl font-bold tracking-tight text-slate-900">
                 Seller Management
@@ -301,7 +300,7 @@ export const SellerManagementView: React.FC = () => {
       </div>
 
       {/* KPI Stat Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+      <div className="grid grid-cols-2 min-[1200px]:grid-cols-4 gap-3 sm:gap-4">
         <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs">
           <div className="flex items-center justify-between text-slate-500 mb-1">
             <span className="text-xs font-medium">Total Sellers</span>
@@ -386,9 +385,104 @@ export const SellerManagementView: React.FC = () => {
         </div>
       </div>
 
-      {/* Sellers Data Table */}
+      {/* Sellers Data — Mobile Cards (<768px) & Desktop/Tablet Table (768px+) */}
       <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
-        <div className="overflow-x-auto">
+        {/* Mobile Card View */}
+        <div className="md:hidden divide-y divide-slate-100">
+          {filteredSellers.map(seller => {
+            const assignedBranch = branches.find(b => b.id === seller.branchId);
+            return (
+              <div key={seller.id} className="p-3.5 space-y-2.5 text-xs">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="w-9 h-9 rounded-full bg-emerald-100 text-emerald-800 font-bold flex items-center justify-center shrink-0">
+                      {seller.fullName.slice(0, 2).toUpperCase()}
+                    </div>
+                    <div className="min-w-0">
+                      <p className="font-bold text-slate-900 truncate">{seller.fullName}</p>
+                      <p className="text-[11px] font-mono text-slate-500 truncate">
+                        @{seller.username} · {seller.phone || '—'}
+                      </p>
+                      <p className="text-[11px] text-slate-500 truncate flex items-center gap-1 mt-0.5">
+                        <Building2 className="w-3 h-3 text-slate-400 shrink-0" />
+                        <span>{seller.branchName || assignedBranch?.name || 'Main Branch'}</span>
+                      </p>
+                    </div>
+                  </div>
+                  <span
+                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold shrink-0 ${
+                      seller.status === 'active'
+                        ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                        : 'bg-rose-50 text-rose-700 border border-rose-200'
+                    }`}
+                  >
+                    <span className={`w-1.5 h-1.5 rounded-full ${seller.status === 'active' ? 'bg-emerald-600' : 'bg-rose-600'}`} />
+                    {seller.status === 'active' ? 'Active' : 'Inactive'}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2 p-2 rounded-lg bg-slate-50 border border-slate-100 text-[11px]">
+                  <div>
+                    <span className="text-slate-500 block">Transactions</span>
+                    <span className="font-mono-num font-bold text-slate-900">{seller.totalSalesCount || 0}</span>
+                  </div>
+                  <div className="text-right">
+                    <span className="text-slate-500 block">Total Sales</span>
+                    <span className="font-mono-num font-bold text-emerald-700">{formatCurrency(seller.totalSalesAmount || 0, lang)}</span>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-4 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setViewingSeller(seller)}
+                    className="min-h-[38px] flex items-center justify-center gap-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg font-medium"
+                  >
+                    <Eye className="w-3.5 h-3.5" />
+                    <span>View</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleOpenEdit(seller)}
+                    className="min-h-[38px] flex items-center justify-center gap-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg font-medium"
+                  >
+                    <Edit2 className="w-3.5 h-3.5" />
+                    <span>Edit</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleOpenResetPassword(seller)}
+                    className="min-h-[38px] flex items-center justify-center gap-1 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 rounded-lg font-medium"
+                  >
+                    <KeyRound className="w-3.5 h-3.5" />
+                    <span>Key</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleToggleStatus(seller)}
+                    className={`min-h-[38px] flex items-center justify-center gap-1 rounded-lg font-semibold border ${
+                      seller.status === 'active'
+                        ? 'bg-rose-50 text-rose-700 border-rose-200'
+                        : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                    }`}
+                  >
+                    {seller.status === 'active' ? <XCircle className="w-3.5 h-3.5" /> : <CheckCircle2 className="w-3.5 h-3.5" />}
+                    <span>{seller.status === 'active' ? 'Off' : 'On'}</span>
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+          {filteredSellers.length === 0 && (
+            <div className="py-12 text-center text-slate-400">
+              <Users className="w-8 h-8 mx-auto mb-2 opacity-40" />
+              <p className="font-medium text-xs">No sellers matching your filters.</p>
+            </div>
+          )}
+        </div>
+
+        {/* Desktop & Tablet Table */}
+        <div className="hidden md:block overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
               <tr>
@@ -541,8 +635,8 @@ export const SellerManagementView: React.FC = () => {
 
       {/* Modal: Add New Seller */}
       {isAddModalOpen && (
-        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-lg overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-50 flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+          <div className="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-lg max-h-[90dvh] overflow-y-auto my-auto animate-in fade-in zoom-in-95 duration-150">
             {/* Modal Header */}
             <div className="flex items-center justify-between p-4 sm:p-5 border-b border-slate-200 bg-slate-50">
               <div className="flex items-center gap-2">
@@ -736,8 +830,8 @@ export const SellerManagementView: React.FC = () => {
 
       {/* Modal: Edit Seller */}
       {editingSeller && (
-        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-md overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-50 flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+          <div className="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-md max-h-[90dvh] overflow-y-auto my-auto animate-in fade-in zoom-in-95 duration-150">
             <div className="flex items-center justify-between p-4 border-b border-slate-200 bg-slate-50">
               <h3 className="font-bold text-slate-900 text-sm sm:text-base">Edit Seller Details</h3>
               <button
@@ -821,8 +915,8 @@ export const SellerManagementView: React.FC = () => {
 
       {/* Modal: Reset Password */}
       {passwordResetSeller && (
-        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-md overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-50 flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+          <div className="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-md max-h-[90dvh] overflow-y-auto my-auto animate-in fade-in zoom-in-95 duration-150">
             <div className="flex items-center justify-between p-4 border-b border-slate-200 bg-slate-50">
               <div className="flex items-center gap-2">
                 <KeyRound className="w-4 h-4 text-amber-600" />
@@ -907,8 +1001,8 @@ export const SellerManagementView: React.FC = () => {
 
       {/* Modal: View Seller Performance */}
       {viewingSeller && (
-        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-lg overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-50 flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+          <div className="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-lg max-h-[90dvh] overflow-y-auto my-auto animate-in fade-in zoom-in-95 duration-150">
             <div className="flex items-center justify-between p-4 sm:p-5 border-b border-slate-200 bg-slate-50">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-full bg-emerald-600 text-white font-bold flex items-center justify-center text-sm shadow-sm">

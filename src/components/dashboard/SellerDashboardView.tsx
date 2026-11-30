@@ -7,6 +7,7 @@ import { getShopLogo } from '../../utils/printEngine';
 import { InvoiceModal } from '../pos/InvoiceModal';
 import { supabase, isSupabaseConfigured } from '../../lib/supabase';
 import { isSalesmanOrCashierRole } from '../../utils/rbacDefaults';
+import { Module2DIcon } from '../icons/Protiva2DIcons';
 import {
   ShoppingCart,
   Receipt,
@@ -180,20 +181,21 @@ export const SellerDashboardView: React.FC<SellerDashboardViewProps> = ({ onOpen
 
           <button
             onClick={onOpenPOS}
-            className="flex-1 sm:flex-none flex items-center justify-center gap-2 px-4 py-2.5 bg-[#D6AD60] bg-gradient-to-r from-[#D6AD60] to-[#E6BE73] hover:brightness-105 text-[#0B1428] rounded-[10px] text-xs sm:text-sm font-bold shadow-md active:scale-95 transition-all cursor-pointer"
+            title="Open POS / New Sale"
+            className="group flex-1 sm:flex-none flex items-center justify-center gap-2 px-4 py-2.5 bg-[#D6AD60] bg-gradient-to-r from-[#D6AD60] to-[#E6BE73] hover:brightness-105 text-[#0B1428] rounded-[10px] text-xs sm:text-sm font-bold shadow-md active:scale-95 transition-all cursor-pointer"
           >
-            <ShoppingCart className="w-4 h-4" />
+            <Module2DIcon moduleId="pos" size="action" />
             <span>Open POS / New Sale</span>
           </button>
         </div>
       </div>
 
       {/* Gradient KPI Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
-        <div className="rounded-[14px] p-4 text-white bg-[#10B981] bg-gradient-to-br from-[#10B981] to-[#059669] shadow-md shadow-[#10B981]/20">
-          <div className="flex items-center justify-between text-[#ECFDF5] mb-1">
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5 sm:gap-3.5">
+        <div className="group rounded-[14px] p-4 text-white bg-[#10B981] bg-gradient-to-br from-[#10B981] to-[#059669] shadow-md shadow-[#10B981]/20">
+          <div className="flex items-center justify-between text-[#ECFDF5] mb-1.5">
             <span className="text-xs font-semibold uppercase tracking-wider">Today&apos;s Sales</span>
-            <TrendingUp className="w-4 h-4" />
+            <Module2DIcon moduleId="sales" size={32} variant="glass" />
           </div>
           <p className="text-xl sm:text-2xl font-bold font-mono-num">
             {formatCurrency(todayTotalAmount, lang)}
@@ -201,10 +203,10 @@ export const SellerDashboardView: React.FC<SellerDashboardViewProps> = ({ onOpen
           <span className="text-[11px] text-[#ECFDF5] font-medium">Your counter sales today</span>
         </div>
 
-        <div className="rounded-[14px] p-4 text-white bg-[#4169E1] bg-gradient-to-br from-[#4169E1] to-[#284BC2] shadow-md shadow-[#4169E1]/20">
-          <div className="flex items-center justify-between text-[#EFF6FF] mb-1">
+        <div className="group rounded-[14px] p-4 text-white bg-[#4169E1] bg-gradient-to-br from-[#4169E1] to-[#284BC2] shadow-md shadow-[#4169E1]/20">
+          <div className="flex items-center justify-between text-[#EFF6FF] mb-1.5">
             <span className="text-xs font-semibold uppercase tracking-wider">Transactions</span>
-            <Receipt className="w-4 h-4" />
+            <Module2DIcon moduleId="invoice" size={32} variant="glass" />
           </div>
           <p className="text-xl sm:text-2xl font-bold font-mono-num">
             {todayTransactionCount}
@@ -212,10 +214,10 @@ export const SellerDashboardView: React.FC<SellerDashboardViewProps> = ({ onOpen
           <span className="text-[11px] text-[#EFF6FF] font-medium">Invoices completed</span>
         </div>
 
-        <div className="rounded-[14px] p-4 text-white bg-[#087F8C] bg-gradient-to-br from-[#087F8C] to-[#055B65] shadow-md shadow-[#087F8C]/20">
-          <div className="flex items-center justify-between text-[#F0FDFA] mb-1">
+        <div className="group rounded-[14px] p-4 text-white bg-[#087F8C] bg-gradient-to-br from-[#087F8C] to-[#055B65] shadow-md shadow-[#087F8C]/20">
+          <div className="flex items-center justify-between text-[#F0FDFA] mb-1.5">
             <span className="text-xs font-semibold uppercase tracking-wider">Cash Collected</span>
-            <Banknote className="w-4 h-4" />
+            <Module2DIcon moduleId="accounts" size={32} variant="glass" />
           </div>
           <p className="text-xl sm:text-2xl font-bold font-mono-num">
             {formatCurrency(methodBreakdown.cash, lang)}
@@ -223,10 +225,10 @@ export const SellerDashboardView: React.FC<SellerDashboardViewProps> = ({ onOpen
           <span className="text-[11px] text-[#F0FDFA] font-medium">In cash drawer</span>
         </div>
 
-        <div className="rounded-[14px] p-4 text-white bg-[#7357D9] bg-gradient-to-br from-[#7357D9] to-[#563AB8] shadow-md shadow-[#7357D9]/20">
-          <div className="flex items-center justify-between text-[#FAF5FF] mb-1">
+        <div className="group rounded-[14px] p-4 text-white bg-[#7357D9] bg-gradient-to-br from-[#7357D9] to-[#563AB8] shadow-md shadow-[#7357D9]/20">
+          <div className="flex items-center justify-between text-[#FAF5FF] mb-1.5">
             <span className="text-xs font-semibold uppercase tracking-wider">Average Sale</span>
-            <Receipt className="w-4 h-4" />
+            <Module2DIcon moduleId="reports" size={32} variant="glass" />
           </div>
           <p className="text-xl sm:text-2xl font-bold font-mono-num">
             {formatCurrency(todayAvgTicket, lang)}
@@ -241,7 +243,7 @@ export const SellerDashboardView: React.FC<SellerDashboardViewProps> = ({ onOpen
           Today&apos;s Sales Breakdown by Payment Method
         </h3>
 
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+        <div className="grid grid-cols-2 sm:grid-cols-3 min-[1200px]:grid-cols-5 gap-2.5 sm:gap-3">
           <div className="p-3 rounded-[10px] bg-emerald-500/10 border border-emerald-500/25">
             <div className="flex items-center gap-1.5 text-[#10B981] text-xs font-semibold mb-1">
               <Banknote className="w-4 h-4" />
@@ -296,7 +298,7 @@ export const SellerDashboardView: React.FC<SellerDashboardViewProps> = ({ onOpen
 
       {/* Recent Transactions Table */}
       <div className="adp-card overflow-hidden">
-        <div className="p-4 sm:p-5 border-b border-[#E2E8F0] dark:border-[#1F3158] flex items-center justify-between">
+        <div className="p-4 sm:p-5 border-b border-[#E2E8F0] dark:border-[#1F3158] flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="font-bold text-[#172033] dark:text-white text-sm sm:text-base">Your Recent Transactions</h3>
             <p className="text-xs text-[#64748B] dark:text-slate-400">Invoices completed under your account</p>
@@ -310,7 +312,79 @@ export const SellerDashboardView: React.FC<SellerDashboardViewProps> = ({ onOpen
           </button>
         </div>
 
-        <div className="overflow-x-auto">
+        {/* Mobile Card View */}
+        <div className="md:hidden divide-y divide-[#E2E8F0] dark:divide-[#1F3158]">
+          {recentTransactions.map(sale => (
+            <div key={`mob-${sale.id}`} className="p-3.5 space-y-2 text-xs">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="font-mono font-bold text-[#172033] dark:text-white">
+                      {sale.invoiceNumber}
+                    </span>
+                    <span
+                      className={`text-[10px] font-bold px-1.5 py-0.5 rounded-[5px] uppercase ${
+                        sale.status === 'paid'
+                          ? 'bg-emerald-500/15 text-[#10B981]'
+                          : sale.status === 'due'
+                          ? 'bg-rose-500/15 text-[#F06464]'
+                          : sale.status === 'partial'
+                          ? 'bg-amber-500/15 text-[#F59E0B]'
+                          : 'bg-slate-500/15 text-slate-500'
+                      }`}
+                    >
+                      {sale.status}
+                    </span>
+                  </div>
+                  <p className="font-medium text-[#172033] dark:text-slate-200 mt-0.5 truncate">
+                    {sale.customerName}
+                  </p>
+                  <p className="text-[11px] text-[#64748B] dark:text-slate-400">
+                    {formatDate(sale.date, lang)} · <span className="capitalize">{sale.paymentMethod}</span>
+                  </p>
+                </div>
+                <button
+                  onClick={() => setSelectedInvoice(sale)}
+                  className="inline-flex items-center gap-1 min-h-[40px] px-3 text-[#172033] dark:text-slate-200 bg-[#F1F4F9] dark:bg-[#162344] hover:bg-slate-200 dark:hover:bg-[#1F3158] rounded-[10px] font-semibold transition-colors cursor-pointer shrink-0"
+                >
+                  <Eye className="w-3.5 h-3.5" />
+                  <span>View</span>
+                </button>
+              </div>
+              <div className="grid grid-cols-3 gap-2 pt-1.5 border-t border-[#E2E8F0]/70 dark:border-[#1F3158]/70">
+                <div>
+                  <span className="block text-[10px] text-[#64748B] dark:text-slate-400">Total</span>
+                  <span className="font-mono-num font-bold text-[#172033] dark:text-white">{formatCurrency(sale.total, lang)}</span>
+                </div>
+                <div>
+                  <span className="block text-[10px] text-[#64748B] dark:text-slate-400">Paid</span>
+                  <span className="font-mono-num font-semibold text-[#10B981]">{formatCurrency(sale.paid, lang)}</span>
+                </div>
+                <div className="text-right">
+                  <span className="block text-[10px] text-[#64748B] dark:text-slate-400">Due</span>
+                  <span className={`font-mono-num font-bold ${sale.due > 0 ? 'text-[#F06464]' : 'text-slate-400'}`}>
+                    {sale.due > 0 ? formatCurrency(sale.due, lang) : '—'}
+                  </span>
+                </div>
+              </div>
+            </div>
+          ))}
+          {recentTransactions.length === 0 && (
+            <div className="py-10 text-center text-xs text-[#64748B] dark:text-slate-400 flex flex-col items-center gap-2 px-4">
+              <Module2DIcon moduleId="invoice" size="empty" />
+              <p className="font-medium">No sales recorded yet under your account.</p>
+              <button
+                onClick={onOpenPOS}
+                className="mt-1 min-h-[40px] px-4 rounded-lg bg-[#087F8C] text-white font-semibold cursor-pointer"
+              >
+                Start a sale at POS
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* Tablet & Desktop Table View */}
+        <div className="hidden md:block overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead className="bg-[#F8FAFC] dark:bg-[#0E182E] border-b border-[#E2E8F0] dark:border-[#1F3158] text-[#64748B] dark:text-slate-400">
               <tr>
@@ -381,14 +455,16 @@ export const SellerDashboardView: React.FC<SellerDashboardViewProps> = ({ onOpen
               {recentTransactions.length === 0 && (
                 <tr>
                   <td colSpan={9} className="py-12 text-center text-[#64748B] dark:text-slate-400">
-                    <Receipt className="w-8 h-8 mx-auto mb-2 opacity-40" />
-                    <p className="font-medium">No sales recorded yet under your account.</p>
-                    <button
-                      onClick={onOpenPOS}
-                      className="mt-2 text-[#087F8C] dark:text-[#D6AD60] font-semibold hover:underline cursor-pointer"
-                    >
-                      Click here to start a sale at POS
-                    </button>
+                    <div className="flex flex-col items-center gap-2">
+                      <Module2DIcon moduleId="invoice" size="empty" />
+                      <p className="font-medium">No sales recorded yet under your account.</p>
+                      <button
+                        onClick={onOpenPOS}
+                        className="mt-1 text-[#087F8C] dark:text-[#D6AD60] font-semibold hover:underline cursor-pointer"
+                      >
+                        Click here to start a sale at POS
+                      </button>
+                    </div>
                   </td>
                 </tr>
               )}
@@ -408,8 +484,8 @@ export const SellerDashboardView: React.FC<SellerDashboardViewProps> = ({ onOpen
 
       {/* Change Password Modal */}
       {isPasswordModalOpen && (
-        <div className="fixed inset-0 bg-[#0B1428]/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-[#101B35] rounded-[14px] shadow-2xl border border-[#E2E8F0] dark:border-[#1F3158] w-full max-w-md overflow-hidden adp-modal-enter">
+        <div className="fixed inset-0 bg-[#0B1428]/60 backdrop-blur-xs z-50 flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+          <div className="bg-white dark:bg-[#101B35] rounded-[14px] shadow-2xl border border-[#E2E8F0] dark:border-[#1F3158] w-full max-w-md max-h-[90dvh] overflow-y-auto my-auto adp-modal-enter">
             <div className="flex items-center justify-between p-4 border-b border-[#E2E8F0] dark:border-[#1F3158] bg-[#101B35] text-white">
               <div className="flex items-center gap-2">
                 <Lock className="w-4 h-4 text-[#D6AD60]" />

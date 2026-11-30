@@ -3,7 +3,11 @@ import { Download, Share, X } from 'lucide-react';
 import { usePWAInstall } from '../../hooks/usePWAInstall';
 import { APP_IDENTITY } from '../../config/appIdentity';
 
-export const PWAInstallButton: React.FC = () => {
+interface PWAInstallButtonProps {
+  forceShowLabel?: boolean;
+}
+
+export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ forceShowLabel = false }) => {
   const { canInstall, isIOSDevice, promptInstall } = usePWAInstall();
   const [showIOSGuide, setShowIOSGuide] = useState(false);
 
@@ -24,10 +28,12 @@ export const PWAInstallButton: React.FC = () => {
         onClick={handleClick}
         title={`Install ${APP_IDENTITY.name} App`}
         aria-label={`Install ${APP_IDENTITY.name} App`}
-        className="flex items-center gap-1.5 px-2.5 py-2 text-xs font-semibold rounded-[10px] bg-[#243B70]/70 hover:bg-[#243B70] text-white border border-[#FF9D32]/40 transition-colors whitespace-nowrap cursor-pointer"
+        className={`flex items-center gap-1.5 px-2.5 py-2 text-xs font-semibold rounded-[10px] bg-[#243B70]/70 hover:bg-[#243B70] text-white border border-[#FF9D32]/40 transition-colors whitespace-nowrap cursor-pointer ${
+          forceShowLabel ? 'w-full justify-center' : ''
+        }`}
       >
         <Download className="w-3.5 h-3.5 text-[#FF9D32]" />
-        <span className="hidden xl:inline">Install App</span>
+        <span className={forceShowLabel ? 'inline' : 'hidden 2xl:inline'}>Install App</span>
       </button>
 
       {showIOSGuide && (

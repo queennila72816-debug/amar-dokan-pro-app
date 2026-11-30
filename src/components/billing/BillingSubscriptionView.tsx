@@ -15,6 +15,7 @@ import {
 import { useApp } from '../../context/AppContext';
 import { subscriptionService } from '../../services/subscriptionService';
 import { PlatformPayment, SubscriptionPlan, SupportTicket } from '../../types';
+import { Module2DIcon } from '../icons/Protiva2DIcons';
 
 export const BillingSubscriptionView: React.FC = () => {
   const {
@@ -167,14 +168,16 @@ export const BillingSubscriptionView: React.FC = () => {
     <div className="space-y-6 pb-10">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-bold text-[#172033] dark:text-white flex items-center gap-2">
-            <Crown className="w-5 h-5 text-[#FF9D32]" />
-            <span>Plan, Billing &amp; Platform Support</span>
-          </h1>
-          <p className="text-xs text-[#64748B] dark:text-slate-400 mt-0.5">
-            Manage subscription tier, quota usage, renewal invoices, and direct support for {settings.shopName || 'your shop'}.
-          </p>
+        <div className="flex items-center gap-3">
+          <Module2DIcon moduleId="billing" size="header" />
+          <div>
+            <h1 className="text-xl font-bold text-[#172033] dark:text-white">
+              Plan, Billing &amp; Platform Support
+            </h1>
+            <p className="text-xs text-[#64748B] dark:text-slate-400 mt-0.5">
+              Manage subscription tier, quota usage, renewal invoices, and direct support for {settings.shopName || 'your shop'}.
+            </p>
+          </div>
         </div>
 
         {isAuthenticatedAdmin && (
@@ -190,7 +193,7 @@ export const BillingSubscriptionView: React.FC = () => {
       </div>
 
       {errorMsg && (
-        <div className="p-3.5 rounded-[12px] bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-700/60 text-rose-800 dark:text-rose-200 text-xs flex items-center justify-between">
+        <div className="p-3.5 rounded-[12px] bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-700/60 text-rose-800 dark:text-rose-200 text-xs flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <AlertTriangle className="w-4 h-4 text-[#F06464]" />
             <span>{errorMsg}</span>
@@ -202,7 +205,7 @@ export const BillingSubscriptionView: React.FC = () => {
       )}
 
       {notice && (
-        <div className="p-3.5 rounded-[12px] bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-700/60 text-emerald-800 dark:text-emerald-200 text-xs flex items-center justify-between">
+        <div className="p-3.5 rounded-[12px] bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-700/60 text-emerald-800 dark:text-emerald-200 text-xs flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <CheckCircle2 className="w-4 h-4 text-[#10B981]" />
             <span>{notice}</span>
@@ -214,8 +217,8 @@ export const BillingSubscriptionView: React.FC = () => {
       )}
 
       {/* Current Subscription + Quota Usage */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        <div className="lg:col-span-5 bg-[#101B3F] text-white rounded-[14px] border border-[#FF9D32]/35 p-5 flex flex-col justify-between gap-4">
+      <div className="grid grid-cols-1 min-[1200px]:grid-cols-12 gap-5">
+        <div className="min-[1200px]:col-span-5 bg-[#101B3F] text-white rounded-[14px] border border-[#FF9D32]/35 p-5 flex flex-col justify-between gap-4">
           <div>
             <div className="flex items-center justify-between">
               <span className="text-[11px] font-bold uppercase tracking-wider text-[#FF9D32]">Active Subscription</span>
@@ -248,7 +251,7 @@ export const BillingSubscriptionView: React.FC = () => {
           </div>
         </div>
 
-        <div className="lg:col-span-7 adp-card p-5 border border-[#E2E8F0] dark:border-[#1F3158] space-y-4">
+        <div className="min-[1200px]:col-span-7 adp-card p-5 border border-[#E2E8F0] dark:border-[#1F3158] space-y-4">
           <div className="flex items-center justify-between">
             <h2 className="text-sm font-bold text-[#172033] dark:text-white flex items-center gap-2">
               <Building2 className="w-4 h-4 text-[#087F8C]" />
@@ -295,7 +298,7 @@ export const BillingSubscriptionView: React.FC = () => {
           </div>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-2 min-[1200px]:grid-cols-4 gap-4">
           {availablePlans
             .filter(p => p.priceMonthly > 0 || p.code === activeSubscription?.planCode)
             .map(plan => {
@@ -349,9 +352,9 @@ export const BillingSubscriptionView: React.FC = () => {
       </div>
 
       {/* Payment History + Support Tickets */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+      <div className="grid grid-cols-1 min-[1200px]:grid-cols-12 gap-5">
         {/* Invoices & Payments */}
-        <div className="lg:col-span-6 adp-card border border-[#E2E8F0] dark:border-[#1F3158] overflow-hidden">
+        <div className="min-[1200px]:col-span-6 adp-card border border-[#E2E8F0] dark:border-[#1F3158] overflow-hidden">
           <div className="px-4 py-3 border-b border-[#E2E8F0] dark:border-[#1F3158] flex items-center justify-between">
             <h2 className="text-sm font-bold text-[#172033] dark:text-white flex items-center gap-2">
               <CreditCard className="w-4 h-4 text-[#087F8C]" />
@@ -390,7 +393,7 @@ export const BillingSubscriptionView: React.FC = () => {
         </div>
 
         {/* Support Ticket Box */}
-        <div className="lg:col-span-6 adp-card p-5 border border-[#E2E8F0] dark:border-[#1F3158] space-y-4">
+        <div className="min-[1200px]:col-span-6 adp-card p-5 border border-[#E2E8F0] dark:border-[#1F3158] space-y-4">
           <h2 className="text-sm font-bold text-[#172033] dark:text-white flex items-center gap-2">
             <LifeBuoy className="w-4 h-4 text-[#D6AD60]" />
             <span>Platform Support Desk</span>
@@ -467,10 +470,10 @@ export const BillingSubscriptionView: React.FC = () => {
 
       {/* Payment Modal */}
       {payModalPlan && (
-        <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4">
+        <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
           <form
             onSubmit={handleSubmitPayment}
-            className="w-full max-w-md bg-white dark:bg-[#101B35] rounded-[14px] border border-[#E2E8F0] dark:border-[#1F3158] p-5 space-y-4 shadow-2xl"
+            className="w-full max-w-md max-h-[90dvh] overflow-y-auto my-auto bg-white dark:bg-[#101B35] rounded-[14px] border border-[#E2E8F0] dark:border-[#1F3158] p-5 space-y-4 shadow-2xl"
           >
             <h3 className="text-base font-bold text-[#172033] dark:text-white">
               Subscribe to {payModalPlan.name} ({billingCycle})

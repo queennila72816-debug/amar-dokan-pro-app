@@ -25,6 +25,7 @@ import {
   Camera,
 } from 'lucide-react';
 import { VariantMatrixGenerator } from './VariantMatrixGenerator';
+import { Module2DIcon } from '../icons/Protiva2DIcons';
 import { ProductThumbnail } from '../common/ProductThumbnail';
 import { ColorImageWorkspace } from '../catalog/ColorImageWorkspace';
 import {
@@ -579,16 +580,16 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
     <div className="space-y-4">
       {/* Top Header & Actions */}
       <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-3">
-        <div>
-          <h2 className="text-lg font-bold text-slate-900 tracking-tight flex items-center gap-2">
-            <span className="p-1.5 rounded-[8px] bg-[#6366F1]/15 text-[#6366F1]">
-              <Package className="w-5 h-5" />
-            </span>
-            <span>{'Product Catalog & Inventory'}</span>
-          </h2>
-          <p className="text-xs text-slate-600 mt-0.5">
-            {`${activeProductsCount} active · ${products.length} total products · Instantly available for POS sales & stock`}
-          </p>
+        <div className="flex items-center gap-3">
+          <Module2DIcon moduleId="products" size="header" />
+          <div>
+            <h2 className="text-lg font-bold text-slate-900 tracking-tight">
+              {'Product Catalog & Inventory'}
+            </h2>
+            <p className="text-xs text-slate-600 mt-0.5">
+              {`${activeProductsCount} active · ${products.length} total products · Instantly available for POS sales & stock`}
+            </p>
+          </div>
         </div>
 
         {canCreateProduct && (
@@ -657,9 +658,169 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
         </select>
       </div>
 
-      {/* Product Table */}
+      {/* Product List: Mobile Cards (0-767px) + Tablet/Desktop Table (768px+) */}
       <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
-        <div className="overflow-x-auto">
+        {/* Mobile Card View */}
+        <div className="md:hidden divide-y divide-slate-100">
+          {filteredProducts.map(product => {
+            const isOutOfStock = product.currentStock <= 0;
+            const isLowStock = product.currentStock > 0 && product.currentStock <= product.minStockAlert;
+            const margin = product.salePrice > 0
+              ? Math.round(((product.salePrice - product.purchasePrice) / product.salePrice) * 100)
+              : 0;
+            return (
+              <div
+                key={`mob-${product.id}`}
+                className={`p-3.5 space-y-2.5 text-xs ${product.isActive === false ? 'bg-slate-50/70 opacity-65' : ''}`}
+              >
+                <div className="flex items-start gap-2.5">
+                  <ProductThumbnail
+                    src={resolveProductImage(product)}
+                    alt={product.name}
+                    size="sm"
+                  />
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <h4 className="font-bold text-slate-900 leading-snug">{product.name}</h4>
+                        <p className="text-[11px] font-mono text-slate-500 truncate mt-0.5">
+                          {product.code} · {product.category}
+                        </p>
+                      </div>
+                      <span
+                        className={`shrink-0 inline-flex items-center gap-1 font-mono-num font-bold text-[11px] px-2 py-0.5 rounded-md ${
+                          isOutOfStock
+                            ? 'bg-rose-50 text-rose-700'
+                            : isLowStock
+                            ? 'bg-amber-50 text-amber-700'
+                            : 'bg-emerald-50 text-emerald-700'
+                        }`}
+                      >
+                        {toBnNumber(product.currentStock)} {product.unit}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-3 gap-2 pt-2 border-t border-slate-100">
+                  <div>
+                    <span className="block text-[10px] text-slate-500">Cost</span>
+                    <span className="font-mono-num font-semibold text-slate-700">
+                      {formatCurrency(product.purchasePrice, lang)}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="block text-[10px] text-slate-500">Sale Price</span>
+                    <span className="font-mono-num font-bold text-slate-900">
+                      {formatCurrency(product.salePrice, lang)}
+                    </span>
+                  </div>
+                  <div className="text-right">
+                    <span className="block text-[10px] text-slate-500">Margin</span>
+                    <span className="font-mono-num font-semibold text-emerald-700">{margin}%</span>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-end gap-1.5 pt-1">
+                  {product.hasVariants && product.variants && product.variants.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => toggleExpandVariants(product.id)}
+                      className="mr-auto min-h-[38px] px-2.5 rounded-lg bg-purple-50 text-purple-700 border border-purple-200 font-semibold text-[11px] inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <span>{product.variants.length} Variants</span>
+                      {expandedProductIds[product.id] ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                    </button>
+                  )}
+                  {canEditProduct && (
+                    <button
+                      type="button"
+                      onClick={() => setPhotoManagerProductId(product.id)}
+                      className="min-w-[38px] min-h-[38px] px-2.5 inline-flex items-center justify-center rounded-lg bg-teal-50 text-teal-700 border border-teal-200 cursor-pointer"
+                      aria-label={`Manage color photos for ${product.name}`}
+                    >
+                      <Camera className="w-4 h-4" />
+                    </button>
+                  )}
+                  {canPrintBarcode && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setBarcodeModalProduct(product);
+                        setSelectedVariantId(
+                          product.hasVariants && product.variants && product.variants.length > 0
+                            ? product.variants[0].id
+                            : 'base'
+                        );
+                        setLabelCopies(1);
+                        setLabelTemplate(getPrinterSettings(settings).labelTemplate || '40x30');
+                        setLabelPrintError(null);
+                      }}
+                      className="min-w-[38px] min-h-[38px] px-2.5 inline-flex items-center justify-center rounded-lg bg-slate-100 text-slate-700 border border-slate-200 cursor-pointer"
+                      aria-label={`Barcode & label for ${product.name}`}
+                    >
+                      <Barcode className="w-4 h-4" />
+                    </button>
+                  )}
+                  {canEditProduct && (
+                    <button
+                      type="button"
+                      onClick={() => handleOpenEdit(product)}
+                      className="min-h-[38px] px-3 inline-flex items-center gap-1 rounded-lg bg-blue-50 text-blue-700 border border-blue-200 font-semibold cursor-pointer"
+                      aria-label={`Edit ${product.name}`}
+                    >
+                      <Edit2 className="w-3.5 h-3.5" />
+                      <span>Edit</span>
+                    </button>
+                  )}
+                  {canDeleteProduct && product.isActive !== false && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (confirm(`Archive '${product.name}'? (You can reactivate or permanently delete it from Archived filter)`)) {
+                          void feedback.runAction({
+                            actionKey: `archive_product_${product.id}`,
+                            loadingTitle: 'Archiving product...',
+                            successTitle: 'Product Archived',
+                            successMessage: `${product.name} moved to Archived`,
+                            errorTitle: 'Failed to archive product',
+                            fn: () => deleteProduct(product.id),
+                          });
+                        }
+                      }}
+                      className="min-w-[38px] min-h-[38px] px-2.5 inline-flex items-center justify-center rounded-lg bg-rose-50 text-rose-600 border border-rose-200 cursor-pointer"
+                      aria-label={`Archive ${product.name}`}
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  )}
+                </div>
+
+                {product.hasVariants && product.variants && expandedProductIds[product.id] && (
+                  <div className="pt-2 border-t border-purple-100 grid grid-cols-2 gap-1.5">
+                    {product.variants.map(v => (
+                      <div key={v.id} className="p-2 rounded-lg bg-purple-50/50 border border-purple-200 text-[11px]">
+                        <div className="font-bold text-slate-900 truncate">{v.color || 'Standard'} · {v.size || 'Free'}</div>
+                        <div className="flex justify-between mt-1 font-mono">
+                          <span>৳{v.salePrice !== undefined ? v.salePrice : product.salePrice}</span>
+                          <span className="font-bold">{v.stock} pcs</span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+          {filteredProducts.length === 0 && (
+            <div className="py-10 text-center text-slate-400 text-xs">
+              {'No products found.'}
+            </div>
+          )}
+        </div>
+
+        {/* Tablet & Desktop Table View */}
+        <div className="hidden md:block overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
               <tr>
@@ -1492,8 +1653,8 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
         );
 
         return (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
-            <div className="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-md p-5 space-y-4">
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs overflow-y-auto">
+            <div className="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-md max-h-[90dvh] overflow-y-auto my-auto p-5 space-y-4">
               <div className="flex justify-between items-center border-b pb-2">
                 <h3 className="font-bold text-sm text-slate-900 truncate pr-2">
                   {barcodeModalProduct.name}

@@ -31,6 +31,7 @@ import {
   getTodayIsoDate,
 } from '../../utils/installmentUtils';
 import { InstallmentSlipPreviewModal } from '../installments/InstallmentSlipPreviewModal';
+import { Module2DIcon } from '../icons/Protiva2DIcons';
 import {
   Search,
   Barcode,
@@ -1203,9 +1204,9 @@ export const POSView: React.FC = () => {
   };
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 sm:gap-4 min-h-[calc(100vh-7rem)] lg:h-[calc(100vh-7rem)] lg:min-h-[540px]">
-      {/* Left Column: Product Search, Category Filters, & Product Grid (7 cols on desktop, full width on mobile) */}
-      <div className="lg:col-span-7 flex flex-col bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden min-h-[calc(100vh-9rem)] lg:min-h-0">
+    <div className="grid grid-cols-1 min-[900px]:grid-cols-12 gap-3 sm:gap-4 min-h-[calc(100dvh-9rem)] min-[900px]:h-[calc(100dvh-6.75rem)] min-[900px]:min-h-[460px] pb-20 min-[900px]:pb-0">
+      {/* Left Column: Product Search, Category Filters, & Product Grid */}
+      <div className="min-[900px]:col-span-7 min-w-0 flex flex-col bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden min-h-[420px] min-[900px]:min-h-0">
         {/* Search & Barcode Header */}
         <div className="p-2.5 sm:p-3 border-b border-slate-200 bg-slate-50/70 space-y-2">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -1260,10 +1261,10 @@ export const POSView: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setIsScannerModalOpen(true)}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#087F8C] hover:bg-[#066974] text-white text-xs font-bold shadow-xs transition-colors shrink-0 cursor-pointer"
+                className="group inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#087F8C] hover:bg-[#066974] text-white text-xs font-bold shadow-xs transition-colors shrink-0 cursor-pointer"
                 title="Open Camera & USB Scanner Modal"
               >
-                <Camera className="w-3.5 h-3.5" />
+                <Module2DIcon moduleId="scanner" size={18} />
                 <span className="sm:hidden">Scanner</span>
                 <span className="hidden sm:inline">Scan Product</span>
               </button>
@@ -1318,13 +1319,13 @@ export const POSView: React.FC = () => {
             <button
               type="button"
               onClick={() => setCatalogViewTab('combos')}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[9px] whitespace-nowrap transition-colors font-semibold text-xs shrink-0 cursor-pointer ${
+              className={`group inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[9px] whitespace-nowrap transition-colors font-semibold text-xs shrink-0 cursor-pointer ${
                 catalogViewTab === 'combos'
                   ? 'bg-emerald-700 text-white shadow-xs'
                   : 'bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-100'
               }`}
             >
-              <Gift className="w-3.5 h-3.5" />
+              <Module2DIcon moduleId="combos" size={18} />
               <span>Combo Offers ({posComboOffers.length})</span>
             </button>
 
@@ -1352,7 +1353,7 @@ export const POSView: React.FC = () => {
         </div>
 
         {/* Product Cards Grid OR Custom Combo Offers Grid */}
-        <div className="flex-1 overflow-y-auto p-2 sm:p-3 pb-24 lg:pb-3 grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-2 sm:gap-2.5 content-start">
+        <div className="flex-1 overflow-y-auto p-2 sm:p-3 pb-24 min-[900px]:pb-3 grid grid-cols-2 sm:grid-cols-3 min-[1200px]:grid-cols-4 gap-2 sm:gap-2.5 content-start">
           {catalogViewTab === 'combos' ? (
             <>
               {posComboOffers.map(offer => {
@@ -1575,8 +1576,8 @@ export const POSView: React.FC = () => {
         </div>
       </div>
 
-      {/* Right Column: Active Cart, Customer Selection & Checkout Summary (Desktop Only: hidden on mobile, lg:flex) */}
-      <div className="hidden lg:flex lg:col-span-5 flex-col bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
+      {/* Right Column: Active Cart, Customer Selection & Checkout Summary (Tablet Landscape & Desktop: min-[900px]:flex) */}
+      <div className="hidden min-[900px]:flex min-[900px]:col-span-5 min-w-0 flex-col bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
         {/* Cart Header & Customer Selector */}
         <div className="p-3 border-b border-slate-200 bg-slate-50/70 space-y-2">
           <div className="flex items-center justify-between">
@@ -2204,7 +2205,7 @@ export const POSView: React.FC = () => {
               </div>
 
               {selectedCustomerId && !isInstallmentPlan && (
-                <div className="flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg border border-amber-200 bg-amber-50/70">
+                <div className="flex flex-wrap items-center justify-between gap-2 px-2 py-1.5 rounded-lg border border-amber-200 bg-amber-50/70">
                   <label className="text-[11px] font-bold text-amber-900 flex items-center gap-1">
                     <CalendarClock className="w-3.5 h-3.5 text-amber-700" />
                     <span>Payment Due Date:</span>
@@ -2290,15 +2291,15 @@ export const POSView: React.FC = () => {
         </div>
       </div>
 
-      {/* Mobile Fixed Bottom Cart Bar (lg:hidden) */}
-      <div className="lg:hidden fixed bottom-0 left-0 right-0 z-30 bg-white dark:bg-[#101B35] border-t border-slate-200 dark:border-[#1F3158] px-3 py-2.5 shadow-xl flex items-center justify-between gap-2">
+      {/* Mobile & Portrait-Tablet Floating Cart Bar (positioned above MobileBottomNav on mobile, docked on tablet) */}
+      <div className="min-[900px]:hidden fixed bottom-[calc(4rem+env(safe-area-inset-bottom,0px))] md:bottom-4 left-2 right-2 md:left-4 md:right-4 z-30 bg-white/95 dark:bg-[#101B35]/95 backdrop-blur-md border border-slate-200 dark:border-[#1F3158] rounded-2xl px-3.5 py-2 shadow-xl flex items-center justify-between gap-2">
         <button
           type="button"
           onClick={() => {
             setMobileCheckoutTab('cart');
             setIsMobileCartOpen(true);
           }}
-          className="flex items-center gap-2.5 min-w-0 text-left focus:outline-none"
+          className="flex items-center gap-2.5 min-w-0 min-h-[44px] text-left focus:outline-none cursor-pointer"
         >
           <div className="relative w-10 h-10 rounded-xl bg-slate-900 dark:bg-[#162344] text-white flex items-center justify-center shrink-0 shadow-sm">
             <ShoppingCart className="w-5 h-5 text-emerald-400" />
@@ -2329,7 +2330,7 @@ export const POSView: React.FC = () => {
             setIsMobileCartOpen(true);
           }}
           disabled={!hasAnyCartItems}
-          className={`px-4 py-2.5 rounded-xl font-bold text-xs sm:text-sm text-white flex items-center gap-1.5 shadow-sm active:scale-[0.98] transition-all whitespace-nowrap ${
+          className={`px-4 min-h-[44px] rounded-xl font-bold text-xs sm:text-sm text-white flex items-center gap-1.5 shadow-sm active:scale-[0.98] transition-all whitespace-nowrap cursor-pointer ${
             !hasAnyCartItems
               ? 'bg-slate-200 text-slate-400 cursor-not-allowed'
               : 'bg-emerald-600 hover:bg-emerald-700 shadow-emerald-700/20'
@@ -2340,10 +2341,10 @@ export const POSView: React.FC = () => {
         </button>
       </div>
 
-      {/* Mobile Cart & Checkout Full-Height Bottom Sheet / Drawer (lg:hidden) */}
+      {/* Mobile & Portrait-Tablet Cart & Checkout Full-Height Bottom Sheet / Drawer */}
       {isMobileCartOpen && (
-        <div className="fixed inset-0 z-50 lg:hidden flex flex-col justify-end bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-200">
-          <div className="w-full max-w-lg mx-auto h-[94vh] sm:h-[90vh] bg-white rounded-t-2xl sm:rounded-2xl shadow-2xl flex flex-col overflow-hidden animate-in slide-in-from-bottom duration-200 border-t sm:border border-slate-200">
+        <div className="fixed inset-0 z-50 min-[900px]:hidden flex flex-col justify-end bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-200">
+          <div className="w-full max-w-lg mx-auto h-[92dvh] sm:h-[88dvh] bg-white rounded-t-2xl sm:rounded-2xl shadow-2xl flex flex-col overflow-hidden animate-in slide-in-from-bottom duration-200 border-t sm:border border-slate-200 adp-safe-bottom">
             {/* Drawer Header */}
             <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between shrink-0">
               <div className="flex items-center gap-2 min-w-0">
@@ -3192,8 +3193,8 @@ export const POSView: React.FC = () => {
         });
 
         return (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs">
-            <div className="bg-white rounded-xl shadow-xl border border-slate-200 w-full max-w-lg p-5 space-y-3.5">
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/50 backdrop-blur-xs overflow-y-auto">
+            <div className="bg-white rounded-xl shadow-xl border border-slate-200 w-full max-w-lg max-h-[90dvh] overflow-y-auto my-auto p-4 sm:p-5 space-y-3.5">
               <div className="flex items-center justify-between border-b pb-2.5 gap-3">
                 <div className="flex items-center gap-3 min-w-0">
                   <ProductThumbnail
@@ -3329,10 +3330,10 @@ export const POSView: React.FC = () => {
 
       {/* Quick Add Customer Modal */}
       {showAddCustomerModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/50 backdrop-blur-xs overflow-y-auto">
           <form
             onSubmit={handleQuickAddCustomer}
-            className="bg-white rounded-xl shadow-xl border border-slate-200 w-full max-w-sm p-5 space-y-4"
+            className="bg-white rounded-xl shadow-xl border border-slate-200 w-full max-w-sm max-h-[90dvh] overflow-y-auto my-auto p-4 sm:p-5 space-y-4"
           >
             <div className="flex items-center justify-between border-b pb-2">
               <h3 className="font-bold text-sm text-slate-900">
@@ -3421,8 +3422,8 @@ export const POSView: React.FC = () => {
 
       {/* Server-Verified Admin Authorization Modal for Below-Floor Selling Protection */}
       {isAdminAuthModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
-          <div className="bg-white rounded-2xl shadow-xl border border-rose-200 w-full max-w-md p-5 space-y-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs overflow-y-auto">
+          <div className="bg-white rounded-2xl shadow-xl border border-rose-200 w-full max-w-md max-h-[90dvh] overflow-y-auto my-auto p-4 sm:p-5 space-y-4">
             <div className="flex items-center justify-between border-b pb-2">
               <div className="flex items-center gap-2">
                 <div className="w-8 h-8 rounded-full bg-rose-100 flex items-center justify-center text-rose-600">
@@ -3669,8 +3670,8 @@ export const POSView: React.FC = () => {
 
       {/* Clear Cart Confirmation Modal */}
       {isClearCartConfirmOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs">
-          <div className="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-sm p-5 space-y-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/50 backdrop-blur-xs overflow-y-auto">
+          <div className="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-sm max-h-[90dvh] overflow-y-auto my-auto p-4 sm:p-5 space-y-4">
             <h3 className="font-bold text-sm text-slate-900">Clear Shopping Cart?</h3>
             <p className="text-xs text-slate-600">
               All selected products and combo packages in the active cart will be cleared.
@@ -3697,8 +3698,8 @@ export const POSView: React.FC = () => {
 
       {/* Admin Loss-Making / Below-Floor Override Confirmation Modal */}
       {isAdminLossConfirmOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
-          <div className="bg-white rounded-2xl shadow-xl border border-rose-200 w-full max-w-md p-5 space-y-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs overflow-y-auto">
+          <div className="bg-white rounded-2xl shadow-xl border border-rose-200 w-full max-w-md max-h-[90dvh] overflow-y-auto my-auto p-4 sm:p-5 space-y-4">
             <div className="flex items-center gap-2">
               <div className="w-8 h-8 rounded-full bg-rose-100 flex items-center justify-center text-rose-600">
                 <AlertTriangle className="w-4 h-4" />

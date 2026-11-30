@@ -8,6 +8,7 @@ import { resolveProductImage } from '../../utils/productImageResolver';
 import { ScannerModal } from '../scanner/ScannerModal';
 import { ProductDetailGalleryModal } from '../catalog/ProductDetailGalleryModal';
 import { isSalesmanOrCashierRole } from '../../utils/rbacDefaults';
+import { Module2DIcon } from '../icons/Protiva2DIcons';
 import {
   Boxes,
   AlertTriangle,
@@ -174,52 +175,64 @@ export const InventoryView: React.FC = () => {
     <div className="space-y-4">
       {/* Top Header & Valuation Cards */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-        <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs">
-          <span className="text-xs text-slate-500 block">{'Total Stock Units'}</span>
-          <span className="text-xl md:text-2xl font-bold font-mono-num text-slate-900 mt-1 block">
-            {toBnNumber(totalStockUnits)}
-          </span>
-          <span className="text-[11px] text-slate-500 mt-0.5 block">
-            {toBnNumber(activeProducts.length)} {'unique products'}
-          </span>
+        <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs flex items-start justify-between gap-2">
+          <div>
+            <span className="text-xs text-slate-500 block">{'Total Stock Units'}</span>
+            <span className="text-xl md:text-2xl font-bold font-mono-num text-slate-900 mt-1 block">
+              {toBnNumber(totalStockUnits)}
+            </span>
+            <span className="text-[11px] text-slate-500 mt-0.5 block">
+              {toBnNumber(activeProducts.length)} {'unique products'}
+            </span>
+          </div>
+          <Module2DIcon moduleId="inventory" size={34} />
         </div>
 
-        <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs">
-          <span className="text-xs text-slate-500 block">{'Total Cost Value'}</span>
-          <span className="text-xl md:text-2xl font-bold font-mono-num text-slate-900 mt-1 block">
-            {formatCurrency(totalCostValuation, lang)}
-          </span>
-          <span className="text-[11px] text-slate-500 mt-0.5 block">
-            {'Invested inventory capital'}
-          </span>
+        <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs flex items-start justify-between gap-2">
+          <div>
+            <span className="text-xs text-slate-500 block">{'Total Cost Value'}</span>
+            <span className="text-xl md:text-2xl font-bold font-mono-num text-slate-900 mt-1 block">
+              {formatCurrency(totalCostValuation, lang)}
+            </span>
+            <span className="text-[11px] text-slate-500 mt-0.5 block">
+              {'Invested inventory capital'}
+            </span>
+          </div>
+          <Module2DIcon moduleId="purchases" size={34} />
         </div>
 
-        <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs">
-          <span className="text-xs text-slate-500 block">{'Total Retail Value'}</span>
-          <span className="text-xl md:text-2xl font-bold font-mono-num text-emerald-700 mt-1 block">
-            {formatCurrency(totalRetailValuation, lang)}
-          </span>
-          <span className="text-[11px] text-emerald-600 mt-0.5 block">
-            {'Potential sales turnover'}
-          </span>
+        <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs flex items-start justify-between gap-2">
+          <div>
+            <span className="text-xs text-slate-500 block">{'Total Retail Value'}</span>
+            <span className="text-xl md:text-2xl font-bold font-mono-num text-emerald-700 mt-1 block">
+              {formatCurrency(totalRetailValuation, lang)}
+            </span>
+            <span className="text-[11px] text-emerald-600 mt-0.5 block">
+              {'Potential sales turnover'}
+            </span>
+          </div>
+          <Module2DIcon moduleId="sales" size={34} />
         </div>
 
-        <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs">
-          <span className="text-xs text-slate-500 block">{'Potential Margin'}</span>
-          <span className="text-xl md:text-2xl font-bold font-mono-num text-emerald-600 mt-1 block">
-            {formatCurrency(potentialProfit, lang)}
-          </span>
-          <span className="text-[11px] text-slate-500 mt-0.5 block">
-            {'Gross expected margin'}
-          </span>
+        <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs flex items-start justify-between gap-2">
+          <div>
+            <span className="text-xs text-slate-500 block">{'Potential Margin'}</span>
+            <span className="text-xl md:text-2xl font-bold font-mono-num text-emerald-600 mt-1 block">
+              {formatCurrency(potentialProfit, lang)}
+            </span>
+            <span className="text-[11px] text-slate-500 mt-0.5 block">
+              {'Gross expected margin'}
+            </span>
+          </div>
+          <Module2DIcon moduleId="reports" size={34} />
         </div>
       </div>
 
       {/* Action Bar */}
       <div className="bg-white rounded-xl border border-slate-200 p-3 shadow-xs flex flex-wrap items-center justify-between gap-3 text-xs">
         {/* View Switcher */}
-        <div className="flex items-center gap-2">
-          <div className="flex bg-slate-100 p-0.5 rounded-lg">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap bg-slate-100 p-0.5 rounded-lg">
             <button
               onClick={() => setActiveTab('stock')}
               className={`px-3 py-1.5 rounded-md font-medium transition-colors ${
@@ -239,7 +252,7 @@ export const InventoryView: React.FC = () => {
           </div>
 
           {activeTab === 'stock' && (
-            <div className="flex items-center gap-1">
+            <div className="flex flex-wrap items-center gap-1">
               <button
                 onClick={() => setFilterType('all')}
                 className={`px-2.5 py-1 rounded-md border ${
@@ -308,10 +321,60 @@ export const InventoryView: React.FC = () => {
         </div>
       </div>
 
-      {/* Main Stock Table */}
+      {/* Main Stock View: Mobile Cards + Tablet/Desktop Table */}
       {activeTab === 'stock' ? (
         <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
-          <div className="overflow-x-auto">
+          {/* Mobile Card View */}
+          <div className="md:hidden divide-y divide-slate-100">
+            {displayedProducts.map(p => {
+              const isOut = p.currentStock <= 0;
+              const isLow = p.currentStock > 0 && p.currentStock <= p.minStockAlert;
+              const valuation = p.currentStock * p.purchasePrice;
+              return (
+                <div key={`mob-${p.id}`} className="p-3.5 space-y-2 text-xs">
+                  <div className="flex items-start justify-between gap-2.5">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <ProductThumbnail src={resolveProductImage(p)} alt={p.name} size="xs" />
+                      <div className="min-w-0">
+                        <div className="font-bold text-slate-900 truncate">{p.name}</div>
+                        <div className="text-[11px] font-mono text-slate-500">{p.code}</div>
+                      </div>
+                    </div>
+                    <span
+                      className={`shrink-0 text-[10px] font-semibold px-2 py-0.5 rounded-md ${
+                        isOut ? 'bg-rose-50 text-rose-700' : isLow ? 'bg-amber-50 text-amber-700' : 'bg-emerald-50 text-emerald-700'
+                      }`}
+                    >
+                      {isOut ? 'Out of Stock' : isLow ? 'Low Stock' : 'Normal'}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2 pt-2 border-t border-slate-100">
+                    <div>
+                      <span className="block text-[10px] text-slate-500">Stock</span>
+                      <span className="font-mono-num font-bold text-slate-900">
+                        {toBnNumber(p.currentStock)} {p.unit}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="block text-[10px] text-slate-500">Unit Cost</span>
+                      <span className="font-mono-num font-semibold text-slate-700">
+                        {formatCurrency(p.purchasePrice, lang)}
+                      </span>
+                    </div>
+                    <div className="text-right">
+                      <span className="block text-[10px] text-slate-500">Valuation</span>
+                      <span className="font-mono-num font-bold text-slate-900">
+                        {formatCurrency(valuation, lang)}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Tablet & Desktop Table View */}
+          <div className="hidden md:block overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
                 <tr>
@@ -383,9 +446,37 @@ export const InventoryView: React.FC = () => {
           </div>
         </div>
       ) : (
-        /* Stock Movements Audit Log */
+        /* Stock Movements Audit Log: Mobile Cards + Tablet/Desktop Table */
         <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
-          <div className="overflow-x-auto">
+          <div className="md:hidden divide-y divide-slate-100">
+            {stockMovements.map(sm => (
+              <div key={`mob-${sm.id}`} className="p-3.5 space-y-1.5 text-xs">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="font-bold text-slate-900 truncate">{sm.productName}</div>
+                    <div className="text-[11px] text-slate-500 capitalize">
+                      {formatDate(sm.date, lang)} · {sm.type.replace('_', ' ')}
+                    </div>
+                  </div>
+                  <div className="text-right shrink-0">
+                    <span className={`font-mono-num font-bold block ${sm.quantity >= 0 ? 'text-emerald-700' : 'text-rose-700'}`}>
+                      {sm.quantity >= 0 ? `+${toBnNumber(sm.quantity)}` : toBnNumber(sm.quantity)}
+                    </span>
+                    <span className="text-[10px] text-slate-500 font-mono-num">
+                      Bal: {toBnNumber(sm.newStock)}
+                    </span>
+                  </div>
+                </div>
+                {(sm.reference || sm.note) && (
+                  <p className="text-[11px] text-slate-600 truncate">
+                    {sm.reference ? `${sm.reference} · ` : ''}{sm.note}
+                  </p>
+                )}
+              </div>
+            ))}
+          </div>
+
+          <div className="hidden md:block overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
                 <tr>
@@ -429,10 +520,10 @@ export const InventoryView: React.FC = () => {
 
       {/* Stock Adjustment Modal */}
       {showAdjustmentModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs overflow-y-auto">
           <form
             onSubmit={handleAdjustSubmit}
-            className="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-md p-5 space-y-4"
+            className="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-md max-h-[90dvh] overflow-y-auto my-auto p-5 space-y-4"
           >
             <div className="flex items-center justify-between border-b pb-2">
               <h3 className="font-bold text-sm text-slate-900 flex items-center gap-2">
@@ -529,10 +620,10 @@ export const InventoryView: React.FC = () => {
 
       {/* Stock Transfer Modal */}
       {showTransferModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs overflow-y-auto">
           <form
             onSubmit={handleTransferSubmit}
-            className="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-md p-5 space-y-4"
+            className="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-md max-h-[90dvh] overflow-y-auto my-auto p-5 space-y-4"
           >
             <div className="flex items-center justify-between border-b pb-2">
               <h3 className="font-bold text-sm text-slate-900 flex items-center gap-2">

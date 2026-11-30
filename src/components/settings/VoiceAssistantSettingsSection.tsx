@@ -20,6 +20,7 @@ import {
   saveUserPreferencesToSupabase,
 } from '../../utils/userPreferencesService';
 import { isSupabaseConfigured } from '../../lib/supabase';
+import { Module2DIcon } from '../icons/Protiva2DIcons';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -208,18 +209,21 @@ export const VoiceAssistantSettingsSection: React.FC = () => {
     >
       {/* Header + Master ON/OFF Toggle */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-200 dark:border-[#1F3158]">
-        <div>
-          <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
-            {voiceSettings.enabled ? (
-              <Volume2 className="w-4 h-4 text-[#087F8C]" />
-            ) : (
-              <VolumeX className="w-4 h-4 text-slate-400" />
-            )}
-            <span>Voice Assistant (Free Browser Speech)</span>
-          </h3>
-          <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-            Instant spoken notifications for POS cart, stock alerts, sale completion, invoices &amp; purchase entries using your browser&apos;s built-in voice engine.
-          </p>
+        <div className="flex items-start gap-3">
+          <Module2DIcon moduleId="voice-assistant" size="header" />
+          <div>
+            <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+              <span>Voice Assistant (Free Browser Speech)</span>
+              {!voiceSettings.enabled && (
+                <span className="text-[10px] font-semibold px-2 py-0.5 rounded-md bg-slate-100 dark:bg-[#162344] text-slate-500 dark:text-slate-400">
+                  Muted
+                </span>
+              )}
+            </h3>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+              Instant spoken notifications for POS cart, stock alerts, sale completion, invoices &amp; purchase entries using your browser&apos;s built-in voice engine.
+            </p>
+          </div>
         </div>
 
         <div className="flex items-center gap-2.5 shrink-0">

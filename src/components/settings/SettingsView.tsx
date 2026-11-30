@@ -29,6 +29,7 @@ import { VoiceAssistantSettingsSection } from './VoiceAssistantSettingsSection';
 import { belowFloorService } from '../../services/belowFloorService';
 import { isValidUuid } from '../../lib/supabase';
 import { isSalesmanOrCashierRole, normalizeRoleKey, roleKeyToLegacyUserRole } from '../../utils/rbacDefaults';
+import { Module2DIcon } from '../icons/Protiva2DIcons';
 import {
   Settings,
   Save,
@@ -402,7 +403,7 @@ export const SettingsView: React.FC = () => {
       setPrinterSettings(syncedPrinter);
       showFeedback('success', 'Settings saved and synchronized.');
     } else if (!result.skippedDuplicate) {
-      showFeedback('error', result.error?.message || 'Failed to save settings to database.');
+      showFeedback('error', result.error || 'Failed to save settings to database.');
     }
   };
 
@@ -676,16 +677,16 @@ export const SettingsView: React.FC = () => {
       {/* Header & Section Filter Tabs */}
       <div className="bg-white dark:bg-[#101B35] rounded-xl border border-slate-200 dark:border-[#1F3158] p-4 sm:p-5 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div>
-            <h2 className="text-lg font-bold text-slate-900 dark:text-white tracking-tight flex items-center gap-2.5">
-              <span className="p-1.5 rounded-[8px] bg-[#087F8C]/15 text-[#087F8C]">
-                <Settings className="w-5 h-5" />
-              </span>
-              <span>Settings &amp; Store Control Center</span>
-            </h2>
-            <p className="text-xs text-slate-600 dark:text-slate-400 mt-1">
-              Manage multi-store accounts, shop profile &amp; invoice headers, advanced operations, and cloud sync &amp; backups.
-            </p>
+          <div className="flex items-start gap-3">
+            <Module2DIcon moduleId="settings" size="header" />
+            <div>
+              <h2 className="text-lg font-bold text-slate-900 dark:text-white tracking-tight">
+                Settings &amp; Store Control Center
+              </h2>
+              <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
+                Manage multi-store accounts, shop profile &amp; invoice headers, advanced operations, and cloud sync &amp; backups.
+              </p>
+            </div>
           </div>
 
           {feedback && (
@@ -759,7 +760,7 @@ export const SettingsView: React.FC = () => {
           </div>
 
           {/* Active Store Information Summary */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 py-3 border-b border-slate-200 dark:border-[#1F3158]">
+          <div className="grid grid-cols-1 sm:grid-cols-2 min-[1200px]:grid-cols-4 gap-4 py-3 border-b border-slate-200 dark:border-[#1F3158]">
             <div>
               <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">Active Store</div>
               <div className="text-sm font-bold text-slate-900 dark:text-white mt-0.5 truncate">
@@ -827,8 +828,111 @@ export const SettingsView: React.FC = () => {
                 )}
               </div>
             ) : (
-              <div className="overflow-x-auto border border-slate-200 dark:border-[#1F3158] rounded-xl">
-                <table className="w-full text-left border-collapse min-w-[640px]">
+              <>
+                {/* Mobile Store Cards (<768px) */}
+                <div className="md:hidden space-y-2.5">
+                  {storesList.map(store => {
+                    const isCurrent = store.businessId === activeBusinessId || (!activeBusinessId && storesList.length === 1);
+                    const ownerOrAdmin =
+                      isPlatformAdmin ||
+                      store.roleLevel === 'OWNER' ||
+                      store.roleLevel === 'ADMIN' ||
+                      store.role.toLowerCase() === 'owner' ||
+                      store.role.toLowerCase() === 'admin';
+                    const canDeleteThis = isSupabaseConfigured && ownerOrAdmin && storesList.length > 1;
+
+                    return (
+                      <div
+                        key={store.businessId}
+                        className={`p-3.5 rounded-xl border space-y-2.5 text-xs ${
+                          isCurrent
+                            ? 'bg-[#087F8C]/5 dark:bg-[#087F8C]/10 border-[#087F8C]/40'
+                            : 'bg-slate-50/70 dark:bg-[#0B1428] border-slate-200 dark:border-[#1F3158]'
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="font-bold text-slate-900 dark:text-white">{store.businessName}</span>
+                              {isCurrent && (
+                                <span className="text-[10px] font-bold text-[#087F8C] dark:text-[#5EEAD4]">· Active</span>
+                              )}
+                            </div>
+                            <div className="text-[10px] font-mono text-slate-500 dark:text-slate-400 truncate">
+                              {store.businessId}
+                            </div>
+                          </div>
+                          <span
+                            className={`capitalize font-bold text-[11px] shrink-0 ${
+                              store.businessStatus === 'suspended'
+                                ? 'text-rose-600 dark:text-rose-400'
+                                : 'text-emerald-600 dark:text-emerald-400'
+                            }`}
+                          >
+                            {store.businessStatus || 'active'}
+                          </span>
+                        </div>
+
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600 dark:text-slate-300">
+                          <span className="capitalize">
+                            {store.businessType} · <strong>{store.roleLevel || store.role}</strong>
+                          </span>
+                          <span className="font-semibold text-slate-800 dark:text-slate-200">
+                            {store.planName || store.planCode || 'Free Trial'}
+                          </span>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                          {isCurrent ? (
+                            <span className="px-2.5 py-1.5 rounded-lg bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/30 font-semibold text-[11px]">
+                              Active Store
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => switchBusiness(store.businessId)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#101B35] hover:bg-[#1B2C52] text-white border border-slate-700 font-semibold text-[11px] cursor-pointer"
+                            >
+                              <ArrowRightLeft className="w-3 h-3 text-[#D6AD60]" />
+                              <span>Switch Active Store</span>
+                            </button>
+                          )}
+                          {ownerOrAdmin && (
+                            <button
+                              type="button"
+                              onClick={() => handleOpenEditStore(store.businessId)}
+                              disabled={loadingStoreEdit === store.businessId}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-[#162344] text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-[#2A3F6D] font-semibold text-[11px] cursor-pointer disabled:opacity-60"
+                            >
+                              <Edit3 className="w-3 h-3" />
+                              <span>{loadingStoreEdit === store.businessId ? 'Loading...' : 'Edit Store'}</span>
+                            </button>
+                          )}
+                          {ownerOrAdmin && (
+                            <button
+                              type="button"
+                              disabled={!canDeleteThis}
+                              onClick={() => {
+                                setDeleteTargetStore({
+                                  businessId: store.businessId,
+                                  businessName: store.businessName,
+                                });
+                                setDeleteConfirmInput('');
+                              }}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-50 dark:bg-rose-500/10 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-500/30 font-semibold text-[11px] cursor-pointer disabled:opacity-45"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                              <span>Delete</span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <div className="hidden md:block overflow-x-auto border border-slate-200 dark:border-[#1F3158] rounded-xl">
+                  <table className="w-full text-left border-collapse min-w-[640px]">
                   <thead>
                     <tr className="bg-slate-50 dark:bg-[#0B1428] border-b border-slate-200 dark:border-[#1F3158] text-[11px] font-semibold text-slate-600 dark:text-slate-400">
                       <th className="py-2.5 px-3.5">Store Name</th>
@@ -953,7 +1057,8 @@ export const SettingsView: React.FC = () => {
                     })}
                   </tbody>
                 </table>
-              </div>
+                </div>
+              </>
             )}
           </div>
         </section>
@@ -1191,10 +1296,10 @@ export const SettingsView: React.FC = () => {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+                <div className="grid grid-cols-1 min-[1200px]:grid-cols-12 gap-4 items-start">
                   <fieldset
                     disabled={!canEditSettings}
-                    className="lg:col-span-7 space-y-3.5 disabled:opacity-60"
+                    className="min-[1200px]:col-span-7 min-w-0 space-y-3.5 disabled:opacity-60"
                   >
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <label className="flex items-center justify-between gap-3 p-3 rounded-lg bg-white dark:bg-[#101B35] border border-slate-200 dark:border-[#1F3158] cursor-pointer">
@@ -1316,7 +1421,7 @@ export const SettingsView: React.FC = () => {
                   </fieldset>
 
                   {/* Live Mini Invoice Preview */}
-                  <div className="lg:col-span-5">
+                  <div className="min-[1200px]:col-span-5 min-w-0">
                     <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1.5 flex items-center justify-between">
                       <span>Live Watermark Preview</span>
                       <span className="uppercase font-mono text-[10px] text-slate-400">
@@ -1442,7 +1547,7 @@ export const SettingsView: React.FC = () => {
               </div>
 
               {/* POS, Tax & Category Configuration */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 min-[1200px]:grid-cols-4 gap-3.5">
                 <div>
                   <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">
                     VAT / Tax Rate (%)
@@ -1512,7 +1617,7 @@ export const SettingsView: React.FC = () => {
               </div>
 
               {/* Costing, Margin & Authorization Rules */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 min-[1200px]:grid-cols-4 gap-3.5">
                 <div>
                   <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">
                     Currency Format
@@ -1660,7 +1765,7 @@ export const SettingsView: React.FC = () => {
                 </div>
 
                 <fieldset disabled={!canEditSettings} className="space-y-4 disabled:opacity-60">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 min-[1200px]:grid-cols-4 gap-3.5">
                     <div>
                       <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">
                         Invoice Orientation
@@ -1998,7 +2103,7 @@ export const SettingsView: React.FC = () => {
           )}
 
           {/* Connection, Sync Status & Last Sync Info */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 py-3 border-b border-slate-200 dark:border-[#1F3158]">
+          <div className="grid grid-cols-1 sm:grid-cols-2 min-[1200px]:grid-cols-4 gap-4 py-3 border-b border-slate-200 dark:border-[#1F3158]">
             <div>
               <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">Connection Status</div>
               <div className="flex items-center gap-1.5 font-bold text-sm mt-1">
@@ -2228,8 +2333,8 @@ export const SettingsView: React.FC = () => {
 
       {/* EDIT STORE MODAL */}
       {editingStore && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-[#101B35] border border-slate-200 dark:border-[#1F3158] rounded-2xl w-full max-w-xl max-h-[90vh] overflow-y-auto shadow-2xl">
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+          <div className="bg-white dark:bg-[#101B35] border border-slate-200 dark:border-[#1F3158] rounded-2xl w-full max-w-xl max-h-[90dvh] overflow-y-auto my-auto shadow-2xl">
             <div className="px-5 py-4 border-b border-slate-200 dark:border-[#1F3158] flex items-center justify-between">
               <div>
                 <h4 className="text-sm font-bold text-slate-900 dark:text-white">Edit Store Information</h4>
@@ -2404,8 +2509,8 @@ export const SettingsView: React.FC = () => {
 
       {/* DELETE STORE CONFIRMATION MODAL */}
       {deleteTargetStore && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-[#101B35] border border-slate-200 dark:border-[#1F3158] rounded-2xl w-full max-w-md shadow-2xl p-5 space-y-4 text-xs">
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+          <div className="bg-white dark:bg-[#101B35] border border-slate-200 dark:border-[#1F3158] rounded-2xl w-full max-w-md max-h-[90dvh] overflow-y-auto my-auto shadow-2xl p-5 space-y-4 text-xs">
             <div className="flex items-start gap-3">
               <div className="w-10 h-10 rounded-xl bg-rose-500/15 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0">
                 <AlertTriangle className="w-5 h-5" />
@@ -2457,8 +2562,8 @@ export const SettingsView: React.FC = () => {
 
       {/* RESET DEMO DATA CONFIRMATION MODAL */}
       {confirmDemoResetOpen && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-[#101B35] border border-slate-200 dark:border-[#1F3158] rounded-2xl w-full max-w-md shadow-2xl p-5 space-y-4 text-xs">
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+          <div className="bg-white dark:bg-[#101B35] border border-slate-200 dark:border-[#1F3158] rounded-2xl w-full max-w-md max-h-[90dvh] overflow-y-auto my-auto shadow-2xl p-5 space-y-4 text-xs">
             <div className="flex items-start gap-3">
               <div className="w-10 h-10 rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
                 <RotateCcw className="w-5 h-5" />

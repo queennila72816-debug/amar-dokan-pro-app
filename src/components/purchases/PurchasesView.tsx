@@ -9,6 +9,7 @@ import { ComboboxOption, SearchableCombobox } from '../common/SearchableCombobox
 import { ProductThumbnail } from '../common/ProductThumbnail';
 import { resolveProductImage } from '../../utils/productImageResolver';
 import { speakVoiceEvent } from '../../utils/voiceAssistant';
+import { Module2DIcon } from '../icons/Protiva2DIcons';
 import {
   Truck,
   Plus,
@@ -319,16 +320,16 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({ isAddModalOpen: pr
     <div className="space-y-4">
       {/* Top Header */}
       <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-3">
-        <div>
-          <h2 className="text-lg font-bold text-slate-900 tracking-tight flex items-center gap-2">
-            <span className="p-1.5 rounded-[8px] bg-[#4169E1]/15 text-[#4169E1]">
-              <Truck className="w-5 h-5" />
-            </span>
-            <span>{'Purchase Invoices'}</span>
-          </h2>
-          <p className="text-xs text-slate-600 mt-0.5">
-            {'Receiving purchases automatically increments stock & logs supplier dues'}
-          </p>
+        <div className="flex items-center gap-3">
+          <Module2DIcon moduleId="purchases" size="header" />
+          <div>
+            <h2 className="text-lg font-bold text-slate-900 tracking-tight">
+              {'Purchase Invoices'}
+            </h2>
+            <p className="text-xs text-slate-600 mt-0.5">
+              {'Receiving purchases automatically increments stock & logs supplier dues'}
+            </p>
+          </div>
         </div>
 
         <button
@@ -354,9 +355,69 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({ isAddModalOpen: pr
         </div>
       </div>
 
-      {/* Purchases Table */}
+      {/* Purchases: Mobile Cards + Tablet/Desktop Table */}
       <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
-        <div className="overflow-x-auto">
+        {/* Mobile Card View */}
+        <div className="md:hidden divide-y divide-slate-100">
+          {filteredPurchases.map(purchase => (
+            <div key={`mob-${purchase.id}`} className="p-3.5 space-y-2.5 text-xs">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="font-mono font-bold text-slate-900">{purchase.invoiceNumber}</div>
+                  <div className="font-semibold text-slate-800 truncate mt-0.5">{purchase.supplierName}</div>
+                  <div className="text-[11px] text-slate-500">
+                    {formatDate(purchase.date, lang)} · {toBnNumber(purchase.items.length)} items · <span className="capitalize">{purchase.paymentMethod}</span>
+                  </div>
+                </div>
+                <div className="text-right shrink-0">
+                  <span className="font-mono-num font-bold text-sm text-slate-900 block">
+                    {formatCurrency(purchase.total, lang)}
+                  </span>
+                  {purchase.due > 0 && (
+                    <span className="font-mono-num text-[11px] font-bold text-rose-700">
+                      Due: {formatCurrency(purchase.due, lang)}
+                    </span>
+                  )}
+                </div>
+              </div>
+              <div className="flex items-center justify-end gap-1.5 pt-2 border-t border-slate-100">
+                <button
+                  onClick={() => setSelectedPurchase(purchase)}
+                  className="min-h-[38px] px-3 inline-flex items-center gap-1 text-slate-700 bg-slate-100 rounded-lg font-semibold cursor-pointer"
+                >
+                  <Eye className="w-3.5 h-3.5" />
+                  <span>View</span>
+                </button>
+                {canEditPurchase && (
+                  <button
+                    onClick={() => handleOpenEdit(purchase)}
+                    className="min-w-[38px] min-h-[38px] inline-flex items-center justify-center text-slate-700 bg-slate-100 rounded-lg cursor-pointer"
+                    aria-label={`Edit purchase ${purchase.invoiceNumber}`}
+                  >
+                    <Edit2 className="w-3.5 h-3.5" />
+                  </button>
+                )}
+                {canDeletePurchase && (
+                  <button
+                    onClick={() => setPurchaseToDelete(purchase)}
+                    className="min-w-[38px] min-h-[38px] inline-flex items-center justify-center text-rose-600 bg-rose-50 border border-rose-200 rounded-lg cursor-pointer"
+                    aria-label={`Delete purchase ${purchase.invoiceNumber}`}
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+            </div>
+          ))}
+          {filteredPurchases.length === 0 && (
+            <div className="py-10 text-center text-slate-400 text-xs">
+              {'No purchase records found.'}
+            </div>
+          )}
+        </div>
+
+        {/* Tablet & Desktop Table View */}
+        <div className="hidden md:block overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
               <tr>
@@ -452,8 +513,8 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({ isAddModalOpen: pr
 
       {/* New Purchase Modal */}
       {isModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs overflow-y-auto">
-          <div className="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-2xl overflow-hidden my-6">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs overflow-y-auto">
+          <div className="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-2xl overflow-hidden my-auto">
             <div className="p-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
               <h3 className="font-bold text-sm md:text-base text-slate-900 flex items-center gap-2">
                 <Truck className="w-5 h-5 text-[#4169E1]" />
@@ -520,7 +581,7 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({ isAddModalOpen: pr
                       });
                     return (
                       <div key={idx} className="grid grid-cols-12 gap-2 items-center bg-white p-2 rounded-lg border border-slate-200">
-                        <div className="col-span-5 flex items-center gap-2 min-w-0">
+                        <div className="col-span-12 sm:col-span-5 flex items-center gap-2 min-w-0">
                           <ProductThumbnail
                             src={thumbSrc}
                             alt={item.productName || 'Product'}
@@ -539,7 +600,7 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({ isAddModalOpen: pr
                           </div>
                         </div>
 
-                      <div className="col-span-2">
+                      <div className="col-span-4 sm:col-span-2">
                         <input
                           type="number"
                           min="1"
@@ -550,7 +611,7 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({ isAddModalOpen: pr
                         />
                       </div>
 
-                      <div className="col-span-2">
+                      <div className="col-span-4 sm:col-span-2">
                         <input
                           type="number"
                           min="0"
@@ -561,11 +622,11 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({ isAddModalOpen: pr
                         />
                       </div>
 
-                      <div className="col-span-2 text-right font-mono-num font-bold text-slate-900">
+                      <div className="col-span-3 sm:col-span-2 text-right font-mono-num font-bold text-slate-900">
                         {formatCurrency(item.total, lang)}
                       </div>
 
-                      <div className="col-span-1 text-center">
+                      <div className="col-span-1 text-right sm:text-center">
                         {items.length > 1 && (
                           <button
                             type="button"
@@ -587,7 +648,7 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({ isAddModalOpen: pr
                 <span className="text-[11px] font-bold text-slate-800 block">
                   Direct Purchase Costs (Landed Cost Allocation)
                 </span>
-                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2">
                   <div>
                     <label className="block text-[10px] font-medium text-slate-600 mb-1">{'Discount (৳)'}</label>
                     <input
@@ -641,7 +702,7 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({ isAddModalOpen: pr
                 </div>
 
                 {/* Landed Cost Breakdown Alert Box */}
-                <div className="p-2.5 bg-emerald-50 border border-emerald-200 rounded-xl flex items-center justify-between text-xs">
+                <div className="p-2.5 bg-emerald-50 border border-emerald-200 rounded-xl flex flex-wrap items-center justify-between gap-2 text-xs">
                   <div>
                     <span className="font-bold text-emerald-900 block">
                       Total Landed Batch Cost: {formatCurrency(landedCost, lang)}
@@ -729,8 +790,8 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({ isAddModalOpen: pr
 
       {/* View Purchase Modal */}
       {selectedPurchase && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
-          <div className="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-lg p-5 space-y-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs overflow-y-auto">
+          <div className="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-lg max-h-[90dvh] overflow-y-auto my-auto p-4 sm:p-5 space-y-4">
             <div className="flex items-center justify-between border-b pb-2">
               <div className="flex items-center gap-2">
                 <div className="w-8 h-8 rounded-full bg-emerald-100 flex items-center justify-center text-emerald-600">
@@ -785,8 +846,8 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({ isAddModalOpen: pr
                 <span className="font-medium text-slate-900 capitalize">{selectedPurchase.paymentMethod}</span>
               </div>
 
-              <div className="border rounded-lg overflow-hidden">
-                <table className="w-full text-left text-xs">
+              <div className="border rounded-lg overflow-x-auto">
+                <table className="w-full min-w-[420px] text-left text-xs">
                   <thead className="bg-slate-50 border-b text-slate-600">
                     <tr>
                       <th className="p-2 font-semibold">{'Item'}</th>
@@ -901,8 +962,8 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({ isAddModalOpen: pr
 
       {/* Delete Purchase Confirmation Modal */}
       {purchaseToDelete && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
-          <div className="bg-white rounded-2xl shadow-xl border border-rose-200 w-full max-w-md p-5 space-y-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs overflow-y-auto">
+          <div className="bg-white rounded-2xl shadow-xl border border-rose-200 w-full max-w-md max-h-[90dvh] overflow-y-auto my-auto p-4 sm:p-5 space-y-4">
             <div className="flex items-center justify-between border-b pb-2">
               <div className="flex items-center gap-2">
                 <div className="w-8 h-8 rounded-full bg-rose-100 flex items-center justify-center text-rose-600">

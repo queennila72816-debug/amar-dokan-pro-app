@@ -60,10 +60,10 @@ export const OfflineSyncModal: React.FC = () => {
   };
 
   return (
-    <div className="fixed inset-0 z-[70] bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
-      <div className="w-full max-w-5xl max-h-[90vh] bg-white dark:bg-[#101B3F] text-slate-900 dark:text-white rounded-2xl border border-slate-200 dark:border-[#243B70] shadow-2xl flex flex-col overflow-hidden">
+    <div className="fixed inset-0 z-[70] bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-4">
+      <div className="w-full max-w-5xl max-h-[92dvh] bg-white dark:bg-[#101B3F] text-slate-900 dark:text-white rounded-2xl border border-slate-200 dark:border-[#243B70] shadow-2xl flex flex-col overflow-hidden">
         {/* Header */}
-        <div className="px-5 py-4 bg-[#101B3F] text-white border-b border-[#FF9D32]/30 flex flex-wrap items-center justify-between gap-3">
+        <div className="px-4 sm:px-5 py-3.5 sm:py-4 bg-[#101B3F] text-white border-b border-[#FF9D32]/30 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <div
               className={`w-10 h-10 rounded-xl flex items-center justify-center border ${
@@ -86,7 +86,7 @@ export const OfflineSyncModal: React.FC = () => {
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={handleSyncAll}
@@ -155,8 +155,93 @@ export const OfflineSyncModal: React.FC = () => {
               </p>
             </div>
           ) : (
-            <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-[#243B70]">
-              <table className="w-full text-left border-collapse text-xs">
+            <>
+              {/* Mobile Cards (<768px) */}
+              <div className="md:hidden space-y-2.5">
+                {offlineQueue.map(entry => {
+                  const hasConflicts = Array.isArray(entry.conflicts) && entry.conflicts.length > 0;
+                  return (
+                    <div
+                      key={entry.offlineTxId}
+                      className="p-3.5 rounded-xl border border-slate-200 dark:border-[#243B70] bg-slate-50/50 dark:bg-[#0B1430] space-y-2 text-xs"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="font-bold text-[#101B3F] dark:text-[#FF9D32]">{entry.invoiceNumber}</div>
+                          <div className="font-mono text-[10px] text-slate-500 truncate">{entry.offlineTxId}</div>
+                        </div>
+                        <div className="text-right shrink-0">
+                          <div className="font-extrabold font-mono-num">{formatCurrency(entry.totalAmount)}</div>
+                          {entry.syncStatus === 'synced' && (
+                            <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-600 dark:text-emerald-300">
+                              <CheckCircle2 className="w-3 h-3" /> Synced
+                            </span>
+                          )}
+                          {entry.syncStatus === 'pending' && (
+                            <span className="inline-flex items-center gap-1 text-[10px] font-bold text-orange-600 dark:text-orange-300">
+                              <Clock className="w-3 h-3" /> Pending
+                            </span>
+                          )}
+                          {entry.syncStatus === 'syncing' && (
+                            <span className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-600 dark:text-amber-300">
+                              <RefreshCw className="w-3 h-3 animate-spin" /> Syncing
+                            </span>
+                          )}
+                          {entry.syncStatus === 'failed' && (
+                            <span className="inline-flex items-center gap-1 text-[10px] font-bold text-rose-600 dark:text-rose-300">
+                              <AlertTriangle className="w-3 h-3" /> Failed
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                      <div className="text-[11px] text-slate-500 dark:text-slate-300">
+                        {formatDate(entry.createdAt)} · By {entry.createdBy}
+                      </div>
+                      {entry.errorDetails && (
+                        <div className="p-2 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800/50 text-[11px] text-rose-700 dark:text-rose-300 break-words">
+                          {entry.errorDetails}
+                        </div>
+                      )}
+                      <div className="flex flex-wrap items-center justify-end gap-1.5 pt-1">
+                        {entry.syncStatus !== 'synced' && (
+                          <button
+                            type="button"
+                            disabled={!isOnline || isOfflineSyncing || busyId === entry.offlineTxId}
+                            onClick={() => handleRetrySingle(entry.offlineTxId, false)}
+                            className="px-3 py-1.5 rounded-lg bg-[#087F8C] text-white font-bold disabled:opacity-40 cursor-pointer"
+                          >
+                            {busyId === entry.offlineTxId ? 'Retrying...' : 'Retry'}
+                          </button>
+                        )}
+                        {hasConflicts && isAdmin && entry.syncStatus !== 'synced' && (
+                          <button
+                            type="button"
+                            disabled={!isOnline || isOfflineSyncing || busyId === entry.offlineTxId}
+                            onClick={() => handleRetrySingle(entry.offlineTxId, true)}
+                            className="px-2.5 py-1.5 rounded-lg bg-amber-500 text-slate-950 font-bold disabled:opacity-40 cursor-pointer"
+                          >
+                            Force Sync
+                          </button>
+                        )}
+                        {isAdmin && entry.syncStatus !== 'syncing' && (
+                          <button
+                            type="button"
+                            onClick={() => discardOfflineSale(entry.offlineTxId)}
+                            title="Remove queued item"
+                            className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Tablet & Desktop Queue Table */}
+              <div className="hidden md:block overflow-x-auto rounded-xl border border-slate-200 dark:border-[#243B70]">
+                <table className="w-full text-left border-collapse text-xs">
                 <thead>
                   <tr className="bg-slate-100 dark:bg-[#162552] text-slate-600 dark:text-slate-300 uppercase tracking-wider text-[10.5px]">
                     <th className="py-2.5 px-3 font-bold">Offline Transaction ID</th>
@@ -275,7 +360,8 @@ export const OfflineSyncModal: React.FC = () => {
                   })}
                 </tbody>
               </table>
-            </div>
+              </div>
+            </>
           )}
         </div>
       </div>

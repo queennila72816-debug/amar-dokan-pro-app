@@ -14,6 +14,7 @@ import {
   getExpenseStaffDisplay,
   parseYearMonth,
 } from '../../utils/expenseHelpers';
+import { Module2DIcon } from '../icons/Protiva2DIcons';
 import {
   TrendingUp,
   Download,
@@ -577,12 +578,10 @@ export const ReportsView: React.FC = () => {
             />
           )}
           <div>
-            <div className="flex items-center gap-2 flex-wrap">
-              <h2 className="text-lg font-bold text-slate-900 tracking-tight flex items-center gap-2">
-                <span className="p-1.5 rounded-[8px] bg-[#101B3F] text-[#FF9D32]">
-                  <TrendingUp className="w-4 h-4" />
-                </span>
-                <span>{'Profit/Loss & Financial Reports'}</span>
+            <div className="flex items-center gap-2.5 flex-wrap">
+              <Module2DIcon moduleId="reports" size="header" />
+              <h2 className="text-lg font-bold text-slate-900 tracking-tight">
+                {'Profit/Loss & Financial Reports'}
               </h2>
               <span className="text-[11px] font-bold px-2 py-0.5 rounded-[6px] bg-[#101B3F]/10 text-[#101B3F] dark:bg-[#FF9D32]/15 dark:text-[#FF9D32] border border-[#FF9D32]/35">
                 {biz.shopName}
@@ -597,7 +596,7 @@ export const ReportsView: React.FC = () => {
 
         <div className="flex flex-wrap items-center gap-2 text-xs">
           {/* Date Range Selector */}
-          <div className="flex bg-slate-100 p-0.5 rounded-lg">
+          <div className="flex flex-wrap bg-slate-100 p-0.5 rounded-lg gap-0.5">
             <button
               onClick={() => setDateRange('today')}
               className={`px-2.5 py-1.5 rounded-md font-medium transition-colors ${
@@ -663,7 +662,7 @@ export const ReportsView: React.FC = () => {
       </div>
 
       {/* P&L Key Summary Cards */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+      <div className="grid grid-cols-2 min-[1200px]:grid-cols-4 gap-3">
         <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs">
           <span className="text-xs text-slate-500 block">{'Total Revenue'}</span>
           <span className="text-xl md:text-2xl font-bold font-mono-num text-slate-900 mt-1 block">
@@ -708,7 +707,7 @@ export const ReportsView: React.FC = () => {
       </div>
 
       {/* Sub Tab Navigation */}
-      <div className="flex items-center gap-1.5 border-b border-slate-200 pb-2 text-xs font-semibold">
+      <div className="flex flex-wrap items-center gap-1.5 border-b border-slate-200 pb-2 text-xs font-semibold">
         <button
           onClick={() => setReportTab('pnl')}
           className={`px-3 py-1.5 rounded-lg transition-colors ${
@@ -843,33 +842,58 @@ export const ReportsView: React.FC = () => {
 
       {reportTab === 'products' && (
         <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
-          <table className="w-full text-left text-xs">
-            <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
-              <tr>
-                <th className="px-4 py-3 font-semibold">{'Product'}</th>
-                <th className="px-4 py-3 font-semibold text-center">{'Sold Qty'}</th>
-                <th className="px-4 py-3 font-semibold text-right">{'Revenue'}</th>
-                <th className="px-4 py-3 font-semibold text-right">{'Net Margin'}</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {productSalesMap.map((p, idx) => (
-                <tr key={idx} className="hover:bg-slate-50/80 transition-colors">
-                  <td className="px-4 py-3 font-semibold text-slate-900">{p.name}</td>
-                  <td className="px-4 py-3 text-center font-mono-num font-bold text-slate-800">{toBnNumber(p.qty, lang)}</td>
-                  <td className="px-4 py-3 text-right font-mono-num text-slate-900 font-semibold">{formatCurrency(p.revenue, lang)}</td>
-                  <td className="px-4 py-3 text-right font-mono-num font-bold text-emerald-700">{formatCurrency(p.profit, lang)}</td>
-                </tr>
-              ))}
-              {productSalesMap.length === 0 && (
+          <div className="md:hidden divide-y divide-slate-100">
+            {productSalesMap.map((p, idx) => (
+              <div key={`mob-prod-${idx}`} className="p-3.5 flex items-center justify-between gap-2 text-xs">
+                <div className="min-w-0">
+                  <div className="font-bold text-slate-900 truncate">{p.name}</div>
+                  <div className="text-[11px] text-slate-500 font-mono-num mt-0.5">
+                    Sold: <strong className="text-slate-800">{toBnNumber(p.qty, lang)}</strong> pcs
+                  </div>
+                </div>
+                <div className="text-right shrink-0">
+                  <div className="font-mono-num font-bold text-slate-900">{formatCurrency(p.revenue, lang)}</div>
+                  <div className="text-[11px] font-mono-num font-bold text-emerald-700">
+                    Net: {formatCurrency(p.profit, lang)}
+                  </div>
+                </div>
+              </div>
+            ))}
+            {productSalesMap.length === 0 && (
+              <div className="py-12 text-center text-slate-400 text-xs">
+                {'No sales records in selected range.'}
+              </div>
+            )}
+          </div>
+          <div className="hidden md:block overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
                 <tr>
-                  <td colSpan={4} className="py-12 text-center text-slate-400 text-xs">
-                    {'No sales records in selected range.'}
-                  </td>
+                  <th className="px-4 py-3 font-semibold">{'Product'}</th>
+                  <th className="px-4 py-3 font-semibold text-center">{'Sold Qty'}</th>
+                  <th className="px-4 py-3 font-semibold text-right">{'Revenue'}</th>
+                  <th className="px-4 py-3 font-semibold text-right">{'Net Margin'}</th>
                 </tr>
-              )}
-            </tbody>
-          </table>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {productSalesMap.map((p, idx) => (
+                  <tr key={idx} className="hover:bg-slate-50/80 transition-colors">
+                    <td className="px-4 py-3 font-semibold text-slate-900">{p.name}</td>
+                    <td className="px-4 py-3 text-center font-mono-num font-bold text-slate-800">{toBnNumber(p.qty, lang)}</td>
+                    <td className="px-4 py-3 text-right font-mono-num text-slate-900 font-semibold">{formatCurrency(p.revenue, lang)}</td>
+                    <td className="px-4 py-3 text-right font-mono-num font-bold text-emerald-700">{formatCurrency(p.profit, lang)}</td>
+                  </tr>
+                ))}
+                {productSalesMap.length === 0 && (
+                  <tr>
+                    <td colSpan={4} className="py-12 text-center text-slate-400 text-xs">
+                      {'No sales records in selected range.'}
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
 
@@ -921,7 +945,7 @@ export const ReportsView: React.FC = () => {
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 min-[1200px]:grid-cols-5 gap-2">
               <select
                 aria-label="Report Expense Category Filter"
                 value={expCategoryFilter}
@@ -1013,7 +1037,48 @@ export const ReportsView: React.FC = () => {
                 Click any month row to filter by that billing month
               </span>
             </div>
-            <div className="overflow-x-auto">
+            <div className="md:hidden divide-y divide-slate-100">
+              {monthlyExpenseReport.map(row => (
+                <button
+                  key={`mob-mon-${row.month}`}
+                  type="button"
+                  onClick={() => setExpMonthFilter(prev => (prev === row.month ? '' : row.month))}
+                  className={`w-full text-left p-3.5 space-y-2 text-xs transition-colors ${
+                    expMonthFilter === row.month ? 'bg-[#101B3F]/5' : 'hover:bg-slate-50/80'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <div className="font-bold text-slate-900">{row.label}</div>
+                      <div className="text-[10px] font-mono text-slate-500">{row.month} · {toBnNumber(row.count, lang)} entries</div>
+                    </div>
+                    <div className="font-mono-num font-bold text-rose-700 text-sm">
+                      {formatCurrency(row.total, lang)}
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2 p-2 rounded-lg bg-slate-50 border border-slate-100 text-[10px]">
+                    <div>
+                      <span className="text-slate-500 block">Salary</span>
+                      <span className="font-mono-num font-semibold text-slate-800">{formatCurrency(row.salaryTotal, lang)}</span>
+                    </div>
+                    <div>
+                      <span className="text-slate-500 block">Paid</span>
+                      <span className="font-mono-num font-semibold text-emerald-700">{formatCurrency(row.paidTotal, lang)}</span>
+                    </div>
+                    <div className="text-right">
+                      <span className="text-slate-500 block">Unpaid</span>
+                      <span className="font-mono-num font-semibold text-amber-700">{formatCurrency(row.unpaidTotal, lang)}</span>
+                    </div>
+                  </div>
+                </button>
+              ))}
+              {monthlyExpenseReport.length === 0 && (
+                <div className="py-10 text-center text-slate-400 text-xs">
+                  {'No expenses match the selected filters.'}
+                </div>
+              )}
+            </div>
+            <div className="hidden md:block overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
                   <tr>
@@ -1082,46 +1147,70 @@ export const ReportsView: React.FC = () => {
             <div className="px-4 py-3 border-b border-slate-200 bg-slate-50 font-bold text-xs text-slate-900">
               Category-wise Breakdown {expMonthFilter ? `— ${formatExpenseMonthLabel(expMonthFilter)} (${expMonthFilter})` : ''}
             </div>
-            <table className="w-full text-left text-xs">
-              <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
-                <tr>
-                  <th className="px-4 py-3 font-semibold">{'Category'}</th>
-                  <th className="px-4 py-3 font-semibold text-right">{'Paid'}</th>
-                  <th className="px-4 py-3 font-semibold text-right">{'Unpaid'}</th>
-                  <th className="px-4 py-3 font-semibold text-right">{'Total Spent'}</th>
-                  <th className="px-4 py-3 font-semibold text-right">{'Percentage'}</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {detailedReportCategoryMap.map(([cat, stats], idx) => {
-                  const pct = detailedReportTotal > 0 ? Math.round((stats.total / detailedReportTotal) * 100) : 0;
-                  return (
-                    <tr key={idx} className="hover:bg-slate-50/80 transition-colors">
-                      <td className="px-4 py-3 font-semibold text-slate-900">{cat}</td>
-                      <td className="px-4 py-3 text-right font-mono-num text-emerald-700 font-semibold">
-                        {formatCurrency(stats.paid, lang)}
-                      </td>
-                      <td className="px-4 py-3 text-right font-mono-num text-amber-700 font-semibold">
-                        {formatCurrency(stats.unpaid, lang)}
-                      </td>
-                      <td className="px-4 py-3 text-right font-mono-num font-bold text-rose-700">
-                        {formatCurrency(stats.total, lang)}
-                      </td>
-                      <td className="px-4 py-3 text-right font-mono-num text-slate-600">
-                        {toBnNumber(pct, lang)}%
+            <div className="md:hidden divide-y divide-slate-100">
+              {detailedReportCategoryMap.map(([cat, stats], idx) => {
+                const pct = detailedReportTotal > 0 ? Math.round((stats.total / detailedReportTotal) * 100) : 0;
+                return (
+                  <div key={`mob-cat-${idx}`} className="p-3.5 space-y-1.5 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-bold text-slate-900">{cat}</span>
+                      <span className="font-mono-num font-bold text-rose-700">{formatCurrency(stats.total, lang)} ({toBnNumber(pct, lang)}%)</span>
+                    </div>
+                    <div className="flex items-center justify-between text-[11px] text-slate-600">
+                      <span className="text-emerald-700 font-semibold">Paid: {formatCurrency(stats.paid, lang)}</span>
+                      <span className="text-amber-700 font-semibold">Unpaid: {formatCurrency(stats.unpaid, lang)}</span>
+                    </div>
+                  </div>
+                );
+              })}
+              {detailedReportCategoryMap.length === 0 && (
+                <div className="py-10 text-center text-slate-400 text-xs">
+                  {'No expenses in selected filters.'}
+                </div>
+              )}
+            </div>
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
+                  <tr>
+                    <th className="px-4 py-3 font-semibold">{'Category'}</th>
+                    <th className="px-4 py-3 font-semibold text-right">{'Paid'}</th>
+                    <th className="px-4 py-3 font-semibold text-right">{'Unpaid'}</th>
+                    <th className="px-4 py-3 font-semibold text-right">{'Total Spent'}</th>
+                    <th className="px-4 py-3 font-semibold text-right">{'Percentage'}</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {detailedReportCategoryMap.map(([cat, stats], idx) => {
+                    const pct = detailedReportTotal > 0 ? Math.round((stats.total / detailedReportTotal) * 100) : 0;
+                    return (
+                      <tr key={idx} className="hover:bg-slate-50/80 transition-colors">
+                        <td className="px-4 py-3 font-semibold text-slate-900">{cat}</td>
+                        <td className="px-4 py-3 text-right font-mono-num text-emerald-700 font-semibold">
+                          {formatCurrency(stats.paid, lang)}
+                        </td>
+                        <td className="px-4 py-3 text-right font-mono-num text-amber-700 font-semibold">
+                          {formatCurrency(stats.unpaid, lang)}
+                        </td>
+                        <td className="px-4 py-3 text-right font-mono-num font-bold text-rose-700">
+                          {formatCurrency(stats.total, lang)}
+                        </td>
+                        <td className="px-4 py-3 text-right font-mono-num text-slate-600">
+                          {toBnNumber(pct, lang)}%
+                        </td>
+                      </tr>
+                    );
+                  })}
+                  {detailedReportCategoryMap.length === 0 && (
+                    <tr>
+                      <td colSpan={5} className="py-10 text-center text-slate-400 text-xs">
+                        {'No expenses in selected filters.'}
                       </td>
                     </tr>
-                  );
-                })}
-                {detailedReportCategoryMap.length === 0 && (
-                  <tr>
-                    <td colSpan={5} className="py-10 text-center text-slate-400 text-xs">
-                      {'No expenses in selected filters.'}
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
+                  )}
+                </tbody>
+              </table>
+            </div>
           </div>
 
           {/* Filtered Detailed Expense Ledger */}
@@ -1129,7 +1218,47 @@ export const ReportsView: React.FC = () => {
             <div className="px-4 py-3 border-b border-slate-200 bg-slate-50 font-bold text-xs text-slate-900">
               Detailed Expense Entries ({detailedReportExpenses.length})
             </div>
-            <div className="overflow-x-auto">
+            <div className="md:hidden divide-y divide-slate-100">
+              {detailedReportExpenses.map(exp => {
+                const effMonth = getEffectiveExpenseMonth(exp);
+                const effDate = getEffectivePaymentDate(exp);
+                const effStatus = getEffectivePaymentStatus(exp);
+                const staff = getExpenseStaffDisplay(exp, employees);
+                return (
+                  <div key={`mob-exp-${exp.id}`} className="p-3.5 space-y-1.5 text-xs">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="font-bold text-slate-900 truncate">{exp.category}</div>
+                        <div className="text-[11px] text-slate-500">
+                          {formatExpenseMonthLabel(effMonth, true)} ({effMonth}) · {effDate ? formatDate(effDate, lang) : 'Pending'}
+                        </div>
+                        {(staff || exp.paidTo) && (
+                          <div className="text-[11px] text-slate-600 truncate">{staff || exp.paidTo}</div>
+                        )}
+                      </div>
+                      <div className="text-right shrink-0 space-y-1">
+                        <div className="font-mono-num font-bold text-rose-700">{formatCurrency(exp.amount, lang)}</div>
+                        <span
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full font-semibold text-[10px] ${
+                            effStatus === 'paid'
+                              ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                              : 'bg-amber-50 text-amber-800 border border-amber-300'
+                          }`}
+                        >
+                          {effStatus === 'paid' ? 'Paid' : 'Unpaid'}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+              {detailedReportExpenses.length === 0 && (
+                <div className="py-10 text-center text-slate-400 text-xs">
+                  No detailed expense entries match the selected filters.
+                </div>
+              )}
+            </div>
+            <div className="hidden md:block overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
                   <tr>
@@ -1321,7 +1450,27 @@ export const ReportsView: React.FC = () => {
             <div className="p-3 border-b border-slate-200 bg-slate-50 font-bold text-xs text-slate-900">
               Detailed Variant Sales &amp; Profit Report
             </div>
-            <div className="overflow-x-auto">
+            <div className="md:hidden divide-y divide-slate-100">
+              {variantSalesList.map((v, i) => (
+                <div key={`mob-var-${i}`} className="p-3.5 flex items-center justify-between gap-2 text-xs">
+                  <div className="min-w-0">
+                    <div className="font-bold text-slate-900 truncate">{v.name}</div>
+                    <div className="text-[11px] font-mono text-purple-700 truncate">{v.variantDetails}</div>
+                    <div className="text-[10px] font-mono text-slate-500">{v.sku} · {v.qty} pcs</div>
+                  </div>
+                  <div className="text-right shrink-0">
+                    <div className="font-mono-num font-bold text-slate-900">{formatCurrency(v.revenue, lang)}</div>
+                    <div className="text-[11px] font-mono-num font-bold text-emerald-700">Net: {formatCurrency(v.profit, lang)}</div>
+                  </div>
+                </div>
+              ))}
+              {variantSalesList.length === 0 && (
+                <div className="py-8 text-center text-xs text-slate-400">
+                  No apparel variant sales found for this period.
+                </div>
+              )}
+            </div>
+            <div className="hidden md:block overflow-x-auto">
               <table className="w-full text-left text-xs border-collapse">
                 <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
                   <tr>
@@ -1396,7 +1545,41 @@ export const ReportsView: React.FC = () => {
           </div>
 
           <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
-            <div className="overflow-x-auto">
+            <div className="md:hidden divide-y divide-slate-100">
+              {filteredBelowFloorApprovals.map(rec => {
+                const variance = Math.max(0, (rec.originalMinSafePrice - rec.actualSellingPrice) * rec.quantity);
+                return (
+                  <div key={`mob-bf-${rec.id}`} className="p-3.5 space-y-2 text-xs">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="font-mono font-bold text-[#0B2A6B]">{rec.invoiceNumber}</div>
+                        <div className="font-bold text-slate-900 truncate">{rec.productName} (×{rec.quantity})</div>
+                        <div className="text-[11px] text-slate-500">{formatDate(rec.approvedAt || rec.createdAt, lang)}</div>
+                      </div>
+                      <div className="text-right shrink-0">
+                        <div className="font-mono-num font-bold text-rose-800">-{formatCurrency(variance, lang)}</div>
+                        <div className="text-[10px] text-slate-500 font-mono-num">
+                          {formatCurrency(rec.actualSellingPrice, lang)} vs {formatCurrency(rec.originalMinSafePrice, lang)}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="text-[11px] text-slate-700 bg-rose-50/60 border border-rose-100 rounded-lg p-2">
+                      <div><span className="font-semibold">Reason:</span> {rec.reasonForApproval}</div>
+                      <div className="text-slate-500 mt-0.5">
+                        Approved by <strong className="text-slate-700">{rec.approvedByName}</strong> ({rec.approvedByRole})
+                        {rec.requestedByName ? ` · Req: ${rec.requestedByName}` : ''}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+              {filteredBelowFloorApprovals.length === 0 && (
+                <div className="py-12 text-center text-slate-400 text-xs">
+                  No below-floor sales approvals recorded in selected range.
+                </div>
+              )}
+            </div>
+            <div className="hidden md:block overflow-x-auto">
               <table className="w-full text-left text-xs min-w-[960px]">
                 <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
                   <tr>

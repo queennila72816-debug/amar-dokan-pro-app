@@ -5,6 +5,7 @@ import { resolveBusinessProfile } from '../../config/appIdentity';
 import { Supplier, PaymentMethod } from '../../types';
 import { formatCurrency, formatDate, toBnNumber } from '../../utils/formatters';
 import { getShopLogo, printSupplierStatement } from '../../utils/printEngine';
+import { Module2DIcon } from '../icons/Protiva2DIcons';
 import {
   Building,
   Plus,
@@ -194,26 +195,32 @@ export const SuppliersView: React.FC = () => {
     <div className="space-y-4">
       {/* Top Banner */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs">
-          <span className="text-xs text-slate-500 block">{'Total Suppliers'}</span>
-          <span className="text-xl md:text-2xl font-bold font-mono-num text-slate-900 mt-1 block">
-            {toBnNumber(suppliers.length)}
-          </span>
-          <span className="text-[11px] text-slate-500 mt-0.5 block">
-            {'Registered vendors & distributors'}
-          </span>
+        <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs flex items-center justify-between gap-3">
+          <div>
+            <span className="text-xs text-slate-500 block">{'Total Suppliers'}</span>
+            <span className="text-xl md:text-2xl font-bold font-mono-num text-slate-900 mt-1 block">
+              {toBnNumber(suppliers.length)}
+            </span>
+            <span className="text-[11px] text-slate-500 mt-0.5 block">
+              {'Registered vendors & distributors'}
+            </span>
+          </div>
+          <Module2DIcon moduleId="suppliers" size={38} />
         </div>
 
-        <div className="bg-white rounded-xl border border-rose-200 bg-rose-50/40 p-4 shadow-xs">
-          <span className="text-xs text-rose-800 font-semibold block">
-            {'Total Payable Due'}
-          </span>
-          <span className="text-xl md:text-2xl font-bold font-mono-num text-rose-900 mt-1 block">
-            {formatCurrency(totalSupplierDue, lang)}
-          </span>
-          <span className="text-[11px] text-rose-700 mt-0.5 block">
-            {'Outstanding payable liability'}
-          </span>
+        <div className="bg-white rounded-xl border border-rose-200 bg-rose-50/40 p-4 shadow-xs flex items-center justify-between gap-3">
+          <div>
+            <span className="text-xs text-rose-800 font-semibold block">
+              {'Total Payable Due'}
+            </span>
+            <span className="text-xl md:text-2xl font-bold font-mono-num text-rose-900 mt-1 block">
+              {formatCurrency(totalSupplierDue, lang)}
+            </span>
+            <span className="text-[11px] text-rose-700 mt-0.5 block">
+              {'Outstanding payable liability'}
+            </span>
+          </div>
+          <Module2DIcon moduleId="due-management" size={38} />
         </div>
 
         <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs flex items-center justify-between">
@@ -247,9 +254,88 @@ export const SuppliersView: React.FC = () => {
         </div>
       </div>
 
-      {/* Suppliers Table */}
+      {/* Suppliers List — Mobile Cards (<768px) & Desktop/Tablet Table (768px+) */}
       <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
-        <div className="overflow-x-auto">
+        {/* Mobile Card View */}
+        <div className="md:hidden divide-y divide-slate-100">
+          {filteredSuppliers.map(supplier => (
+            <div key={supplier.id} className="p-3.5 space-y-2.5 text-xs">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="font-bold text-slate-900 truncate">{supplier.company}</div>
+                  <div className="text-[11px] text-slate-500 mt-0.5">
+                    {supplier.name} · <span className="font-mono">{supplier.mobile}</span>
+                  </div>
+                  {supplier.address && (
+                    <div className="text-[11px] text-slate-400 truncate mt-0.5">{supplier.address}</div>
+                  )}
+                </div>
+                <div className="text-right shrink-0">
+                  <span className="text-[10px] text-slate-500 block">Payable Due</span>
+                  <span className={`font-mono-num font-bold text-sm ${supplier.currentDue > 0 ? 'text-rose-700' : 'text-slate-400'}`}>
+                    {supplier.currentDue > 0 ? formatCurrency(supplier.currentDue, lang) : '৳0'}
+                  </span>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2 p-2 rounded-lg bg-slate-50 border border-slate-100 text-[11px]">
+                <div>
+                  <span className="text-slate-500 block">Total Purchase</span>
+                  <span className="font-mono-num font-semibold text-slate-800">{formatCurrency(supplier.totalPurchase, lang)}</span>
+                </div>
+                <div className="text-right">
+                  <span className="text-slate-500 block">Total Paid</span>
+                  <span className="font-mono-num font-semibold text-emerald-700">{formatCurrency(supplier.totalPaid, lang)}</span>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                <button
+                  onClick={() => setLedgerSupplier(supplier)}
+                  className="flex-1 min-h-[38px] flex items-center justify-center gap-1 px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg font-medium transition-colors"
+                >
+                  <FileText className="w-3.5 h-3.5 text-slate-600" />
+                  <span>Statement</span>
+                </button>
+                {canPaySupplierDue && supplier.currentDue > 0 && (
+                  <button
+                    onClick={() => handleOpenPay(supplier)}
+                    className="flex-1 min-h-[38px] flex items-center justify-center gap-1 px-2.5 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-200 rounded-lg font-semibold transition-colors"
+                  >
+                    <CreditCard className="w-3.5 h-3.5 text-rose-700" />
+                    <span>Pay Due</span>
+                  </button>
+                )}
+                {canEditSupplier && (
+                  <button
+                    onClick={() => handleOpenEdit(supplier)}
+                    className="min-h-[38px] px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg font-medium transition-colors"
+                  >
+                    Edit
+                  </button>
+                )}
+                {canDeleteSupplier && (
+                  <button
+                    onClick={() => {
+                      setSupplierToDelete(supplier);
+                      setDeleteSupplierError(null);
+                    }}
+                    className="min-h-[38px] min-w-[38px] flex items-center justify-center text-rose-500 hover:text-rose-700 hover:bg-rose-50 rounded-lg border border-rose-100 transition-colors"
+                    title="Delete Supplier (Authorized Only)"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                )}
+              </div>
+            </div>
+          ))}
+          {filteredSuppliers.length === 0 && (
+            <div className="py-12 text-center text-slate-400 text-xs">No suppliers found.</div>
+          )}
+        </div>
+
+        {/* Desktop & Tablet Table */}
+        <div className="hidden md:block overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
               <tr>
@@ -345,10 +431,10 @@ export const SuppliersView: React.FC = () => {
 
       {/* Pay Supplier Due Modal */}
       {payingSupplier && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs overflow-y-auto">
           <form
             onSubmit={handleSubmitPay}
-            className="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-md p-5 space-y-4"
+            className="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-md max-h-[90dvh] overflow-y-auto my-auto p-5 space-y-4"
           >
             <div className="flex items-center justify-between border-b pb-2">
               <div>
@@ -449,10 +535,10 @@ export const SuppliersView: React.FC = () => {
 
       {/* Add / Edit Supplier Modal */}
       {isModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs overflow-y-auto">
           <form
             onSubmit={handleSubmit}
-            className="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-md p-5 space-y-4"
+            className="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-md max-h-[90dvh] overflow-y-auto my-auto p-5 space-y-4"
           >
             <div className="flex items-center justify-between border-b pb-2">
               <h3 className="font-bold text-sm text-slate-900 flex items-center gap-2">
@@ -553,8 +639,8 @@ export const SuppliersView: React.FC = () => {
 
       {/* Delete Supplier Confirmation Modal */}
       {supplierToDelete && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
-          <div className="bg-white rounded-2xl shadow-xl border border-rose-200 w-full max-w-md p-5 space-y-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs overflow-y-auto">
+          <div className="bg-white rounded-2xl shadow-xl border border-rose-200 w-full max-w-md max-h-[90dvh] overflow-y-auto my-auto p-5 space-y-4">
             <div className="flex items-center justify-between border-b pb-2">
               <div className="flex items-center gap-2">
                 <div className="w-8 h-8 rounded-full bg-rose-100 flex items-center justify-center text-rose-600">
@@ -662,8 +748,8 @@ export const SuppliersView: React.FC = () => {
       )}
       {/* Supplier Ledger / Statement Modal */}
       {ledgerSupplier && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs overflow-y-auto">
-          <div className="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-xl p-5 space-y-4 my-6">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs overflow-y-auto">
+          <div className="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-xl max-h-[90dvh] overflow-y-auto p-4 sm:p-5 space-y-4 my-auto">
             {/* Business Identity Header */}
             <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl flex items-start justify-between gap-3 text-xs">
               <div className="flex items-start gap-2.5 min-w-0">

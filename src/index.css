@@ -56,12 +56,14 @@
     color: var(--text-primary, #172033);
     -webkit-text-size-adjust: 100%;
     text-size-adjust: 100%;
+    overflow-x: clip;
   }
 
   body {
     font-family: 'Plus Jakarta Sans', 'Hind Siliguri', 'Segoe UI', Tahoma, Arial, system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
     background-color: var(--bg-app, #F5F7FC);
     color: var(--text-primary, #172033);
+    overflow-x: clip;
     transition: background-color 200ms cubic-bezier(0.16, 1, 0.3, 1), color 200ms cubic-bezier(0.16, 1, 0.3, 1);
   }
 
@@ -245,6 +247,45 @@
   background-color: #1F3568;
 }
 
+/* 3-Device Adaptive Layout, Touch Target & Safe-Area Utilities */
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.adp-safe-top {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+.adp-safe-bottom {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.adp-main-mobile-pad {
+  padding-bottom: calc(4.75rem + env(safe-area-inset-bottom, 0px));
+}
+
+/* Keep sticky chrome under ~15% viewport height on short mobile landscape screens (e.g. 844x390) */
+@media (max-width: 900px) and (max-height: 460px) and (orientation: landscape) {
+  .adp-mobile-bottom-nav {
+    display: none !important;
+  }
+  .adp-main-mobile-pad {
+    padding-bottom: 0.75rem !important;
+  }
+}
+
+/* Ensure crisp >=44px touch targets on coarse pointer / touch devices for designated interactive controls */
+@media (pointer: coarse) {
+  .adp-touch-target {
+    min-height: 44px;
+    min-width: 44px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
@@ -255,7 +296,8 @@
 
 /* Clean Print Protection */
 @media print {
-  .no-print {
+  .no-print,
+  .adp-mobile-bottom-nav {
     display: none !important;
   }
   html, body, main {

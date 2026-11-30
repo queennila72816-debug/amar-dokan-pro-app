@@ -1,153 +1,166 @@
 import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
-import {
-  LayoutDashboard,
-  ShoppingCart,
-  Receipt,
-  Package,
-  Boxes,
-  Truck,
-  Users,
-  Building,
-  Wallet,
-  TrendingUp,
-  UserCheck,
-  UserCog,
-  GitFork,
-  Settings,
-  Calculator,
-  Barcode,
-  Images,
-  RotateCcw,
-  Bell,
-  Gift,
-  ShieldCheck,
-  ChevronLeft,
-  ChevronRight,
-  Crown,
-  ScanBarcode,
-  CalendarClock,
-} from 'lucide-react';
-import { LegacyAppModule } from '../../utils/rbacDefaults';
+import { ChevronLeft, ChevronRight, X } from 'lucide-react';
+import { NAV_ITEMS } from '../../config/navigation';
 import { getBusinessDisplayName } from '../../config/appIdentity';
 import { getModuleTheme } from '../../config/moduleTheme';
+import { Module2DIcon } from '../icons/Protiva2DIcons';
+import { AdaptiveShellClasses } from './MobileLayout';
 
 interface SidebarProps {
   activeTab: string;
   setActiveTab: (tab: string) => void;
   isOpen: boolean;
   setIsOpen: (open: boolean) => void;
+  variant?: AdaptiveShellClasses['sidebarVariant'];
 }
 
-export const Sidebar: React.FC<SidebarProps> = ({ activeTab, setActiveTab, isOpen, setIsOpen }) => {
-  const { settings, products, customers, installmentAgreements, canAccess, currentUserRole, activeRoleDefinition, branches, activeBranchId } = useApp();
+export const Sidebar: React.FC<SidebarProps> = ({
+  activeTab,
+  setActiveTab,
+  isOpen,
+  setIsOpen,
+  variant = 'desktop-persistent',
+}) => {
+  const {
+    settings,
+    products,
+    customers,
+    installmentAgreements,
+    canAccess,
+    currentUserRole,
+    activeRoleDefinition,
+    branches,
+    activeBranchId,
+  } = useApp();
   const [collapsed, setCollapsed] = useState(false);
 
   const activeBranch = branches.find(b => b.id === activeBranchId) || branches[0];
   const lowStockCount = products.filter(p => p.isActive !== false && p.currentStock <= p.minStockAlert).length;
   const dueCustomerCount = customers.filter(c => c.currentDue > 0).length;
-  const overdueInstallmentCount = installmentAgreements.filter(a => a.status !== 'paid' && a.overdueAmount > 0).length;
+  const overdueInstallmentCount = installmentAgreements.filter(
+    a => a.status !== 'paid' && a.overdueAmount > 0
+  ).length;
 
-  interface NavItem {
-    id: string;
-    label: string;
-    icon: React.ComponentType<{ className?: string }>;
-    badge?: number;
-    moduleKey: LegacyAppModule;
-    group: string;
-  }
-
-  const navItems: NavItem[] = [
-    { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, moduleKey: 'dashboard', group: 'Overview' },
-    { id: 'pos', label: 'POS / New Sale', icon: ShoppingCart, moduleKey: 'pos', group: 'Sales & POS' },
-    { id: 'scanner', label: 'Barcode & QR Scanner', icon: ScanBarcode, moduleKey: 'scanner', group: 'Sales & POS' },
-    { id: 'sales', label: 'Sales & Invoices', icon: Receipt, moduleKey: 'sales', group: 'Sales & POS' },
-    { id: 'installments', label: 'Installment Sales', icon: CalendarClock, badge: overdueInstallmentCount > 0 ? overdueInstallmentCount : undefined, moduleKey: 'installments', group: 'Sales & POS' },
-    { id: 'returns', label: 'Exchange & Returns', icon: RotateCcw, moduleKey: 'returns', group: 'Sales & POS' },
-    { id: 'products', label: 'Products & Variants', icon: Package, moduleKey: 'products', group: 'Catalog & Pricing' },
-    { id: 'catalog', label: 'Apparel Photo Catalog', icon: Images, moduleKey: 'catalog', group: 'Catalog & Pricing' },
-    { id: 'barcodes', label: 'Barcode Label Studio', icon: Barcode, moduleKey: 'barcodes', group: 'Catalog & Pricing' },
-    { id: 'reorder', label: 'Smart Reorder Alerts', icon: Bell, badge: lowStockCount > 0 ? lowStockCount : undefined, moduleKey: 'reorder', group: 'Inventory & Stock' },
-    { id: 'pricing-calculator', label: 'Smart Price Calculator', icon: Calculator, moduleKey: 'pricing', group: 'Catalog & Pricing' },
-    { id: 'combos', label: 'Combo & Bundle Offers', icon: Gift, moduleKey: 'combos', group: 'Catalog & Pricing' },
-    { id: 'inventory', label: 'Stock & Inventory', icon: Boxes, moduleKey: 'stock', group: 'Inventory & Stock' },
-    { id: 'purchases', label: 'Purchases', icon: Truck, moduleKey: 'purchases', group: 'Supply & Parties' },
-    { id: 'customers', label: 'Customers & Due Ledger', icon: Users, badge: dueCustomerCount > 0 ? dueCustomerCount : undefined, moduleKey: 'customers', group: 'Supply & Parties' },
-    { id: 'suppliers', label: 'Suppliers', icon: Building, moduleKey: 'suppliers', group: 'Supply & Parties' },
-    { id: 'accounts', label: 'Expenses & Accounts', icon: Wallet, moduleKey: 'accounts', group: 'Finance & Reports' },
-    { id: 'reports', label: 'Reports & Analytics', icon: TrendingUp, moduleKey: 'reports', group: 'Finance & Reports' },
-    { id: 'users', label: 'User Roles & Permissions', icon: ShieldCheck, moduleKey: 'users', group: 'Team & Settings' },
-    { id: 'employees', label: 'Employees & Staff', icon: UserCheck, moduleKey: 'employees', group: 'Team & Settings' },
-    { id: 'sellers', label: 'Seller Management', icon: UserCog, moduleKey: 'sellers', group: 'Team & Settings' },
-    { id: 'branches', label: 'Branches & Transfer', icon: GitFork, moduleKey: 'branches', group: 'Team & Settings' },
-    { id: 'settings', label: 'Shop Settings', icon: Settings, moduleKey: 'settings', group: 'Team & Settings' },
-    { id: 'billing', label: 'Plan & Support', icon: Crown, moduleKey: 'billing', group: 'Team & Settings' },
-  ];
-
-  const visibleItems = navItems.filter(item => canAccess(item.moduleKey));
+  const visibleItems = NAV_ITEMS.filter(item => canAccess(item.moduleKey)).map(item => {
+    let badge: number | undefined;
+    if (item.id === 'installments' && overdueInstallmentCount > 0) badge = overdueInstallmentCount;
+    else if (item.id === 'reorder' && lowStockCount > 0) badge = lowStockCount;
+    else if (item.id === 'customers' && dueCustomerCount > 0) badge = dueCustomerCount;
+    return { ...item, badge };
+  });
 
   const groups = Array.from(new Set(visibleItems.map(i => i.group)));
 
+  const isDrawerOnly = variant === 'mobile-drawer' || variant === 'tablet-drawer';
+  const isTabletRail = variant === 'tablet-rail';
+  const isDesktop = variant === 'desktop-persistent';
+
+  // In tablet-rail mode, sidebar sits statically as a 76px icon rail unless `isOpen` expands it as an overlay drawer
+  const isRailVisual = isTabletRail && !isOpen;
+  const isDesktopCollapsed = isDesktop && collapsed;
+  const showLabels = isDrawerOnly || (isTabletRail && isOpen) || (isDesktop && !collapsed);
+
   return (
     <>
-      {/* Mobile Backdrop */}
-      {isOpen && (
+      {/* Mobile / Tablet Drawer Backdrop */}
+      {isOpen && !isDesktop && (
         <div
-          className="fixed inset-0 bg-[#0A122C]/70 z-40 lg:hidden backdrop-blur-xs"
+          className="fixed inset-0 bg-[#0A122C]/70 z-40 backdrop-blur-xs"
           onClick={() => setIsOpen(false)}
         />
       )}
 
-      {/* Deep Navy Collapsible Sidebar */}
+      {/* Deep Navy Adaptive Sidebar / Rail / Drawer */}
       <aside
-        className={`fixed lg:static top-14 sm:top-16 bottom-0 left-0 z-40 lg:h-full min-h-0 overflow-hidden overscroll-contain bg-[#101B3F] border-r border-[#243B70]/70 text-[#E2E8F0] flex flex-col transition-all duration-200 ease-in-out shrink-0 ${
-          collapsed ? 'w-[76px]' : 'w-64'
-        } ${isOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'}`}
+        aria-label="Primary Sidebar Navigation"
+        data-sidebar-variant={variant}
+        className={`${
+          isDesktop
+            ? `static h-full min-h-0 ${isDesktopCollapsed ? 'w-[76px]' : 'w-64'}`
+            : isTabletRail
+            ? isOpen
+              ? 'fixed inset-y-0 left-0 z-50 w-64 max-w-[85vw] shadow-2xl translate-x-0'
+              : 'static h-full min-h-0 w-[76px]'
+            : `fixed inset-y-0 left-0 z-50 w-72 max-w-[85vw] ${
+                isOpen ? 'translate-x-0 shadow-2xl' : '-translate-x-full pointer-events-none'
+              }`
+        } overflow-hidden overscroll-contain bg-[#101B3F] border-r border-[#243B70]/70 text-[#E2E8F0] flex flex-col transition-all duration-200 ease-in-out shrink-0 no-print`}
       >
+        {/* Mobile & Tablet Drawer Header */}
+        {(isDrawerOnly || (isTabletRail && isOpen)) && (
+          <div className="shrink-0 px-3.5 py-3 adp-safe-top border-b border-[#243B70]/70 bg-[#0B1536] flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <div className="text-xs font-extrabold text-white tracking-tight truncate">
+                {getBusinessDisplayName(settings)}
+              </div>
+              <div className="text-[10px] font-semibold text-[#FF9D32] truncate">
+                {variant === 'mobile-drawer' ? 'Mobile Navigation' : 'Tablet Navigation'}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setIsOpen(false)}
+              aria-label="Close navigation drawer"
+              className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-[10px] bg-white/10 hover:bg-white/20 text-white cursor-pointer shrink-0"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        )}
+
         {/* Navigation List */}
         <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain adp-navy-scroll pt-3 pb-3 px-2.5 space-y-4">
           {groups.map(groupName => {
             const groupItems = visibleItems.filter(i => i.group === groupName);
             return (
               <div key={groupName} className="space-y-1">
-                {!collapsed && (
-                  <div className="px-2.5 pb-1 text-[10px] font-semibold tracking-wider text-[#94A3B8]">
+                {showLabels && (
+                  <div className="px-2.5 pb-1 text-[10px] font-semibold tracking-wider uppercase text-[#94A3B8]">
                     {groupName}
                   </div>
                 )}
                 {groupItems.map(item => {
-                  const Icon = item.icon;
                   const isActive = activeTab === item.id;
                   const modTheme = getModuleTheme(item.id);
+                  const compactIconsOnly = isDesktopCollapsed || isRailVisual;
                   return (
                     <button
                       key={item.id}
                       type="button"
-                      title={collapsed ? item.label : undefined}
+                      title={compactIconsOnly ? item.label : undefined}
                       onClick={() => {
                         setActiveTab(item.id);
                         setIsOpen(false);
                       }}
                       className={`group w-full flex items-center ${
-                        collapsed ? 'justify-center px-2' : 'justify-between px-3'
-                      } py-2.5 rounded-[10px] text-xs md:text-[13px] font-medium transition-all duration-150 cursor-pointer border ${
+                        compactIconsOnly ? 'justify-center px-2' : 'justify-between px-2.5'
+                      } ${
+                        !isDesktop ? 'min-h-[44px]' : 'py-2'
+                      } rounded-[11px] text-xs md:text-[13px] font-medium transition-all duration-150 cursor-pointer border ${
                         isActive
                           ? `bg-[#243B70] ${modTheme.sidebarActiveBg} ${modTheme.sidebarActiveBorder} text-white font-semibold shadow-sm`
                           : 'border-transparent text-[#CBD5E1] hover:text-white hover:bg-[#192A56]'
                       }`}
                     >
-                      <div className={`flex items-center ${collapsed ? 'justify-center' : 'gap-2.5'} min-w-0`}>
-                        <Icon
-                          className={`w-4 h-4 shrink-0 transition-transform duration-150 group-hover:scale-105 ${
-                            isActive ? modTheme.sidebarIconColor : 'text-[#94A3B8] group-hover:text-[#E2E8F0]'
+                      <div
+                        className={`flex items-center ${
+                          compactIconsOnly ? 'justify-center' : 'gap-2.5'
+                        } min-w-0`}
+                      >
+                        <Module2DIcon
+                          moduleId={item.id}
+                          size="sidebar"
+                          className={`rounded-[7px] shadow-xs shrink-0 ${
+                            isActive ? 'ring-1 ring-white/40 scale-105' : 'opacity-90 group-hover:opacity-100'
                           }`}
                         />
-                        {!collapsed && (
+                        {showLabels && (
                           <span className="truncate whitespace-nowrap">{item.label}</span>
                         )}
                       </div>
 
-                      {!collapsed && item.badge !== undefined && (
+                      {showLabels && item.badge !== undefined && (
                         <span
                           className={`text-[10px] font-bold px-1.5 py-0.5 rounded-[6px] shrink-0 font-mono-num ${modTheme.sidebarBadgeBg}`}
                         >
@@ -163,15 +176,19 @@ export const Sidebar: React.FC<SidebarProps> = ({ activeTab, setActiveTab, isOpe
         </div>
 
         {/* Bottom Active Business & Role Info */}
-        <div className="shrink-0 p-3 border-t border-[#243B70]/70 bg-[#0B1536]">
-          {collapsed ? (
+        <div
+          className={`shrink-0 p-3 border-t border-[#243B70]/70 bg-[#0B1536] ${
+            variant === 'mobile-drawer' ? 'adp-safe-bottom' : ''
+          }`}
+        >
+          {isDesktopCollapsed || isRailVisual ? (
             <div className="flex flex-col items-center gap-2">
               <button
                 type="button"
-                onClick={() => setCollapsed(false)}
+                onClick={() => (isTabletRail ? setIsOpen(true) : setCollapsed(false))}
                 aria-label="Expand sidebar"
                 title="Expand sidebar"
-                className="hidden lg:flex w-8 h-8 rounded-[8px] items-center justify-center text-[#94A3B8] hover:text-[#FF9D32] hover:bg-[#243B70] transition-colors cursor-pointer"
+                className="flex w-9 h-9 rounded-[9px] items-center justify-center text-[#94A3B8] hover:text-[#FF9D32] hover:bg-[#243B70] transition-colors cursor-pointer"
               >
                 <ChevronRight className="w-4 h-4" />
               </button>
@@ -183,20 +200,22 @@ export const Sidebar: React.FC<SidebarProps> = ({ activeTab, setActiveTab, isOpe
               </div>
             </div>
           ) : (
-            <>
+            <div>
               <div className="flex items-center justify-between gap-2 mb-0.5">
                 <div className="text-[10px] font-semibold tracking-wider text-[#FF9D32]">
                   Active Business
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setCollapsed(true)}
-                  aria-label="Collapse sidebar"
-                  title="Collapse sidebar"
-                  className="hidden lg:flex w-6 h-6 rounded-[7px] items-center justify-center text-[#94A3B8] hover:text-[#FF9D32] hover:bg-[#243B70] transition-colors cursor-pointer shrink-0"
-                >
-                  <ChevronLeft className="w-4 h-4" />
-                </button>
+                {isDesktop && (
+                  <button
+                    type="button"
+                    onClick={() => setCollapsed(true)}
+                    aria-label="Collapse sidebar"
+                    title="Collapse sidebar"
+                    className="flex w-7 h-7 rounded-[7px] items-center justify-center text-[#94A3B8] hover:text-[#FF9D32] hover:bg-[#243B70] transition-colors cursor-pointer shrink-0"
+                  >
+                    <ChevronLeft className="w-4 h-4" />
+                  </button>
+                )}
               </div>
               <div className="text-xs text-white font-semibold truncate">
                 {getBusinessDisplayName(settings)}
@@ -212,7 +231,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ activeTab, setActiveTab, isOpe
                   {activeRoleDefinition?.name || currentUserRole}
                 </span>
               </div>
-            </>
+            </div>
           )}
         </div>
       </aside>

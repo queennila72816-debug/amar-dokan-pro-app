@@ -5,6 +5,11 @@ import { ActionFeedbackProvider } from './context/ActionFeedbackContext';
 import { GlobalFeedbackToast } from './components/common/GlobalFeedbackToast';
 import { Header } from './components/layout/Header';
 import { Sidebar } from './components/layout/Sidebar';
+import { MobileBottomNav } from './components/layout/MobileBottomNav';
+import { resolveMobileLayoutClasses } from './components/layout/MobileLayout';
+import { resolveTabletLayoutClasses } from './components/layout/TabletLayout';
+import { resolveDesktopLayoutClasses } from './components/layout/DesktopLayout';
+import { DeviceLayoutProvider, useDeviceLayout } from './hooks/useDeviceLayout';
 import { DashboardView } from './components/dashboard/DashboardView';
 import { POSView } from './components/pos/POSView';
 import { SalesHistoryView } from './components/sales/SalesHistoryView';
@@ -119,6 +124,13 @@ const MainLayout: React.FC = () => {
   const [compatReport] = useState(() => evaluateBrowserCompatibility());
   const [compatBannerDismissed, setCompatBannerDismissed] = useState<boolean>(false);
   const mainScrollRef = useRef<HTMLElement>(null);
+  const deviceLayout = useDeviceLayout();
+
+  useEffect(() => {
+    if (deviceLayout.isDesktop && isSidebarOpen) {
+      setIsSidebarOpen(false);
+    }
+  }, [deviceLayout.isDesktop, isSidebarOpen]);
 
   useEffect(() => {
     mainScrollRef.current?.scrollTo({ top: 0, behavior: 'auto' });
@@ -524,42 +536,53 @@ const MainLayout: React.FC = () => {
     }
   };
 
+  const adaptiveShell =
+    deviceLayout.deviceType === 'mobile'
+      ? resolveMobileLayoutClasses(Boolean(platformViewActive && isPlatformAdmin))
+      : deviceLayout.deviceType === 'tablet'
+      ? resolveTabletLayoutClasses(deviceLayout, Boolean(platformViewActive && isPlatformAdmin))
+      : resolveDesktopLayoutClasses();
+
   return (
-    <div className="h-screen supports-[height:100dvh]:h-dvh overflow-hidden bg-[var(--bg-app)] text-[var(--text-primary)] flex flex-col transition-colors duration-200">
-      {/* Top Header */}
+    <div
+      data-device-shell={deviceLayout.deviceType}
+      data-orientation={deviceLayout.orientation}
+      className={adaptiveShell.rootClass}
+    >
+      {/* Adaptive Top Header (Mobile / Tablet / Desktop) */}
       <Header
+        layoutMode={deviceLayout.deviceType}
         onOpenPOS={() => handleTabChange('pos')}
         onNavigateTab={handleTabChange}
         activeTab={activeTab}
         isSidebarOpen={isSidebarOpen}
-        onToggleSidebar={platformViewActive && isPlatformAdmin ? undefined : () => setIsSidebarOpen(prev => !prev)}
+        onToggleSidebar={
+          platformViewActive && isPlatformAdmin ? undefined : () => setIsSidebarOpen(prev => !prev)
+        }
       />
 
-      {platformViewActive && isPlatformAdmin ? (
-        <main
-          ref={mainScrollRef}
-          className="flex-1 min-w-0 min-h-0 overflow-y-auto overflow-x-auto overscroll-contain p-3 sm:p-5 md:p-6"
-        >
-          <div className="max-w-[1600px] mx-auto w-full">
-            <SuperAdminDashboardView />
-          </div>
-        </main>
-      ) : (
-        <div className="flex-1 flex min-h-0 overflow-hidden">
-          {/* Sidebar */}
+      <div className={adaptiveShell.bodyClass}>
+        {/* Sidebar / Tablet Rail / Mobile Drawer */}
+        {!(platformViewActive && isPlatformAdmin) && (
           <Sidebar
             activeTab={activeTab}
             setActiveTab={handleTabChange}
             isOpen={isSidebarOpen}
             setIsOpen={setIsSidebarOpen}
+            variant={adaptiveShell.sidebarVariant}
           />
+        )}
 
-          {/* Main Content Viewport */}
-          <main
-            ref={mainScrollRef}
-            className="flex-1 min-w-0 min-h-0 overflow-y-auto overflow-x-auto overscroll-contain p-3 sm:p-5 md:p-6"
-          >
-            <div className="max-w-[1600px] mx-auto w-full">
+        {/* Main Content Viewport (stable single fiber across resize/orientation changes) */}
+        <main
+          ref={mainScrollRef}
+          className={adaptiveShell.mainClass}
+        >
+          <div className={adaptiveShell.containerClass}>
+            {platformViewActive && isPlatformAdmin ? (
+              <SuperAdminDashboardView />
+            ) : (
+              <>
               {businessStatusBanner && (
                 <div
                   className={`mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3 text-xs ${
@@ -662,10 +685,22 @@ const MainLayout: React.FC = () => {
                 </div>
               )}
               {renderContent()}
-            </div>
-          </main>
-        </div>
+              </>
+            )}
+          </div>
+        </main>
+      </div>
+
+      {/* Fixed Thumb-Zone Bottom Navigation Bar (Mobile 0-767px) */}
+      {adaptiveShell.showBottomNav && (
+        <MobileBottomNav
+          activeTab={activeTab}
+          onSelectTab={handleTabChange}
+          isDrawerOpen={isSidebarOpen}
+          onToggleDrawer={() => setIsSidebarOpen(prev => !prev)}
+        />
       )}
+
       <OfflineSyncModal />
     </div>
   );
@@ -673,13 +708,15 @@ const MainLayout: React.FC = () => {
 
 export default function App() {
   return (
-    <ThemeProvider>
-      <ActionFeedbackProvider>
-        <AppProvider>
-          <MainLayout />
-        </AppProvider>
-        <GlobalFeedbackToast />
-      </ActionFeedbackProvider>
-    </ThemeProvider>
+    <DeviceLayoutProvider>
+      <ThemeProvider>
+        <ActionFeedbackProvider>
+          <AppProvider>
+            <MainLayout />
+          </AppProvider>
+          <GlobalFeedbackToast />
+        </ActionFeedbackProvider>
+      </ThemeProvider>
+    </DeviceLayoutProvider>
   );
 }

@@ -33,8 +33,10 @@ export interface RunActionOptions<T> {
   requiresOnline?: boolean;
   isOnline?: boolean;
   retryable?: boolean;
+  onRetry?: () => void | Promise<void>;
   onRetryOverride?: () => void | Promise<void>;
-  fn: () => Promise<T> | T;
+  fn?: () => Promise<T> | T;
+  action?: () => Promise<T> | T;
 }
 
 export interface RunActionResult<T> {
@@ -218,9 +220,18 @@ export class FeedbackStore {
       requiresOnline = false,
       isOnline = true,
       retryable = true,
+      onRetry,
       onRetryOverride,
       fn,
+      action,
     } = options;
+
+    const runner = fn || action;
+    if (!runner) {
+      const msg = 'No action handler provided.';
+      this.showError(errorTitle, msg);
+      return { ok: false, error: msg };
+    }
 
     if (!permissionAllowed) {
       this.showWarning('Permission Denied', permissionMessage);
@@ -243,7 +254,7 @@ export class FeedbackStore {
     this.emit();
 
     try {
-      const data = await fn();
+      const data = await runner();
       const resolvedTitle =
         typeof successTitle === 'function'
           ? successTitle(data)
@@ -258,6 +269,7 @@ export class FeedbackStore {
       const retryHandler =
         retryable !== false
           ? onRetryOverride ||
+            onRetry ||
             (() => {
               void this.runAction(options);
             })

@@ -3,6 +3,7 @@ import { useApp } from '../../context/AppContext';
 import { useActionFeedback } from '../../context/ActionFeedbackContext';
 import { Branch } from '../../types';
 import { toBnNumber } from '../../utils/formatters';
+import { Module2DIcon } from '../icons/Protiva2DIcons';
 import {
   GitFork,
   Plus,
@@ -65,14 +66,16 @@ export const BranchesView: React.FC = () => {
     <div className="space-y-4">
       {/* Header */}
       <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-3">
-        <div>
-          <h2 className="text-lg font-bold text-slate-900 tracking-tight flex items-center gap-2">
-            <Building2 className="w-5 h-5 text-emerald-600" />
-            <span>{'Multi-Branch & Warehouse Management'}</span>
-          </h2>
-          <p className="text-xs text-slate-600 mt-0.5">
-            {'Centralized multi-outlet & warehouse management'}
-          </p>
+        <div className="flex items-center gap-3">
+          <Module2DIcon moduleId="branches" size="header" />
+          <div>
+            <h2 className="text-lg font-bold text-slate-900 tracking-tight">
+              {'Multi-Branch & Warehouse Management'}
+            </h2>
+            <p className="text-xs text-slate-600 mt-0.5">
+              {'Centralized multi-outlet & warehouse management'}
+            </p>
+          </div>
         </div>
 
         <button
@@ -87,8 +90,8 @@ export const BranchesView: React.FC = () => {
       {/* Branches Grid or Empty State */}
       {branches.length === 0 ? (
         <div className="bg-white rounded-2xl border-2 border-dashed border-slate-200 p-8 text-center space-y-3">
-          <div className="w-12 h-12 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center mx-auto">
-            <Building2 className="w-6 h-6" />
+          <div className="flex justify-center">
+            <Module2DIcon moduleId="branches" size="empty" />
           </div>
           <div>
             <h3 className="font-bold text-slate-900 text-sm">No Branches Configured</h3>
@@ -105,7 +108,7 @@ export const BranchesView: React.FC = () => {
           </button>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-2 min-[1200px]:grid-cols-3 gap-4">
           {branches.map(branch => {
             const isActive = branch.id === activeBranchId;
             return (
@@ -198,10 +201,10 @@ export const BranchesView: React.FC = () => {
 
       {/* Add Branch Modal */}
       {isModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs overflow-y-auto">
           <form
             onSubmit={handleSubmit}
-            className="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-md p-5 space-y-4"
+            className="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-md max-h-[90dvh] overflow-y-auto my-auto p-5 space-y-4"
           >
             <div className="flex items-center justify-between border-b pb-2">
               <h3 className="font-bold text-sm text-slate-900">

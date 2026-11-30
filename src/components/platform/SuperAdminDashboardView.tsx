@@ -411,7 +411,7 @@ export const SuperAdminDashboardView: React.FC = () => {
   return (
     <div className="space-y-5 pb-10">
       {/* Platform Header Bar */}
-      <div className="bg-[#101B3F] text-white rounded-[14px] border border-[#FF9D32]/30 p-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+      <div className="bg-[#101B3F] text-white rounded-[14px] border border-[#FF9D32]/30 p-4 sm:p-5 flex flex-col min-[1200px]:flex-row min-[1200px]:items-center min-[1200px]:justify-between gap-4">
         <div className="flex items-start sm:items-center gap-3.5">
           <div className="w-11 h-11 rounded-[12px] bg-white p-1 flex items-center justify-center shrink-0 shadow-md">
             <img
@@ -502,7 +502,7 @@ export const SuperAdminDashboardView: React.FC = () => {
       </div>
 
       {errorMsg && (
-        <div className="p-3.5 rounded-[12px] bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-700/60 text-rose-800 dark:text-rose-200 text-xs flex items-center justify-between gap-2">
+        <div className="p-3.5 rounded-[12px] bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-700/60 text-rose-800 dark:text-rose-200 text-xs flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <AlertTriangle className="w-4 h-4 text-[#F06464] shrink-0" />
             <span>{errorMsg}</span>
@@ -514,7 +514,7 @@ export const SuperAdminDashboardView: React.FC = () => {
       )}
 
       {noticeMsg && (
-        <div className="p-3.5 rounded-[12px] bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-700/60 text-emerald-800 dark:text-emerald-200 text-xs flex items-center justify-between gap-2">
+        <div className="p-3.5 rounded-[12px] bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-700/60 text-emerald-800 dark:text-emerald-200 text-xs flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <CheckCircle2 className="w-4 h-4 text-[#10B981] shrink-0" />
             <span>{noticeMsg}</span>
@@ -535,7 +535,7 @@ export const SuperAdminDashboardView: React.FC = () => {
           {/* TAB 1: OVERVIEW */}
           {tab === 'overview' && metrics && (
             <div className="space-y-5">
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              <div className="grid grid-cols-2 min-[1200px]:grid-cols-4 gap-3 sm:gap-4">
                 <div className="adp-card p-4 border border-[#E2E8F0] dark:border-[#1F3158]">
                   <div className="flex items-center justify-between text-xs text-[#64748B] dark:text-slate-400">
                     <span>Total Tenant Businesses</span>
@@ -625,7 +625,32 @@ export const SuperAdminDashboardView: React.FC = () => {
                     View all businesses →
                   </button>
                 </div>
-                <div className="overflow-x-auto">
+                <div className="md:hidden divide-y divide-[#E2E8F0] dark:divide-[#1F3158]">
+                  {recentBusinesses.length === 0 ? (
+                    <div className="px-4 py-6 text-center text-xs text-slate-400">
+                      No tenant businesses found yet.
+                    </div>
+                  ) : (
+                    recentBusinesses.map(b => (
+                      <div key={b.id} className="p-3.5 flex items-center justify-between gap-2 text-xs">
+                        <div className="min-w-0">
+                          <div className="font-semibold text-[#172033] dark:text-white truncate">{b.name}</div>
+                          <div className="text-[11px] capitalize text-[#64748B] dark:text-slate-400">
+                            {b.business_type || 'general'} · {new Date(b.created_at).toLocaleDateString()}
+                          </div>
+                        </div>
+                        <span
+                          className={`text-[11px] font-bold uppercase shrink-0 ${
+                            b.status === 'suspended' ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400'
+                          }`}
+                        >
+                          {b.status || 'active'}
+                        </span>
+                      </div>
+                    ))
+                  )}
+                </div>
+                <div className="hidden md:block overflow-x-auto">
                   <table className="w-full text-xs text-left">
                     <thead className="bg-[#F8FAFC] dark:bg-[#0E182E] text-[#64748B] dark:text-slate-400">
                       <tr>
@@ -700,7 +725,81 @@ export const SuperAdminDashboardView: React.FC = () => {
                 </div>
               </div>
 
-              <div className="overflow-x-auto">
+              <div className="md:hidden divide-y divide-[#E2E8F0] dark:divide-[#1F3158]">
+                {filteredBusinesses.length === 0 ? (
+                  <div className="px-4 py-8 text-center text-xs text-slate-400">
+                    No businesses match your search.
+                  </div>
+                ) : (
+                  filteredBusinesses.map(b => {
+                    const suspended = !b.isActive || b.status === 'suspended';
+                    return (
+                      <div key={b.id} className="p-3.5 space-y-2 text-xs">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="font-bold text-[#172033] dark:text-white truncate">{b.name}</div>
+                            <div className="text-[11px] text-[#64748B] dark:text-slate-400 truncate">
+                              {b.ownerName || 'Owner'} · {b.ownerEmail || b.phone || '—'}
+                            </div>
+                          </div>
+                          <span
+                            className={`text-[10px] font-bold uppercase shrink-0 ${
+                              suspended ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400'
+                            }`}
+                          >
+                            {suspended ? 'Suspended' : 'Active'}
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between text-[11px] text-[#64748B] dark:text-slate-300 font-mono-num">
+                          <span>{b.userCount}u · {b.branchCount}br · {b.productCount}p</span>
+                          <span className="font-sans font-semibold text-[#172033] dark:text-white">
+                            {b.subscription?.plan?.name || b.subscription?.planCode || 'free_trial'}
+                          </span>
+                        </div>
+                        {(canManageBilling || canManageSupport) && (
+                          <div className="flex flex-wrap gap-1.5 pt-1">
+                            {canManageBilling && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setAssignSubModal({
+                                    businessId: b.id,
+                                    businessName: b.name,
+                                    planCode: b.subscription?.planCode || 'standard',
+                                    billingCycle: (b.subscription?.billingCycle as any) || 'monthly',
+                                    status: b.subscription?.status || 'active',
+                                    durationDays: '',
+                                    notes: '',
+                                  })
+                                }
+                                className="flex-1 px-2.5 py-1.5 rounded-[8px] border border-[#E2E8F0] dark:border-[#1F3158] text-[11px] font-semibold cursor-pointer"
+                              >
+                                Assign Plan
+                              </button>
+                            )}
+                            {canManageSupport && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setStatusReason('');
+                                  setStatusModal({ biz: b, nextStatus: suspended ? 'active' : 'suspended' });
+                                }}
+                                className={`flex-1 px-2.5 py-1.5 rounded-[8px] text-[11px] font-bold cursor-pointer ${
+                                  suspended ? 'bg-emerald-600 text-white' : 'bg-rose-600 text-white'
+                                }`}
+                              >
+                                {suspended ? 'Activate' : 'Suspend'}
+                              </button>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+
+              <div className="hidden md:block overflow-x-auto">
                 <table className="w-full text-xs text-left">
                   <thead className="bg-[#F8FAFC] dark:bg-[#0E182E] text-[#64748B] dark:text-slate-400">
                     <tr>
@@ -809,7 +908,49 @@ export const SuperAdminDashboardView: React.FC = () => {
                 <h2 className="text-sm font-bold text-[#172033] dark:text-white">Tenant Subscriptions</h2>
                 <span className="text-xs text-slate-400 font-mono-num">{subscriptions.length} total</span>
               </div>
-              <div className="overflow-x-auto">
+              <div className="md:hidden divide-y divide-[#E2E8F0] dark:divide-[#1F3158]">
+                {subscriptions.map(sub => (
+                  <div key={sub.id} className="p-3.5 space-y-2 text-xs">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="font-semibold text-[#172033] dark:text-white truncate">
+                          {sub.business?.name || sub.businessId}
+                        </div>
+                        <div className="text-[11px] text-[#64748B]">
+                          <strong>{sub.plan?.name || sub.planCode}</strong> ({sub.billingCycle})
+                        </div>
+                      </div>
+                      <span className="font-bold uppercase text-[10px] text-[#087F8C] dark:text-[#D6AD60] shrink-0">
+                        {sub.status}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between text-[11px] font-mono-num text-slate-500">
+                      <span>Limits: {sub.maxUsers || '∞'} / {sub.maxBranches || '∞'} / {sub.maxProducts || '∞'}</span>
+                      {sub.currentPeriodEnd && <span>{new Date(sub.currentPeriodEnd).toLocaleDateString()}</span>}
+                    </div>
+                    {canManageBilling && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setAssignSubModal({
+                            businessId: sub.businessId,
+                            businessName: sub.business?.name || sub.businessId,
+                            planCode: sub.planCode,
+                            billingCycle: sub.billingCycle,
+                            status: sub.status,
+                            durationDays: '',
+                            notes: sub.notes || '',
+                          })
+                        }
+                        className="w-full py-1.5 rounded-[8px] bg-[#087F8C] text-white text-[11px] font-bold cursor-pointer"
+                      >
+                        Update Plan
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+              <div className="hidden md:block overflow-x-auto">
                 <table className="w-full text-xs text-left">
                   <thead className="bg-[#F8FAFC] dark:bg-[#0E182E] text-[#64748B] dark:text-slate-400">
                     <tr>
@@ -906,7 +1047,7 @@ export const SuperAdminDashboardView: React.FC = () => {
                 )}
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 min-[1200px]:grid-cols-3 gap-4">
                 {plans.map(p => (
                   <div key={p.id} className="adp-card p-5 border border-[#E2E8F0] dark:border-[#1F3158] flex flex-col justify-between gap-4">
                     <div>
@@ -982,7 +1123,60 @@ export const SuperAdminDashboardView: React.FC = () => {
                   ))}
                 </div>
               </div>
-              <div className="overflow-x-auto">
+              <div className="md:hidden divide-y divide-[#E2E8F0] dark:divide-[#1F3158]">
+                {filteredPayments.length === 0 ? (
+                  <div className="px-4 py-8 text-center text-xs text-slate-400">
+                    No payment records found.
+                  </div>
+                ) : (
+                  filteredPayments.map(p => (
+                    <div key={p.id} className="p-3.5 space-y-2 text-xs">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="font-mono font-bold text-[#172033] dark:text-white">{p.invoiceNumber}</div>
+                          <div className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 truncate">{p.businessName}</div>
+                        </div>
+                        <div className="text-right shrink-0">
+                          <div className="font-mono-num font-bold">৳{p.amount.toLocaleString()}</div>
+                          <span
+                            className={`text-[10px] font-bold uppercase ${
+                              p.status === 'verified'
+                                ? 'text-emerald-600'
+                                : p.status === 'pending'
+                                ? 'text-amber-600'
+                                : 'text-rose-600'
+                            }`}
+                          >
+                            {p.status}
+                          </span>
+                        </div>
+                      </div>
+                      <div className="text-[11px] text-slate-500 font-mono">
+                        {p.gatewayProvider.toUpperCase()} · Trx: {p.transactionId || '—'}
+                      </div>
+                      {canManageBilling && p.status === 'pending' && (
+                        <div className="flex gap-1.5 pt-1">
+                          <button
+                            type="button"
+                            onClick={() => setPayVerifyModal({ payment: p, nextStatus: 'verified', adminNote: '' })}
+                            className="flex-1 px-2.5 py-1.5 rounded-[8px] bg-emerald-600 text-white text-[11px] font-bold cursor-pointer"
+                          >
+                            Approve &amp; Activate
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setPayVerifyModal({ payment: p, nextStatus: 'rejected', adminNote: '' })}
+                            className="px-3 py-1.5 rounded-[8px] bg-rose-600 text-white text-[11px] font-bold cursor-pointer"
+                          >
+                            Reject
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  ))
+                )}
+              </div>
+              <div className="hidden md:block overflow-x-auto">
                 <table className="w-full text-xs text-left">
                   <thead className="bg-[#F8FAFC] dark:bg-[#0E182E] text-[#64748B] dark:text-slate-400">
                     <tr>
@@ -1130,7 +1324,7 @@ export const SuperAdminDashboardView: React.FC = () => {
 
           {/* TAB 7: TEAM & SETTINGS */}
           {tab === 'team' && (
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+            <div className="grid grid-cols-1 min-[1200px]:grid-cols-2 gap-5">
               {/* Platform Team */}
               <div className="adp-card p-5 border border-[#E2E8F0] dark:border-[#1F3158] space-y-4">
                 <div>
@@ -1308,7 +1502,7 @@ export const SuperAdminDashboardView: React.FC = () => {
 
           {/* TAB 8: SECURITY & AUDIT */}
           {tab === 'security' && (
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+            <div className="grid grid-cols-1 min-[1200px]:grid-cols-2 gap-5">
               <div className="adp-card p-5 border border-[#E2E8F0] dark:border-[#1F3158] space-y-3">
                 <h2 className="text-sm font-bold text-[#172033] dark:text-white flex items-center gap-2">
                   <Lock className="w-4 h-4 text-[#F06464]" />
@@ -1373,10 +1567,10 @@ export const SuperAdminDashboardView: React.FC = () => {
 
       {/* MODAL: Suspend / Activate Business */}
       {statusModal && (
-        <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4">
+        <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
           <form
             onSubmit={handleToggleBusinessStatus}
-            className="w-full max-w-md bg-white dark:bg-[#101B35] rounded-[14px] border border-[#E2E8F0] dark:border-[#1F3158] p-5 space-y-4 shadow-2xl"
+            className="w-full max-w-md max-h-[90dvh] overflow-y-auto my-auto bg-white dark:bg-[#101B35] rounded-[14px] border border-[#E2E8F0] dark:border-[#1F3158] p-5 space-y-4 shadow-2xl"
           >
             <h3 className="text-base font-bold text-[#172033] dark:text-white">
               {statusModal.nextStatus === 'suspended' ? 'Suspend Business Workspace' : 'Activate Business Workspace'}
@@ -1421,10 +1615,10 @@ export const SuperAdminDashboardView: React.FC = () => {
 
       {/* MODAL: Assign Subscription */}
       {assignSubModal && (
-        <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4">
+        <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
           <form
             onSubmit={handleAssignSubscription}
-            className="w-full max-w-md bg-white dark:bg-[#101B35] rounded-[14px] border border-[#E2E8F0] dark:border-[#1F3158] p-5 space-y-4 shadow-2xl"
+            className="w-full max-w-md max-h-[90dvh] overflow-y-auto my-auto bg-white dark:bg-[#101B35] rounded-[14px] border border-[#E2E8F0] dark:border-[#1F3158] p-5 space-y-4 shadow-2xl"
           >
             <h3 className="text-base font-bold text-[#172033] dark:text-white">
               Assign Plan: {assignSubModal.businessName}
@@ -1506,10 +1700,10 @@ export const SuperAdminDashboardView: React.FC = () => {
 
       {/* MODAL: Create / Edit Plan */}
       {planModal && (
-        <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4">
+        <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
           <form
             onSubmit={handleSavePlan}
-            className="w-full max-w-lg bg-white dark:bg-[#101B35] rounded-[14px] border border-[#E2E8F0] dark:border-[#1F3158] p-5 space-y-4 shadow-2xl"
+            className="w-full max-w-lg max-h-[90dvh] overflow-y-auto my-auto bg-white dark:bg-[#101B35] rounded-[14px] border border-[#E2E8F0] dark:border-[#1F3158] p-5 space-y-4 shadow-2xl"
           >
             <h3 className="text-base font-bold text-[#172033] dark:text-white">
               {planModal.id ? `Edit Plan: ${planModal.name}` : 'Create Subscription Plan'}
@@ -1629,10 +1823,10 @@ export const SuperAdminDashboardView: React.FC = () => {
 
       {/* MODAL: Verify Payment */}
       {payVerifyModal && (
-        <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4">
+        <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
           <form
             onSubmit={handleVerifyPayment}
-            className="w-full max-w-md bg-white dark:bg-[#101B35] rounded-[14px] border border-[#E2E8F0] dark:border-[#1F3158] p-5 space-y-4 shadow-2xl"
+            className="w-full max-w-md max-h-[90dvh] overflow-y-auto my-auto bg-white dark:bg-[#101B35] rounded-[14px] border border-[#E2E8F0] dark:border-[#1F3158] p-5 space-y-4 shadow-2xl"
           >
             <div className="flex items-center gap-2">
               {payVerifyModal.nextStatus === 'verified' ? (
@@ -1679,10 +1873,10 @@ export const SuperAdminDashboardView: React.FC = () => {
 
       {/* MODAL: Update Support Ticket */}
       {ticketModal && (
-        <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4">
+        <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
           <form
             onSubmit={handleUpdateTicket}
-            className="w-full max-w-md bg-white dark:bg-[#101B35] rounded-[14px] border border-[#E2E8F0] dark:border-[#1F3158] p-5 space-y-4 shadow-2xl"
+            className="w-full max-w-md max-h-[90dvh] overflow-y-auto my-auto bg-white dark:bg-[#101B35] rounded-[14px] border border-[#E2E8F0] dark:border-[#1F3158] p-5 space-y-4 shadow-2xl"
           >
             <h3 className="text-base font-bold text-[#172033] dark:text-white">Update Support Ticket</h3>
             <div className="p-3 rounded-[10px] bg-[#F8FAFC] dark:bg-[#0E182E] text-xs">

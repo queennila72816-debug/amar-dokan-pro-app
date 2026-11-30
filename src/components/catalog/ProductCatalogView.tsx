@@ -20,6 +20,7 @@ import { MODULE_THEMES } from '../../config/moduleTheme';
 import { ColorImageWorkspace } from './ColorImageWorkspace';
 import { ProductDetailGalleryModal } from './ProductDetailGalleryModal';
 import { ProductThumbnail } from '../common/ProductThumbnail';
+import { Module2DIcon } from '../icons/Protiva2DIcons';
 import {
   getColorUploadCoverage,
   normalizeColorKey,
@@ -211,16 +212,18 @@ export const ProductCatalogView: React.FC<ProductCatalogViewProps> = ({ onSelect
     <div className="space-y-4">
       {/* Header & Mode Controls */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-        <div>
-          <h1
-            className={`text-xl md:text-2xl font-bold flex items-center gap-2 ${MODULE_THEMES.catalog.headerAccentText}`}
-          >
-            <Images className="w-6 h-6" />
-            <span>Apparel Photo Catalog</span>
-          </h1>
-          <p className="text-xs text-[#64748B] dark:text-slate-400 mt-0.5">
-            Color-linked visual lookbook &amp; manual photo management synced across POS, Inventory &amp; Invoices
-          </p>
+        <div className="flex items-center gap-3">
+          <Module2DIcon moduleId="catalog" size="header" />
+          <div>
+            <h1
+              className={`text-xl md:text-2xl font-bold ${MODULE_THEMES.catalog.headerAccentText}`}
+            >
+              Apparel Photo Catalog
+            </h1>
+            <p className="text-xs text-[#64748B] dark:text-slate-400 mt-0.5">
+              Color-linked visual lookbook &amp; manual photo management synced across POS, Inventory &amp; Invoices
+            </p>
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -272,7 +275,7 @@ export const ProductCatalogView: React.FC<ProductCatalogViewProps> = ({ onSelect
       </div>
 
       {/* KPI Metrics Row */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+      <div className="grid grid-cols-2 min-[1200px]:grid-cols-4 gap-3">
         <div className="adp-card p-3.5">
           <div className="text-[11px] font-semibold uppercase tracking-wider text-[#64748B] dark:text-slate-400">
             Catalog Styles
@@ -346,8 +349,8 @@ export const ProductCatalogView: React.FC<ProductCatalogViewProps> = ({ onSelect
 
           {/* Filter & Search Toolbar */}
           <div className="adp-card p-3.5 space-y-3">
-            <div className="flex flex-col lg:flex-row gap-2.5">
-              <div className="relative flex-1">
+            <div className="flex flex-col min-[1200px]:flex-row gap-2.5">
+              <div className="relative flex-1 min-w-0">
                 <Search className="w-4 h-4 text-[#64748B] dark:text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
                   type="text"
@@ -358,7 +361,7 @@ export const ProductCatalogView: React.FC<ProductCatalogViewProps> = ({ onSelect
                 />
               </div>
 
-              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+              <div className="grid grid-cols-2 sm:grid-cols-3 min-[1200px]:grid-cols-5 gap-2">
                 <select
                   aria-label="Filter by category"
                   value={selectedCategory}
@@ -413,12 +416,12 @@ export const ProductCatalogView: React.FC<ProductCatalogViewProps> = ({ onSelect
                   <option value="out_of_stock">Out of Stock</option>
                 </select>
 
-                <div className="flex items-center gap-1.5">
+                <div className="col-span-2 sm:col-span-1 flex items-center gap-1.5 min-w-0">
                   <select
                     aria-label="Filter by photo status"
                     value={photoFilter}
                     onChange={e => setPhotoFilter(e.target.value as any)}
-                    className="flex-1 px-2.5 py-2 border border-[#E2E8F0] dark:border-[#1F3158] rounded-[10px] text-xs bg-white dark:bg-[#0E182E] text-[#172033] dark:text-white"
+                    className="flex-1 min-w-0 px-2.5 py-2 border border-[#E2E8F0] dark:border-[#1F3158] rounded-[10px] text-xs bg-white dark:bg-[#0E182E] text-[#172033] dark:text-white"
                   >
                     <option value="all">All Photos</option>
                     <option value="has_photos">Has Photos</option>
@@ -469,7 +472,7 @@ export const ProductCatalogView: React.FC<ProductCatalogViewProps> = ({ onSelect
             </div>
           ) : viewMode === 'grid' ? (
             /* Grid Gallery View */
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 min-[1200px]:grid-cols-3 2xl:grid-cols-4 gap-4">
               {filteredProducts.map(prod => {
                 const colors = resolveProductColors(prod);
                 const selectedColorId =
@@ -674,7 +677,121 @@ export const ProductCatalogView: React.FC<ProductCatalogViewProps> = ({ onSelect
           ) : (
             /* List View */
             <div className="adp-card overflow-hidden">
-              <div className="overflow-x-auto">
+              {/* Mobile Cards (<768px) */}
+              <div className="md:hidden divide-y divide-slate-100 dark:divide-[#1F3158]">
+                {filteredProducts.map(prod => {
+                  const colors = resolveProductColors(prod);
+                  const selectedColorId =
+                    cardSelectedColor[prod.id] &&
+                    colors.some(c => c.id === cardSelectedColor[prod.id])
+                      ? cardSelectedColor[prod.id]
+                      : colors[0]?.id;
+                  const activeColor = colors.find(c => c.id === selectedColorId);
+                  const thumbUrl = resolveProductImage(prod, {
+                    colorId: activeColor?.id,
+                    colorName: activeColor?.colorName,
+                  });
+                  const cov = getColorUploadCoverage(prod);
+
+                  return (
+                    <div key={prod.id} className="p-3.5 space-y-2.5 text-xs">
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <ProductThumbnail
+                            src={thumbUrl}
+                            alt={prod.name}
+                            colorHex={activeColor?.colorHex}
+                            colorName={activeColor?.colorName}
+                            size="sm"
+                          />
+                          <div className="min-w-0">
+                            <div className="font-bold text-[#172033] dark:text-white truncate">
+                              {prod.name}
+                            </div>
+                            <div className="text-[11px] font-mono text-[#64748B] dark:text-slate-400 truncate">
+                              {prod.code} · {prod.category}
+                            </div>
+                          </div>
+                        </div>
+                        <div className="text-right shrink-0 font-mono-num">
+                          <div className="font-extrabold text-[#172033] dark:text-white">
+                            {formatCurrency(prod.salePrice, 'en')}
+                          </div>
+                          {!showcaseMode && (
+                            <div className="text-[10px] text-[#64748B] dark:text-slate-400">
+                              Cost {formatCurrency(prod.totalUnitCost || prod.purchasePrice, 'en')}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                        <span className="font-mono-num text-slate-600 dark:text-slate-300">
+                          Stock: <strong>{prod.currentStock} {prod.unit}</strong>
+                        </span>
+                        <span
+                          className={`font-mono-num font-bold ${
+                            cov.totalImages > 0
+                              ? 'text-emerald-700 dark:text-emerald-400'
+                              : 'text-amber-600 dark:text-amber-400'
+                          }`}
+                        >
+                          {cov.totalImages} photos ({cov.colorsWithImages}/{cov.totalColors} colors)
+                        </span>
+                      </div>
+
+                      {colors.length > 0 && (
+                        <div className="flex flex-wrap gap-1">
+                          {colors.map(c => (
+                            <button
+                              key={c.id}
+                              type="button"
+                              onClick={() =>
+                                setCardSelectedColor(prev => ({ ...prev, [prod.id]: c.id }))
+                              }
+                              className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[10px] cursor-pointer ${
+                                activeColor?.id === c.id
+                                  ? 'border-[#087F8C] bg-[#087F8C]/10 text-[#087F8C] font-bold'
+                                  : 'border-slate-200 dark:border-[#1F3158] text-slate-600 dark:text-slate-300'
+                              }`}
+                            >
+                              <span
+                                className="w-2 h-2 rounded-full border border-slate-300"
+                                style={{ backgroundColor: c.colorHex }}
+                              />
+                              <span>{c.colorName}</span>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+
+                      <div className="flex items-center gap-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setDetailModalTarget({ product: prod, colorId: activeColor?.id })
+                          }
+                          className="flex-1 py-2 px-2.5 rounded-lg border border-slate-200 dark:border-[#1F3158] text-[11px] font-semibold hover:bg-slate-100 dark:hover:bg-[#162344] cursor-pointer"
+                        >
+                          Details
+                        </button>
+                        {canManageCatalog && (
+                          <button
+                            type="button"
+                            onClick={() => openColorStudioForProduct(prod.id)}
+                            className="flex-1 py-2 px-2.5 rounded-lg bg-[#087F8C] text-white text-[11px] font-bold hover:bg-[#066974] cursor-pointer"
+                          >
+                            Manage Photos
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Tablet & Desktop Table (768px+) */}
+              <div className="hidden md:block overflow-x-auto">
                 <table className="w-full text-left border-collapse text-xs">
                   <thead>
                     <tr className="bg-[#F8FAFC] dark:bg-[#0E182E] border-b border-[#E2E8F0] dark:border-[#1F3158] text-[#64748B] dark:text-slate-400">

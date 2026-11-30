@@ -6,6 +6,7 @@ import { formatCurrency, formatDate, toBnNumber } from '../../utils/formatters';
 import { InvoiceModal } from '../pos/InvoiceModal';
 import { previewInvoice, printInvoice, PrintPreviewPayload } from '../../utils/printEngine';
 import { PrintPreviewModal } from '../printing/PrintPreviewModal';
+import { Module2DIcon } from '../icons/Protiva2DIcons';
 import {
   Receipt,
   Search,
@@ -135,11 +136,12 @@ export const SalesHistoryView: React.FC = () => {
     }
 
     // 7. Text Search
+    const q = searchQuery.toLowerCase();
     const matchSearch =
-      s.invoiceNumber.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      s.customerName.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      (s.invoiceNumber || '').toLowerCase().includes(q) ||
+      (s.customerName || '').toLowerCase().includes(q) ||
       (s.customerMobile && s.customerMobile.includes(searchQuery)) ||
-      (s.sellerName && s.sellerName.toLowerCase().includes(searchQuery.toLowerCase()));
+      (s.sellerName && s.sellerName.toLowerCase().includes(q));
 
     const matchStatus = statusFilter === 'all' || s.status === statusFilter;
     return matchSearch && matchStatus;
@@ -263,14 +265,16 @@ export const SalesHistoryView: React.FC = () => {
     <div className="space-y-4">
       {/* Header */}
       <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-3">
-        <div>
-          <h2 className="text-lg font-bold text-slate-900 tracking-tight flex items-center gap-2">
-            <Receipt className="w-5 h-5 text-emerald-600" />
-            <span>{'Sales Records & Invoices'}</span>
-          </h2>
-          <p className="text-xs text-slate-600 mt-0.5">
-            {`${sales.length} total sales invoices recorded · Quick Refund restores stock & accounts instantly`}
-          </p>
+        <div className="flex items-center gap-3">
+          <Module2DIcon moduleId="invoice" size="header" />
+          <div>
+            <h2 className="text-lg font-bold text-slate-900 tracking-tight">
+              {'Sales Records & Invoices'}
+            </h2>
+            <p className="text-xs text-slate-600 mt-0.5">
+              {`${sales.length} total sales invoices recorded · Quick Refund restores stock & accounts instantly`}
+            </p>
+          </div>
         </div>
 
         {/* Audit Logs button */}
@@ -308,7 +312,7 @@ export const SalesHistoryView: React.FC = () => {
       <div className="bg-white rounded-xl border border-slate-200 p-3 shadow-xs space-y-2.5 text-xs">
         <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-2.5">
           {/* Search */}
-          <div className="relative flex-1 min-w-[200px]">
+          <div className="relative flex-1 min-w-0 w-full md:w-auto">
             <Search className="w-4 h-4 absolute left-3 top-2.5 text-slate-400" />
             <input
               type="text"
@@ -454,9 +458,113 @@ export const SalesHistoryView: React.FC = () => {
         </div>
       </div>
 
-      {/* Sales Invoices Table */}
+      {/* Sales Invoices: Mobile Cards + Tablet/Desktop Table */}
       <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
-        <div className="overflow-x-auto">
+        {/* Mobile Card View */}
+        <div className="md:hidden divide-y divide-slate-100">
+          {filteredSales.map(sale => {
+            const isReturnedOrVoid = sale.status === 'returned' || sale.status === 'voided';
+            return (
+              <div
+                key={`mob-${sale.id}`}
+                className={`p-3.5 space-y-2.5 text-xs ${isReturnedOrVoid ? 'bg-rose-50/40 opacity-85' : ''}`}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className={`font-mono font-bold text-slate-900 ${isReturnedOrVoid ? 'line-through text-slate-500' : ''}`}>
+                        {sale.invoiceNumber}
+                      </span>
+                      <span
+                        className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-md capitalize ${
+                          sale.status === 'paid'
+                            ? 'bg-emerald-50 text-emerald-700'
+                            : sale.status === 'due'
+                            ? 'bg-rose-50 text-rose-700'
+                            : sale.status === 'partial'
+                            ? 'bg-amber-50 text-amber-700'
+                            : 'bg-rose-100 text-rose-800'
+                        }`}
+                      >
+                        {sale.status}
+                      </span>
+                    </div>
+                    <p className="font-semibold text-slate-800 mt-0.5 truncate">{sale.customerName}</p>
+                    <p className="text-[11px] text-slate-500">
+                      {formatDate(sale.date, lang)} · <span className="capitalize">{sale.paymentMethod}</span>
+                    </p>
+                  </div>
+                  <div className="text-right shrink-0">
+                    <span className="font-mono-num font-bold text-sm text-slate-900 block">
+                      {formatCurrency(sale.total, lang)}
+                    </span>
+                    {sale.due > 0 && (
+                      <span className="font-mono-num text-[11px] font-bold text-rose-700">
+                        Due: {formatCurrency(sale.due, lang)}
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-end gap-1.5 pt-2 border-t border-slate-100">
+                  <button
+                    onClick={() => setSelectedInvoice(sale)}
+                    className="min-h-[38px] px-3 inline-flex items-center gap-1 text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg font-semibold cursor-pointer"
+                  >
+                    <FileText className="w-3.5 h-3.5" />
+                    <span>View</span>
+                  </button>
+                  {canPrintInvoice && (
+                    <button
+                      onClick={() => {
+                        setPrintError(null);
+                        const res = printInvoice(sale, settings);
+                        if (res.opened) {
+                          feedback.showInfo('Print dialog opened', `Invoice ${sale.invoiceNumber}`, 'sales_print');
+                        } else if (!res.cancelled) {
+                          const msg = res.error || 'Could not open system print dialog.';
+                          setPrintError(msg);
+                          feedback.showError('Print failed', msg);
+                        }
+                      }}
+                      className="min-h-[38px] px-3 inline-flex items-center gap-1 text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg font-semibold cursor-pointer"
+                    >
+                      <Printer className="w-3.5 h-3.5" />
+                      <span>Print</span>
+                    </button>
+                  )}
+                  {!isReturnedOrVoid && canEditSale && (
+                    <button
+                      onClick={() => handleOpenQuickRefund(sale)}
+                      className="min-h-[38px] px-3 inline-flex items-center gap-1 text-rose-700 bg-rose-50 border border-rose-200 rounded-lg font-semibold cursor-pointer"
+                    >
+                      <Undo2 className="w-3.5 h-3.5" />
+                      <span>Refund</span>
+                    </button>
+                  )}
+                  {(canDeleteSale || isAdmin) && (
+                    <button
+                      onClick={() => setSaleToDelete(sale)}
+                      className="min-w-[38px] min-h-[38px] inline-flex items-center justify-center text-rose-600 bg-rose-50 border border-rose-200 rounded-lg cursor-pointer"
+                      aria-label={`Delete invoice ${sale.invoiceNumber}`}
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+          {filteredSales.length === 0 && (
+            <div className="py-10 text-center text-slate-400 text-xs flex flex-col items-center gap-2">
+              <Module2DIcon moduleId="invoice" size="empty" variant="badge" />
+              <span className="font-medium text-slate-500">{'No sales records found.'}</span>
+            </div>
+          )}
+        </div>
+
+        {/* Tablet & Desktop Table View */}
+        <div className="hidden md:block overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
               <tr>
@@ -675,7 +783,10 @@ export const SalesHistoryView: React.FC = () => {
               {filteredSales.length === 0 && (
                 <tr>
                   <td colSpan={!isSeller ? 10 : 9} className="py-12 text-center text-slate-400 text-xs">
-                    {'No sales records found.'}
+                    <div className="flex flex-col items-center justify-center gap-2.5">
+                      <Module2DIcon moduleId="invoice" size="empty" variant="badge" />
+                      <span className="font-medium text-slate-500">{'No sales records found.'}</span>
+                    </div>
                   </td>
                 </tr>
               )}
@@ -707,10 +818,10 @@ export const SalesHistoryView: React.FC = () => {
 
       {/* Quick Refund Confirmation Modal */}
       {quickRefundTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs overflow-y-auto">
           <form
             onSubmit={handleConfirmQuickRefund}
-            className="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-md p-5 space-y-4"
+            className="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-md max-h-[90dvh] overflow-y-auto my-auto p-4 sm:p-5 space-y-4"
           >
             <div className="flex items-center justify-between border-b pb-2">
               <div className="flex items-center gap-2">
@@ -808,10 +919,10 @@ export const SalesHistoryView: React.FC = () => {
 
       {/* Partial Sales Return Modal */}
       {returnSale && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs overflow-y-auto">
           <form
             onSubmit={handleSubmitReturn}
-            className="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-md p-5 space-y-4"
+            className="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-md max-h-[90dvh] overflow-y-auto my-auto p-4 sm:p-5 space-y-4"
           >
             <div className="flex items-center justify-between border-b pb-2">
               <div>
@@ -946,8 +1057,8 @@ export const SalesHistoryView: React.FC = () => {
 
       {/* Audit Logs Modal */}
       {showAuditLogsModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
-          <div className="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-2xl p-5 space-y-4 max-h-[85vh] flex flex-col">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs overflow-y-auto">
+          <div className="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-2xl p-4 sm:p-5 space-y-4 max-h-[88dvh] flex flex-col my-auto">
             <div className="flex items-center justify-between border-b pb-2">
               <div className="flex items-center gap-2">
                 <ShieldCheck className="w-5 h-5 text-emerald-600" />
@@ -1010,8 +1121,8 @@ export const SalesHistoryView: React.FC = () => {
 
       {/* Delete Invoice Confirmation Modal */}
       {saleToDelete && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
-          <div className="bg-white rounded-2xl shadow-xl border border-rose-200 w-full max-w-md p-5 space-y-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs overflow-y-auto">
+          <div className="bg-white rounded-2xl shadow-xl border border-rose-200 w-full max-w-md max-h-[90dvh] overflow-y-auto my-auto p-4 sm:p-5 space-y-4">
             <div className="flex items-center justify-between border-b pb-2">
               <div className="flex items-center gap-2">
                 <div className="w-8 h-8 rounded-full bg-rose-100 flex items-center justify-center text-rose-600">

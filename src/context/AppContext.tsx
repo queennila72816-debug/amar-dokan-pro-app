@@ -1892,7 +1892,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         toastId
       );
       pushSyncBanner('warning', 'Internet disconnected. Showing cached data.');
-      return { success: false, message: 'Offline mode' };
+      return { success: false, syncedAt: lastSyncAt, message: 'Offline mode' };
     }
     globalFeedback.showLoading('Refreshing data...', 'Synchronizing records from cloud', toastId);
     try {
@@ -1914,7 +1914,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           void refreshAllData();
         },
       });
-      return { success: false, message: errMsg };
+      return { success: false, syncedAt: lastSyncAt, message: errMsg };
     }
   }, [isOnline, syncNow, pushSyncBanner]);
 

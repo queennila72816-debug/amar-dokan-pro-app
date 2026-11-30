@@ -12,6 +12,7 @@ import { formatCurrency } from '../../utils/formatters';
 import { pricingService, defaultMonthlyBudget } from '../../services/pricingService';
 import { printFinancialReport } from '../../utils/printEngine';
 import { useActionFeedback } from '../../context/ActionFeedbackContext';
+import { Module2DIcon } from '../icons/Protiva2DIcons';
 import {
   Calculator,
   Save,
@@ -289,12 +290,10 @@ export const SmartPricingCalculatorView: React.FC = () => {
     <div className="space-y-6">
       {/* Top Banner Header */}
       <div className="bg-white rounded-2xl border border-slate-200 p-5 md:p-6 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4 no-print">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-emerald-600 flex items-center justify-center text-white shadow-sm shadow-emerald-700/20 shrink-0">
-            <Calculator className="w-5 h-5" />
-          </div>
-          <div>
-            <h1 className="text-lg md:text-xl font-extrabold text-slate-900 tracking-tight flex items-center gap-2">
+        <div className="flex items-center gap-3 min-w-0">
+          <Module2DIcon moduleId="pricing-calculator" size={40} />
+          <div className="min-w-0">
+            <h1 className="text-lg md:text-xl font-extrabold text-slate-900 tracking-tight flex flex-wrap items-center gap-2">
               <span>Smart Product Costing &amp; Fair Price Calculator</span>
               <span className="text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200">
                 Landed Cost + OpEx Allocation
@@ -306,7 +305,7 @@ export const SmartPricingCalculatorView: React.FC = () => {
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
           <button
             type="button"
             title="Print product costing sheet"
@@ -340,23 +339,23 @@ export const SmartPricingCalculatorView: React.FC = () => {
       )}
 
       {/* Main Grid: Inputs Column (7 cols) + Live Costing & Price Breakdown (5 cols) */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+      <div className="grid grid-cols-1 min-[1200px]:grid-cols-12 gap-6">
         {/* LEFT COLUMN: Inputs & Breakdown Steps */}
-        <div className="lg:col-span-7 space-y-5">
+        <div className="min-[1200px]:col-span-7 min-w-0 space-y-5">
           {/* Section 1: Product Selection / Identification */}
           <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-xs space-y-4">
-            <div className="flex items-center justify-between pb-2 border-b border-slate-100">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100">
               <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
                 <Package className="w-4 h-4 text-emerald-600" />
                 <span>1. Product Details &amp; Category</span>
               </h2>
               {products.length > 0 && (
-                <div className="flex items-center gap-1.5">
+                <div className="flex flex-wrap items-center gap-1.5 max-w-full">
                   <span className="text-[11px] text-slate-500">Load Existing:</span>
                   <select
                     value={selectedProductId}
                     onChange={e => handleSelectProduct(e.target.value)}
-                    className="text-xs py-1 px-2.5 bg-slate-50 border border-slate-200 rounded-lg text-slate-800 font-medium focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                    className="max-w-full sm:max-w-[260px] text-xs py-1 px-2.5 bg-slate-50 border border-slate-200 rounded-lg text-slate-800 font-medium focus:outline-none focus:ring-1 focus:ring-emerald-500"
                   >
                     <option value="">-- New Product Costing --</option>
                     {products.map(p => (
@@ -907,8 +906,8 @@ export const SmartPricingCalculatorView: React.FC = () => {
         </div>
 
         {/* RIGHT COLUMN: Real-Time Cost & Selling Price Summary Card */}
-        <div className="lg:col-span-5 space-y-5">
-          <div className="bg-white rounded-3xl border border-slate-200 shadow-md p-5 sm:p-6 sticky top-20 space-y-5">
+        <div className="min-[1200px]:col-span-5 min-w-0 space-y-5">
+          <div className="bg-white rounded-3xl border border-slate-200 shadow-md p-5 sm:p-6 min-[1200px]:sticky min-[1200px]:top-20 space-y-5">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <div>
                 <span className="text-[10px] uppercase font-bold tracking-wider text-slate-400 block">

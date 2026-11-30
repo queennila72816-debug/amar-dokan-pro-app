@@ -239,7 +239,7 @@ export const BusinessSetupWizard: React.FC<BusinessSetupWizardProps> = ({
   return (
     <div
       className={`${
-        mode === 'additional' ? 'fixed inset-0 z-50 bg-[#0A122C]/80 backdrop-blur-xs' : 'min-h-screen bg-[#0A122C]'
+        mode === 'additional' ? 'fixed inset-0 z-50 bg-[#0A122C]/80 backdrop-blur-xs' : 'min-h-screen supports-[min-height:100dvh]:min-h-dvh bg-[#0A122C]'
       } relative flex items-center justify-center p-3 sm:p-6 overflow-y-auto`}
     >
       {mode === 'initial' && (
@@ -251,7 +251,7 @@ export const BusinessSetupWizard: React.FC<BusinessSetupWizardProps> = ({
 
       <div className="relative w-full max-w-2xl bg-white dark:bg-[#101B3F] rounded-[16px] shadow-2xl border border-[#E2E8F0] dark:border-[#243B70] overflow-hidden my-auto adp-modal-enter">
         {/* Wizard Header Banner */}
-        <div className="bg-[#101B3F] bg-gradient-to-r from-[#101B3F] via-[#1B2F63] to-[#243B70] text-white p-6 sm:p-7 border-b border-[#FF9D32]/30">
+        <div className="bg-[#101B3F] bg-gradient-to-r from-[#101B3F] via-[#1B2F63] to-[#243B70] text-white p-4 sm:p-7 border-b border-[#FF9D32]/30">
           <div className="flex items-center justify-between mb-4">
             <div className="flex items-center gap-3">
               <div className="w-11 h-11 rounded-[12px] bg-white p-1 flex items-center justify-center shadow-md shrink-0">
@@ -299,7 +299,7 @@ export const BusinessSetupWizard: React.FC<BusinessSetupWizardProps> = ({
         </div>
 
         {/* Wizard Content */}
-        <div className="p-6 sm:p-7">
+        <div className="p-4 sm:p-7">
           {errorMsg && (
             <div className="p-3.5 mb-5 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-700/60 text-rose-800 dark:text-rose-200 text-xs sm:text-sm rounded-[10px] flex items-start gap-2.5">
               <AlertCircle className="w-4 h-4 text-[#F06464] shrink-0 mt-0.5" />
@@ -455,14 +455,14 @@ export const BusinessSetupWizard: React.FC<BusinessSetupWizardProps> = ({
                           {otpPreviewHint}
                         </div>
                       )}
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         <input
                           type="text"
                           maxLength={6}
                           value={otpCodeInput}
                           onChange={e => setOtpCodeInput(e.target.value)}
                           placeholder="Enter 6-digit OTP"
-                          className="w-40 px-3 py-2 text-xs bg-white dark:bg-[#101B35] border border-[#E2E8F0] dark:border-[#1F3158] rounded-[8px] font-mono tracking-widest"
+                          className="flex-1 min-w-[140px] sm:flex-none sm:w-40 px-3 py-2 text-xs bg-white dark:bg-[#101B35] border border-[#E2E8F0] dark:border-[#1F3158] rounded-[8px] font-mono tracking-widest"
                         />
                         <button
                           type="button"
@@ -528,7 +528,7 @@ export const BusinessSetupWizard: React.FC<BusinessSetupWizardProps> = ({
                 </div>
               </div>
 
-              <div className="flex items-center justify-between pt-4 border-t border-[#E2E8F0] dark:border-[#1F3158]">
+              <div className="flex flex-wrap items-center justify-between gap-2.5 pt-4 border-t border-[#E2E8F0] dark:border-[#1F3158]">
                 <button
                   type="button"
                   onClick={() => setCurrentStep(1)}
@@ -538,7 +538,7 @@ export const BusinessSetupWizard: React.FC<BusinessSetupWizardProps> = ({
                 </button>
                 <button
                   type="submit"
-                  className="flex items-center gap-2 px-6 py-2.5 bg-[#087F8C] bg-gradient-to-r from-[#087F8C] to-[#10B981] hover:brightness-110 text-white rounded-[10px] text-xs sm:text-sm font-bold shadow-md shadow-[#087F8C]/20 active:scale-[0.98] transition-all cursor-pointer"
+                  className="flex items-center gap-2 px-5 sm:px-6 py-2.5 bg-[#087F8C] bg-gradient-to-r from-[#087F8C] to-[#10B981] hover:brightness-110 text-white rounded-[10px] text-xs sm:text-sm font-bold shadow-md shadow-[#087F8C]/20 active:scale-[0.98] transition-all cursor-pointer"
                 >
                   <span>Continue to Accounts</span>
                   <ArrowRight className="w-4 h-4" />
@@ -633,7 +633,7 @@ export const BusinessSetupWizard: React.FC<BusinessSetupWizardProps> = ({
                       key={idx}
                       className="p-3 bg-white dark:bg-[#0E182E] border border-[#E2E8F0] dark:border-[#1F3158] rounded-[10px] grid grid-cols-12 gap-2 items-center text-xs"
                     >
-                      <div className="col-span-4">
+                      <div className="col-span-12 sm:col-span-4">
                         <label className="text-[10px] text-[#64748B] dark:text-slate-400 block mb-0.5">Account Name</label>
                         <input
                           type="text"
@@ -648,7 +648,7 @@ export const BusinessSetupWizard: React.FC<BusinessSetupWizardProps> = ({
                         />
                       </div>
 
-                      <div className="col-span-3">
+                      <div className="col-span-5 sm:col-span-3">
                         <label className="text-[10px] text-[#64748B] dark:text-slate-400 block mb-0.5">Type</label>
                         <select
                           value={acc.accountType}
@@ -664,7 +664,7 @@ export const BusinessSetupWizard: React.FC<BusinessSetupWizardProps> = ({
                         </select>
                       </div>
 
-                      <div className="col-span-3">
+                      <div className="col-span-5 sm:col-span-3">
                         <label className="text-[10px] text-[#64748B] dark:text-slate-400 block mb-0.5">Opening Balance</label>
                         <input
                           type="number"
@@ -694,7 +694,7 @@ export const BusinessSetupWizard: React.FC<BusinessSetupWizardProps> = ({
                 </div>
               </div>
 
-              <div className="flex items-center justify-between pt-4 border-t border-[#E2E8F0] dark:border-[#1F3158]">
+              <div className="flex flex-wrap items-center justify-between gap-2.5 pt-4 border-t border-[#E2E8F0] dark:border-[#1F3158]">
                 <button
                   type="button"
                   onClick={() => setCurrentStep(2)}
@@ -704,7 +704,7 @@ export const BusinessSetupWizard: React.FC<BusinessSetupWizardProps> = ({
                 </button>
                 <button
                   type="submit"
-                  className="flex items-center gap-2 px-6 py-2.5 bg-[#087F8C] bg-gradient-to-r from-[#087F8C] to-[#10B981] hover:brightness-110 text-white rounded-[10px] text-xs sm:text-sm font-bold shadow-md shadow-[#087F8C]/20 cursor-pointer"
+                  className="flex items-center gap-2 px-5 sm:px-6 py-2.5 bg-[#087F8C] bg-gradient-to-r from-[#087F8C] to-[#10B981] hover:brightness-110 text-white rounded-[10px] text-xs sm:text-sm font-bold shadow-md shadow-[#087F8C]/20 cursor-pointer"
                 >
                   <span>Select Subscription Plan</span>
                   <ArrowRight className="w-4 h-4" />
@@ -802,7 +802,7 @@ export const BusinessSetupWizard: React.FC<BusinessSetupWizardProps> = ({
                 </span>
               </div>
 
-              <div className="flex items-center justify-between pt-4 border-t border-[#E2E8F0] dark:border-[#1F3158]">
+              <div className="flex flex-wrap items-center justify-between gap-2.5 pt-4 border-t border-[#E2E8F0] dark:border-[#1F3158]">
                 <button
                   type="button"
                   onClick={() => setCurrentStep(3)}
@@ -813,7 +813,7 @@ export const BusinessSetupWizard: React.FC<BusinessSetupWizardProps> = ({
                 <button
                   type="submit"
                   disabled={loading}
-                  className="flex items-center gap-2 px-7 py-2.5 bg-[#087F8C] bg-gradient-to-r from-[#087F8C] to-[#10B981] hover:brightness-110 text-white rounded-[10px] text-xs sm:text-sm font-bold shadow-lg shadow-[#087F8C]/25 active:scale-[0.98] transition-all cursor-pointer disabled:opacity-60"
+                  className="flex items-center gap-2 px-5 sm:px-7 py-2.5 bg-[#087F8C] bg-gradient-to-r from-[#087F8C] to-[#10B981] hover:brightness-110 text-white rounded-[10px] text-xs sm:text-sm font-bold shadow-lg shadow-[#087F8C]/25 active:scale-[0.98] transition-all cursor-pointer disabled:opacity-60"
                 >
                   {loading ? (
                     <>

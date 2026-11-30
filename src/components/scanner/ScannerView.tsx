@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useApp } from '../../context/AppContext';
+import { Module2DIcon } from '../icons/Protiva2DIcons';
 import { Product, ProductVariant, RecentScanEntry } from '../../types';
 import { CameraBarcodeScanner } from './CameraBarcodeScanner';
 import { HardwareScannerInput } from './HardwareScannerInput';
@@ -232,11 +233,9 @@ export const ScannerView: React.FC<ScannerViewProps> = ({ onNavigateTab }) => {
   return (
     <div className="space-y-5">
       {/* Header */}
-      <div className="bg-white dark:bg-[#101B35] rounded-2xl p-4 sm:p-5 border border-slate-200 dark:border-[#1F3158] shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+      <div className="bg-white dark:bg-[#101B35] rounded-2xl p-4 sm:p-5 border border-slate-200 dark:border-[#1F3158] shadow-xs flex flex-col min-[1200px]:flex-row min-[1200px]:items-center justify-between gap-4">
         <div className="flex items-start gap-3">
-          <div className="p-2.5 rounded-xl bg-[#087F8C]/15 text-[#087F8C] dark:text-[#FF9D32] shrink-0">
-            <ScanLine className="w-6 h-6" />
-          </div>
+          <Module2DIcon moduleId="scanner" size="header" />
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-lg sm:text-xl font-bold text-[#172033] dark:text-white tracking-tight">
@@ -279,9 +278,9 @@ export const ScannerView: React.FC<ScannerViewProps> = ({ onNavigateTab }) => {
       </div>
 
       {/* Main Responsive Grid */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+      <div className="grid grid-cols-1 min-[1200px]:grid-cols-12 gap-5">
         {/* Left: Scanner Input & Quick Search */}
-        <div className="lg:col-span-6 space-y-5">
+        <div className="min-[1200px]:col-span-6 min-w-0 space-y-5">
           <div className="bg-white dark:bg-[#101B35] rounded-2xl p-4 sm:p-5 border border-slate-200 dark:border-[#1F3158] shadow-xs space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="inline-flex p-1 rounded-xl bg-slate-100 dark:bg-[#0B1428] border border-slate-200 dark:border-[#1F3158]">
@@ -425,7 +424,7 @@ export const ScannerView: React.FC<ScannerViewProps> = ({ onNavigateTab }) => {
         </div>
 
         {/* Right: Scanned Product Result & Action Workspace */}
-        <div className="lg:col-span-6">
+        <div className="min-[1200px]:col-span-6 min-w-0">
           {!lastMatch ? (
             <div className="bg-white dark:bg-[#101B35] rounded-2xl p-8 border border-slate-200 dark:border-[#1F3158] shadow-xs flex flex-col items-center justify-center text-center min-h-[340px]">
               <div className="w-14 h-14 rounded-2xl bg-[#087F8C]/10 text-[#087F8C] flex items-center justify-center mb-3">

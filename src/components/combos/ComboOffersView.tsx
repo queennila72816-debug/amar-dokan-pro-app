@@ -38,6 +38,7 @@ import {
 } from '../../utils/comboPosterEngine';
 import { ComboPosterStudioModal } from './ComboPosterStudioModal';
 import { ComboMarketplacePreviewModal } from './ComboMarketplacePreviewModal';
+import { Module2DIcon } from '../icons/Protiva2DIcons';
 import {
   Tag,
   Plus,
@@ -1125,11 +1126,9 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
   return (
     <div className="space-y-5">
       {/* Header & Navigation Bar */}
-      <div className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+      <div className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200 flex flex-col min-[1200px]:flex-row min-[1200px]:items-center justify-between gap-4">
         <div className="flex items-start gap-3">
-          <div className="w-10 h-10 rounded-xl bg-teal-50 border border-teal-200 flex items-center justify-center text-teal-700 shrink-0">
-            <Layers className="w-5 h-5" />
-          </div>
+          <Module2DIcon moduleId="combos" size={40} />
           <div>
             <h1 className="text-lg sm:text-xl font-bold text-slate-900 tracking-tight">
               Custom Combo Offers &amp; Bundle Engine
@@ -1236,7 +1235,7 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
       {activeTab === 'offers' && (
         <div className="space-y-4">
           {/* Quick KPI Strip */}
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="grid grid-cols-2 min-[1200px]:grid-cols-4 gap-3">
             <div className="bg-white rounded-xl p-4 border border-slate-200">
               <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider block">
                 Total Active Combos
@@ -1299,7 +1298,7 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
 
           {/* Search & Filters */}
           <div className="bg-white rounded-xl p-3 border border-slate-200 flex flex-wrap items-center gap-2.5">
-            <div className="relative flex-1 min-w-[200px]">
+            <div className="relative flex-1 min-w-0 w-full sm:w-auto">
               <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
               <input
                 type="text"
@@ -1786,9 +1785,9 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
 
       {/* ==================== TAB 2: 2-PANEL CUSTOM COMBO BUILDER ==================== */}
       {activeTab === 'create' && canManageCombos && (
-        <form onSubmit={handleSaveOffer} className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        <form onSubmit={handleSaveOffer} className="grid grid-cols-1 min-[1200px]:grid-cols-12 gap-5 items-start">
           {/* LEFT PANEL: Product Search, Category Filter, Barcode/QR Scanner & Inventory Picker */}
-          <div className="lg:col-span-7 bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 space-y-4">
+          <div className="min-[1200px]:col-span-7 min-w-0 bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-100">
               <div>
                 <h2 className="text-sm font-bold text-slate-900">
@@ -2017,7 +2016,7 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
           </div>
 
           {/* RIGHT PANEL: Selected Combo Products, Pricing, Margin Guard & Publish Controls */}
-          <div className="lg:col-span-5 bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 space-y-4">
+          <div className="min-[1200px]:col-span-5 min-w-0 bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <div>
                 <h2 className="text-sm font-bold text-slate-900">
@@ -2493,7 +2492,7 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
           <div className="bg-white rounded-xl border border-slate-200 p-3.5 flex flex-wrap items-center justify-between gap-3 text-xs">
             <div className="flex flex-wrap items-center gap-2">
               <Calendar className="w-4 h-4 text-slate-400" />
-              <div className="flex bg-slate-100 p-0.5 rounded-lg">
+              <div className="flex flex-wrap bg-slate-100 p-0.5 rounded-lg">
                 {(
                   [
                     { id: 'today', label: 'Today' },
@@ -2624,9 +2623,9 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
           </div>
 
           {/* 9. Best-Selling Combos & 10. Product-wise Qty Sold Through Combos */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 min-[1200px]:grid-cols-2 gap-4">
             {/* Best-Selling Combos */}
-            <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden">
+            <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden min-w-0">
               <div className="px-4 py-3 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
                 <h3 className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
                   <TrendingUp className="w-4 h-4 text-teal-700" />
@@ -2636,7 +2635,41 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
                   {analyticsData.bestSellingCombos.length} offers
                 </span>
               </div>
-              <div className="overflow-x-auto">
+              <div className="md:hidden divide-y divide-slate-100">
+                {analyticsData.bestSellingCombos.length === 0 ? (
+                  <div className="py-10 text-center text-slate-400 text-xs">
+                    No combo sales recorded in the selected date window.
+                  </div>
+                ) : (
+                  analyticsData.bestSellingCombos.map(row => (
+                    <div key={row.offerId} className="p-3.5 space-y-2 text-xs">
+                      <div className="flex items-start justify-between gap-2">
+                        <span className="font-bold text-slate-900">{row.offerName}</span>
+                        <span className="px-2 py-0.5 rounded bg-teal-50 text-teal-700 font-mono-num font-bold shrink-0">
+                          {row.packagesSold} sold
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2 text-[11px] font-mono-num">
+                        <div>
+                          <span className="text-slate-500 block">Revenue</span>
+                          <span className="font-bold text-slate-900">{formatCurrency(row.revenue, lang)}</span>
+                        </div>
+                        <div className="text-right">
+                          <span className="text-slate-500 block">Discount</span>
+                          <span className="font-semibold text-amber-700">-{formatCurrency(row.discountGiven, lang)}</span>
+                        </div>
+                        {canViewCosts && (
+                          <div className="col-span-2 flex justify-between pt-1 border-t border-slate-100">
+                            <span className="text-slate-500 font-sans">Gross Profit</span>
+                            <span className="font-bold text-emerald-700">{formatCurrency(row.grossProfit, lang)}</span>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+              <div className="hidden md:block overflow-x-auto">
                 <table className="w-full text-left text-xs">
                   <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
                     <tr>
@@ -2685,7 +2718,7 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
             </div>
 
             {/* Product-wise Qty Sold Through Combos */}
-            <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden">
+            <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden min-w-0">
               <div className="px-4 py-3 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
                 <h3 className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
                   <Package className="w-4 h-4 text-teal-700" />
@@ -2695,7 +2728,29 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
                   {analyticsData.productWiseComboBreakdown.length} items
                 </span>
               </div>
-              <div className="overflow-x-auto">
+              <div className="md:hidden divide-y divide-slate-100">
+                {analyticsData.productWiseComboBreakdown.length === 0 ? (
+                  <div className="py-10 text-center text-slate-400 text-xs">
+                    No component breakdown available for this date range.
+                  </div>
+                ) : (
+                  analyticsData.productWiseComboBreakdown.map((item, idx) => (
+                    <div key={idx} className="p-3.5 flex items-start justify-between gap-2 text-xs">
+                      <div className="min-w-0">
+                        <div className="font-bold text-slate-900">{item.productName}</div>
+                        <div className="text-[10px] font-mono text-slate-500">
+                          {item.variantDetails ? `${item.variantDetails} · ` : ''}{item.sku || '—'}
+                        </div>
+                      </div>
+                      <div className="text-right shrink-0 font-mono-num">
+                        <div className="font-bold text-slate-900">{item.qtySold} pcs</div>
+                        <div className="text-[11px] font-semibold text-teal-700">{formatCurrency(item.allocatedRevenue, lang)}</div>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+              <div className="hidden md:block overflow-x-auto">
                 <table className="w-full text-left text-xs">
                   <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
                     <tr>
@@ -2771,7 +2826,160 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
           </div>
 
           <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden">
-            <div className="overflow-x-auto">
+            {/* Mobile Orders Cards (<768px) */}
+            <div className="md:hidden divide-y divide-slate-100">
+              {marketplaceOrders.filter(
+                o => orderStatusFilter === 'all' || o.status === orderStatusFilter
+              ).length === 0 ? (
+                <div className="py-12 px-4 text-center text-slate-400 text-xs">
+                  No online combo orders yet. Open <strong>Online Preview</strong> on any published combo to test and submit customer orders.
+                </div>
+              ) : (
+                marketplaceOrders
+                  .filter(o => orderStatusFilter === 'all' || o.status === orderStatusFilter)
+                  .map(order => {
+                    const branchName =
+                      branches.find(b => b.id === order.branchId)?.name || 'Main Branch';
+                    const isProcessingThis = processingOrderId === order.id;
+
+                    const handleOrderMove = async (next: MarketplaceComboOrderStatus) => {
+                      setProcessingOrderId(order.id);
+                      const loadingId = feedback.showLoading(
+                        `Updating order ${order.orderNumber}...`,
+                        `Moving status to "${next}".`
+                      );
+                      try {
+                        const updated = await updateMarketplaceOrderStatus(order.id, next);
+                        const msg = updated.linkedInvoiceNumber
+                          ? `Order ${updated.orderNumber} updated to "${next}" · Invoice ${updated.linkedInvoiceNumber}.`
+                          : `Order ${updated.orderNumber} updated to "${next}".`;
+                        setBannerMessage({ tone: 'success', text: msg });
+                        feedback.showSuccess('Online Order Updated', msg, loadingId);
+                      } catch (err: any) {
+                        const msg = err?.message || 'Failed to update online order status.';
+                        setBannerMessage({ tone: 'error', text: msg });
+                        feedback.showError('Order update failed', msg, {
+                          id: loadingId,
+                          onRetry: () => handleOrderMove(next),
+                        });
+                      } finally {
+                        setProcessingOrderId(null);
+                      }
+                    };
+
+                    return (
+                      <div key={order.id} className="p-3.5 space-y-2.5 text-xs">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <span className="font-mono font-bold text-slate-900">{order.orderNumber}</span>
+                              <span
+                                className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+                                  order.status === 'delivered'
+                                    ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                    : order.status === 'cancelled'
+                                    ? 'bg-rose-50 text-rose-700 border border-rose-200'
+                                    : order.status === 'pending'
+                                    ? 'bg-amber-50 text-amber-700 border border-amber-200'
+                                    : 'bg-sky-50 text-sky-700 border border-sky-200'
+                                }`}
+                              >
+                                {order.status}
+                              </span>
+                            </div>
+                            <div className="text-[11px] text-slate-500 mt-0.5">
+                              {formatDate(order.createdAt, lang)} · <span className="text-teal-700 font-semibold">{branchName}</span>
+                            </div>
+                          </div>
+                          <div className="text-right font-mono-num shrink-0">
+                            <div className="font-extrabold text-slate-900">{formatCurrency(order.totalAmount, lang)}</div>
+                            {order.discountAmount > 0 && (
+                              <div className="text-[10px] text-emerald-700">Saved {formatCurrency(order.discountAmount, lang)}</div>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-100 space-y-1">
+                          <div className="font-bold text-slate-900">
+                            {order.comboQuantity}× {order.comboOfferName}
+                          </div>
+                          <div className="text-[11px] text-slate-700">
+                            {order.customerName} · <span className="font-mono">{order.customerPhone}</span>
+                          </div>
+                          <div className="text-[10px] text-slate-500 break-words">{order.customerAddress}</div>
+                          <div className="flex items-center justify-between pt-1 text-[10px]">
+                            <span className="uppercase text-slate-500">{order.paymentMethod.replace(/_/g, ' ')} · {order.paymentStatus}</span>
+                            <span className={order.stockDeducted ? 'font-bold text-emerald-700' : 'font-semibold text-amber-700'}>
+                              {order.stockDeducted
+                                ? `Stock Deducted${order.linkedInvoiceNumber ? ` (${order.linkedInvoiceNumber})` : ''}`
+                                : 'Not Deducted Yet'}
+                            </span>
+                          </div>
+                        </div>
+
+                        {canProcessOnlineOrders && (
+                          <div className="flex flex-wrap gap-1.5 pt-1">
+                            {order.status === 'pending' && (
+                              <button
+                                type="button"
+                                disabled={isProcessingThis}
+                                onClick={() => handleOrderMove('confirmed')}
+                                className="flex-1 min-w-[140px] px-3 py-2 rounded-lg bg-[#101B3F] hover:bg-[#19295c] text-white text-[11px] font-bold cursor-pointer disabled:opacity-50"
+                              >
+                                {isProcessingThis ? 'Confirming...' : 'Confirm & Deduct Stock'}
+                              </button>
+                            )}
+                            {order.status === 'confirmed' && (
+                              <button
+                                type="button"
+                                disabled={isProcessingThis}
+                                onClick={() => handleOrderMove('processing')}
+                                className="flex-1 px-3 py-2 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-[11px] font-bold cursor-pointer"
+                              >
+                                Mark Processing
+                              </button>
+                            )}
+                            {order.status === 'processing' && (
+                              <button
+                                type="button"
+                                disabled={isProcessingThis}
+                                onClick={() => handleOrderMove('shipped')}
+                                className="flex-1 px-3 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold cursor-pointer"
+                              >
+                                Mark Shipped
+                              </button>
+                            )}
+                            {(order.status === 'confirmed' ||
+                              order.status === 'processing' ||
+                              order.status === 'shipped') && (
+                              <button
+                                type="button"
+                                disabled={isProcessingThis}
+                                onClick={() => handleOrderMove('delivered')}
+                                className="flex-1 px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold cursor-pointer"
+                              >
+                                Mark Delivered
+                              </button>
+                            )}
+                            {order.status === 'pending' && (
+                              <button
+                                type="button"
+                                disabled={isProcessingThis}
+                                onClick={() => handleOrderMove('cancelled')}
+                                className="px-3 py-2 rounded-lg border border-rose-200 text-rose-700 hover:bg-rose-50 text-[11px] font-semibold cursor-pointer"
+                              >
+                                Cancel
+                              </button>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })
+              )}
+            </div>
+
+            <div className="hidden md:block overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
                   <tr>
@@ -2976,11 +3184,11 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
             setPreviewActionError(null);
             setPreviewOffer(null);
           }}
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/60 backdrop-blur-xs overflow-y-auto"
         >
           <div
             onClick={e => e.stopPropagation()}
-            className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-md max-h-[92vh] flex flex-col overflow-hidden"
+            className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-md max-h-[90dvh] flex flex-col overflow-hidden my-auto"
           >
             <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between shrink-0">
               <span className="text-xs font-bold uppercase tracking-wider text-teal-700">
@@ -3226,11 +3434,11 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
       {detailsOffer && (
         <div
           onClick={() => setDetailsOffer(null)}
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/60 backdrop-blur-xs overflow-y-auto"
         >
           <div
             onClick={e => e.stopPropagation()}
-            className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-2xl max-h-[85vh] flex flex-col overflow-hidden"
+            className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-2xl max-h-[88dvh] flex flex-col overflow-hidden my-auto"
           >
             <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
               <div>
@@ -3298,7 +3506,28 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
 
               <div>
                 <h4 className="font-bold text-slate-900 mb-2">Included Products &amp; Stock</h4>
-                <div className="border border-slate-200 rounded-xl overflow-hidden">
+                <div className="md:hidden border border-slate-200 rounded-xl divide-y divide-slate-100">
+                  {detailsOffer.items.map((it, idx) => {
+                    const prod = products.find(p => p.id === it.productId);
+                    const variant = it.variantId
+                      ? prod?.variants?.find(v => v.id === it.variantId)
+                      : undefined;
+                    const liveStock = variant ? variant.stock : prod?.currentStock ?? 0;
+                    return (
+                      <div key={idx} className="p-2.5 flex items-center justify-between gap-2 text-xs">
+                        <div className="min-w-0">
+                          <div className="font-semibold text-slate-900 truncate">{it.productName}</div>
+                          <div className="text-[10px] font-mono text-slate-500">{it.variantDetails || 'Standard'}</div>
+                        </div>
+                        <div className="text-right font-mono-num shrink-0">
+                          <div className="font-bold text-slate-900">{it.quantity}× / combo</div>
+                          <div className="text-[11px] font-bold text-emerald-700">Stock: {liveStock}</div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+                <div className="hidden md:block border border-slate-200 rounded-xl overflow-hidden">
                   <table className="w-full text-left text-xs">
                     <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
                       <tr>
@@ -3339,7 +3568,31 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
 
               <div>
                 <h4 className="font-bold text-slate-900 mb-2">Combo Sales History</h4>
-                <div className="border border-slate-200 rounded-xl overflow-hidden">
+                <div className="md:hidden border border-slate-200 rounded-xl divide-y divide-slate-100">
+                  {normalizedUsageRecords.filter(r => r.offerId === detailsOffer.id).length === 0 ? (
+                    <div className="py-6 text-center text-slate-400">
+                      No sales recorded for this combo yet.
+                    </div>
+                  ) : (
+                    normalizedUsageRecords
+                      .filter(r => r.offerId === detailsOffer.id)
+                      .map(r => (
+                        <div key={r.id} className="p-2.5 flex items-center justify-between gap-2 text-xs">
+                          <div className="min-w-0">
+                            <div className="font-mono font-bold text-slate-900">{r.invoiceNumber}</div>
+                            <div className="text-[11px] text-slate-600 truncate">
+                              {r.customerName} · {formatDate(r.date, lang)}
+                            </div>
+                          </div>
+                          <div className="text-right font-mono-num shrink-0">
+                            <div className="font-bold text-teal-700">{formatCurrency(r.revenue, lang)}</div>
+                            <div className="text-[10px] text-slate-500">{r.comboQuantity} combos</div>
+                          </div>
+                        </div>
+                      ))
+                  )}
+                </div>
+                <div className="hidden md:block border border-slate-200 rounded-xl overflow-hidden">
                   <table className="w-full text-left text-xs">
                     <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
                       <tr>
@@ -3391,11 +3644,11 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
       {deleteTargetOffer && (
         <div
           onClick={() => !isDeletingOffer && setDeleteTargetOffer(null)}
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/60 backdrop-blur-xs overflow-y-auto"
         >
           <div
             onClick={e => e.stopPropagation()}
-            className="bg-white rounded-2xl border border-rose-200 shadow-2xl w-full max-w-md p-5 space-y-4"
+            className="bg-white rounded-2xl border border-rose-200 shadow-2xl w-full max-w-md max-h-[90dvh] overflow-y-auto my-auto p-4 sm:p-5 space-y-4"
           >
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center shrink-0">

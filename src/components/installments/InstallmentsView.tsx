@@ -23,6 +23,7 @@ import { printInstallmentPaymentReceipt } from '../../utils/installmentSlipExpor
 import { InstallmentSlipPreviewModal } from './InstallmentSlipPreviewModal';
 import { speakVoiceEvent } from '../../utils/voiceAssistant';
 import { useActionFeedback } from '../../context/ActionFeedbackContext';
+import { Module2DIcon } from '../icons/Protiva2DIcons';
 import {
   AlertTriangle,
   CalendarClock,
@@ -715,39 +716,48 @@ export const InstallmentsView: React.FC = () => {
   return (
     <div className="space-y-4">
       {/* KPI Overview */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs">
-          <span className="text-xs text-slate-500 block">Active Installments</span>
-          <span className="text-2xl font-bold font-mono-num text-slate-900 mt-1 block">
-            {metrics.activeCount}
-          </span>
-          <span className="text-[11px] text-slate-500 mt-0.5 block">
-            Out of {installmentAgreements.length} total agreements
-          </span>
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
+        <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs flex items-start justify-between gap-2 min-w-0">
+          <div className="min-w-0">
+            <span className="text-xs text-slate-500 block">Active Installments</span>
+            <span className="text-2xl font-bold font-mono-num text-slate-900 mt-1 block">
+              {metrics.activeCount}
+            </span>
+            <span className="text-[11px] text-slate-500 mt-0.5 block">
+              Out of {installmentAgreements.length} total agreements
+            </span>
+          </div>
+          <Module2DIcon moduleId="installments" size={34} />
         </div>
 
-        <div className="bg-white rounded-xl border border-blue-200 bg-blue-50/30 p-4 shadow-xs">
-          <span className="text-xs text-blue-800 font-semibold block">Total Financed Balance</span>
-          <span className="text-2xl font-bold font-mono-num text-blue-950 mt-1 block">
-            {formatCurrency(metrics.totalBalance, lang)}
-          </span>
-          <span className="text-[11px] text-blue-700 mt-0.5 block">
-            Original installment principal
-          </span>
+        <div className="bg-white rounded-xl border border-blue-200 bg-blue-50/30 p-4 shadow-xs flex items-start justify-between gap-2 min-w-0">
+          <div className="min-w-0">
+            <span className="text-xs text-blue-800 font-semibold block">Total Financed Balance</span>
+            <span className="text-2xl font-bold font-mono-num text-blue-950 mt-1 block">
+              {formatCurrency(metrics.totalBalance, lang)}
+            </span>
+            <span className="text-[11px] text-blue-700 mt-0.5 block">
+              Original installment principal
+            </span>
+          </div>
+          <Module2DIcon moduleId="invoice" size={34} />
         </div>
 
-        <div className="bg-white rounded-xl border border-amber-200 bg-amber-50/40 p-4 shadow-xs">
-          <span className="text-xs text-amber-800 font-semibold block">Remaining Due</span>
-          <span className="text-2xl font-bold font-mono-num text-amber-900 mt-1 block">
-            {formatCurrency(metrics.totalRemainingDue, lang)}
-          </span>
-          <span className="text-[11px] text-amber-700 mt-0.5 block">
-            Uncollected receivable installments
-          </span>
+        <div className="bg-white rounded-xl border border-amber-200 bg-amber-50/40 p-4 shadow-xs flex items-start justify-between gap-2 min-w-0">
+          <div className="min-w-0">
+            <span className="text-xs text-amber-800 font-semibold block">Remaining Due</span>
+            <span className="text-2xl font-bold font-mono-num text-amber-900 mt-1 block">
+              {formatCurrency(metrics.totalRemainingDue, lang)}
+            </span>
+            <span className="text-[11px] text-amber-700 mt-0.5 block">
+              Uncollected receivable installments
+            </span>
+          </div>
+          <Module2DIcon moduleId="due-management" size={34} />
         </div>
 
-        <div className="bg-white rounded-xl border border-rose-200 bg-rose-50/40 p-4 shadow-xs flex items-center justify-between gap-2">
-          <div>
+        <div className="bg-white rounded-xl border border-rose-200 bg-rose-50/40 p-4 shadow-xs flex flex-wrap items-center justify-between gap-2 min-w-0">
+          <div className="min-w-0">
             <span className="text-xs text-rose-800 font-semibold block">Overdue Installments</span>
             <span className="text-2xl font-bold font-mono-num text-rose-900 mt-1 block">
               {formatCurrency(metrics.totalOverdueAmount, lang)}
@@ -810,9 +820,103 @@ export const InstallmentsView: React.FC = () => {
         </div>
       </div>
 
-      {/* Agreements Table */}
+      {/* Agreements: Mobile Cards + Tablet/Desktop Table */}
       <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
-        <div className="overflow-x-auto">
+        {/* Mobile Card View */}
+        <div className="md:hidden divide-y divide-slate-100">
+          {filteredAgreements.map(ag => {
+            const cust = customers.find(c => c.id === ag.customerId);
+            const photo = ag.customerPhotoUrl || cust?.photoUrl;
+            return (
+              <div key={`mob-${ag.id}`} className="p-3.5 space-y-2.5 text-xs">
+                <div className="flex items-start justify-between gap-2.5">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    {photo ? (
+                      <img
+                        src={photo}
+                        alt={ag.customerName}
+                        className="w-10 h-10 rounded-lg object-cover border border-slate-200 shrink-0"
+                      />
+                    ) : (
+                      <div className="w-10 h-10 rounded-lg bg-[#0B2A6B]/10 text-[#0B2A6B] font-bold flex items-center justify-center shrink-0">
+                        {ag.customerName.slice(0, 1).toUpperCase()}
+                      </div>
+                    )}
+                    <div className="min-w-0">
+                      <div className="font-bold text-slate-900 truncate">{ag.customerName}</div>
+                      <div className="text-[11px] font-mono text-[#0B2A6B] font-semibold">
+                        {ag.agreementCode} · {ag.customerMobile}
+                      </div>
+                      <div className="text-[10px] text-slate-500">
+                        {ag.nextDueDate ? `Next: ${formatDate(ag.nextDueDate, 'en')}` : 'Completed'}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="shrink-0">{statusBadge(ag)}</div>
+                </div>
+
+                <div className="grid grid-cols-3 gap-2 pt-2 border-t border-slate-100">
+                  <div>
+                    <span className="block text-[10px] text-slate-500">Monthly ({ag.durationMonths}M)</span>
+                    <span className="font-mono-num font-bold text-slate-900">
+                      {formatCurrency(ag.monthlyInstallment, lang)}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="block text-[10px] text-slate-500">Paid</span>
+                    <span className="font-mono-num font-semibold text-emerald-700">
+                      {formatCurrency(ag.totalPaidAmount, lang)}
+                    </span>
+                  </div>
+                  <div className="text-right">
+                    <span className="block text-[10px] text-slate-500">Remaining</span>
+                    <span className={`font-mono-num font-bold ${ag.remainingDue > 0 ? 'text-amber-800' : 'text-slate-400'}`}>
+                      {formatCurrency(ag.remainingDue, lang)}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-end gap-1.5 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setSlipAgreement(ag)}
+                    className="min-h-[38px] px-3 inline-flex items-center gap-1 rounded-lg bg-[#0B2A6B]/10 text-[#0B2A6B] font-semibold cursor-pointer"
+                  >
+                    <Printer className="w-3.5 h-3.5" />
+                    <span>Slip</span>
+                  </button>
+                  {ag.remainingDue > 0 && canCollect && (
+                    <button
+                      type="button"
+                      onClick={() => handleOpenCollectPayment(ag)}
+                      className="min-h-[38px] px-3 inline-flex items-center gap-1 rounded-lg bg-emerald-600 text-white font-semibold cursor-pointer"
+                    >
+                      <CreditCard className="w-3.5 h-3.5" />
+                      <span>Collect</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setDetailAgreementId(ag.id)}
+                    className="min-w-[38px] min-h-[38px] inline-flex items-center justify-center rounded-lg text-slate-700 bg-slate-100 border border-slate-200 cursor-pointer"
+                    aria-label="View Schedule & Payment History"
+                  >
+                    <Eye className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+          {filteredAgreements.length === 0 && (
+            <div className="py-10 text-center text-slate-400">
+              <CalendarClock className="w-8 h-8 mx-auto mb-2 opacity-40" />
+              <p className="text-xs font-medium">No installment agreements found.</p>
+            </div>
+          )}
+        </div>
+
+        {/* Tablet & Desktop Table View */}
+        <div className="hidden md:block overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
               <tr>
@@ -997,8 +1101,8 @@ export const InstallmentsView: React.FC = () => {
 
       {/* Payment Collection Modal */}
       {collectingAgreement && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
-          <div className="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-md p-5 space-y-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs overflow-y-auto">
+          <div className="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-md max-h-[90dvh] overflow-y-auto my-auto p-5 space-y-4">
             <div className="flex items-center justify-between border-b pb-2.5">
               <div>
                 <h3 className="font-bold text-sm text-slate-900 flex items-center gap-1.5">

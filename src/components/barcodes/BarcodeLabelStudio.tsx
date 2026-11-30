@@ -21,6 +21,7 @@ import { ProductThumbnail } from '../common/ProductThumbnail';
 import { inferColorHex } from '../../utils/productImageResolver';
 import { isSupabaseConfigured, isValidUuid } from '../../lib/supabase';
 import { productService } from '../../services/productService';
+import { Module2DIcon } from '../icons/Protiva2DIcons';
 import {
   BARCODE_DEFAULT_INITIAL_SELECTION_CAP,
   BARCODE_OVERSCAN_ROWS,
@@ -788,19 +789,19 @@ export const BarcodeLabelStudio: React.FC = () => {
         {/* Screen Header */}
         <div className="bg-white rounded-2xl p-5 sm:p-6 border border-slate-200 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
-            <div className="flex items-center gap-2">
-              <span className="p-2 rounded-xl bg-purple-50 text-purple-700">
-                <Barcode className="w-5 h-5" />
-              </span>
-              <h1 className="text-xl font-bold text-slate-900">Barcode &amp; QR Label Studio</h1>
+            <div className="flex items-center gap-3">
+              <Module2DIcon moduleId="barcodes" size="header" />
+              <div>
+                <h1 className="text-xl font-bold text-slate-900">Barcode &amp; QR Label Studio</h1>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Print Code 128, EAN-13, QR, or combined Barcode + QR labels on thermal rolls or A4 sheets via your browser print dialog.
+                </p>
+              </div>
             </div>
-            <p className="text-xs text-slate-500 mt-1">
-              Print Code 128, EAN-13, QR, or combined Barcode + QR labels on thermal rolls or A4 sheets via your browser print dialog.
-            </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
-            <div className="text-right mr-1">
+            <div className="text-left sm:text-right mr-1">
               <span className="text-xs text-slate-500 block">Total Labels Queued</span>
               <span className="text-lg font-bold text-emerald-700 font-mono-num">
                 {totalLabelsQueued} pcs
@@ -894,9 +895,9 @@ export const BarcodeLabelStudio: React.FC = () => {
         )}
 
         {/* Main Studio Grid */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <div className="grid grid-cols-1 min-[1200px]:grid-cols-12 gap-6">
           {/* Left: Template & Appearance Configuration */}
-          <div className="lg:col-span-4 space-y-6">
+          <div className="min-[1200px]:col-span-4 min-w-0 space-y-6">
             <div className="bg-white rounded-2xl p-5 border border-slate-200 shadow-xs space-y-5">
               <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2 pb-3 border-b">
                 <Sliders className="w-4 h-4 text-purple-600" />
@@ -1134,7 +1135,7 @@ export const BarcodeLabelStudio: React.FC = () => {
                       width: `${dimensions.widthPx}px`,
                       minHeight: `${dimensions.heightPx}px`,
                     }}
-                    className="print-paper-white bg-white border-2 border-dashed border-slate-400 p-2 rounded-sm flex flex-col justify-between items-center text-center shadow-md select-none transition-all overflow-hidden"
+                    className="print-paper-white max-w-full bg-white border-2 border-dashed border-slate-400 p-2 rounded-sm flex flex-col justify-between items-center text-center shadow-md select-none transition-all overflow-hidden"
                   >
                     {config.showShopName && (
                       <div className="flex items-center justify-center gap-1 text-[10px] font-black uppercase tracking-wider text-slate-900 leading-tight max-w-full truncate">
@@ -1231,7 +1232,7 @@ export const BarcodeLabelStudio: React.FC = () => {
           </div>
 
           {/* Right: Product & Variant Queue Selection */}
-          <div className="lg:col-span-8 space-y-4">
+          <div className="min-[1200px]:col-span-8 min-w-0 space-y-4">
             <div className="bg-white rounded-2xl p-5 border border-slate-200 shadow-xs space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
@@ -1366,7 +1367,7 @@ export const BarcodeLabelStudio: React.FC = () => {
                 style={{ maxHeight: `${BARCODE_VIEWPORT_HEIGHT_PX}px` }}
                 className="overflow-x-auto overflow-y-auto border border-slate-200 rounded-xl"
               >
-                <table className="w-full text-left border-collapse text-xs">
+                <table className="w-full min-w-[600px] text-left border-collapse text-xs">
                   <thead className="bg-slate-50 sticky top-0 z-10 border-b border-slate-200 text-slate-600 font-semibold">
                     <tr>
                       <th className="py-2.5 px-3 w-10 text-center">Print</th>

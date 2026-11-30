@@ -17,6 +17,7 @@ import {
   isValidYearMonth,
   parseYearMonth,
 } from '../../utils/expenseHelpers';
+import { Module2DIcon } from '../icons/Protiva2DIcons';
 import {
   Wallet,
   Plus,
@@ -526,14 +527,16 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
     <div className="space-y-4">
       {/* Top Banner & Accounts List */}
       <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-3">
-        <div>
-          <h2 className="text-lg font-bold text-slate-900 tracking-tight flex items-center gap-2">
-            <Wallet className="w-5 h-5 text-emerald-600" />
-            <span>{'Cash & Bank Accounts & Expenses'}</span>
-          </h2>
-          <p className="text-xs text-slate-600 mt-0.5">
-            {'Manage cash drawer, mobile banking, bank balances & monthly operating expenses'}
-          </p>
+        <div className="flex items-center gap-3">
+          <Module2DIcon moduleId="accounts" size="header" />
+          <div>
+            <h2 className="text-lg font-bold text-slate-900 tracking-tight">
+              {'Cash & Bank Accounts & Expenses'}
+            </h2>
+            <p className="text-xs text-slate-600 mt-0.5">
+              {'Manage cash drawer, mobile banking, bank balances & monthly operating expenses'}
+            </p>
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -571,8 +574,8 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
       {/* Account Cards Grid or Empty State */}
       {accounts.length === 0 ? (
         <div className="bg-white rounded-2xl border-2 border-dashed border-slate-200 p-8 text-center space-y-3">
-          <div className="w-12 h-12 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center mx-auto">
-            <Wallet className="w-6 h-6" />
+          <div className="flex justify-center">
+            <Module2DIcon moduleId="accounts" size="empty" />
           </div>
           <div>
             <h3 className="font-bold text-slate-900 text-sm">No Accounts Configured</h3>
@@ -591,7 +594,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
           )}
         </div>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 min-[1200px]:grid-cols-4 gap-3">
           {accounts.map(acc => (
             <div key={acc.id} className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs flex flex-col justify-between">
               <div>
@@ -641,7 +644,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
       {/* Month-wise Expense Summary Strip */}
       {monthlyExpenseSummary.length > 0 && (
         <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs space-y-3">
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <Calendar className="w-4 h-4 text-[#243B70]" />
               <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wide">
@@ -661,7 +664,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
           </div>
 
           {showMonthlyBreakdown && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 min-[1200px]:grid-cols-4 gap-2.5">
               {monthlyExpenseSummary.slice(0, 8).map(m => {
                 const isSelected = filterMonth === m.month;
                 return (
@@ -741,8 +744,8 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
           </div>
 
           {/* Search & Multi-Field Filter Bar */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2 text-xs">
-            <div className="relative lg:col-span-2">
+          <div className="grid grid-cols-1 sm:grid-cols-2 min-[1200px]:grid-cols-6 gap-2 text-xs">
+            <div className="relative min-[1200px]:col-span-2">
               <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
@@ -847,7 +850,106 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
           )}
         </div>
 
-        <div className="overflow-x-auto">
+        {/* Mobile Card View (<768px) */}
+        <div className="md:hidden divide-y divide-slate-100">
+          {filteredExpenses.map(exp => {
+            const acc = accounts.find(a => a.id === exp.accountId);
+            const effMonth = getEffectiveExpenseMonth(exp);
+            const effPaymentDate = getEffectivePaymentDate(exp);
+            const effStatus = getEffectivePaymentStatus(exp);
+            const staffDisplay = getExpenseStaffDisplay(exp, employees);
+
+            return (
+              <div key={exp.id} className="p-3.5 space-y-2.5 text-xs">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="font-bold text-slate-900 truncate">{exp.category}</div>
+                    <div className="text-[11px] text-slate-500 mt-0.5">
+                      {formatExpenseMonthLabel(effMonth, true)} ({effMonth})
+                    </div>
+                    <div className="text-[11px] text-slate-500 mt-0.5">
+                      {effPaymentDate ? formatDate(effPaymentDate, lang) : 'Pending Payment'} ·{' '}
+                      {effStatus === 'unpaid'
+                        ? acc?.name
+                          ? `${acc.name} (Pending)`
+                          : 'Unpaid / Payable'
+                        : acc?.name || exp.paymentMethod}
+                    </div>
+                  </div>
+                  <div className="text-right shrink-0 space-y-1">
+                    <div className="font-mono-num font-bold text-rose-700 text-sm">
+                      {formatCurrency(exp.amount, lang)}
+                    </div>
+                    {effStatus === 'paid' ? (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 font-semibold text-[10px]">
+                        <CheckCircle2 className="w-3 h-3" />
+                        <span>Paid</span>
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-300 font-semibold text-[10px]">
+                        <Clock className="w-3 h-3" />
+                        <span>Unpaid</span>
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                {(staffDisplay || exp.paidTo || exp.note) && (
+                  <div className="text-[11px] text-slate-600 bg-slate-50 rounded-lg px-2.5 py-2 border border-slate-100 space-y-0.5">
+                    {(staffDisplay || exp.paidTo) && (
+                      <div className="font-medium text-slate-800">
+                        Paid To: {staffDisplay || exp.paidTo}
+                      </div>
+                    )}
+                    {exp.note && <div className="text-slate-500 truncate">{exp.note}</div>}
+                  </div>
+                )}
+
+                {(canEditExpense || canDeleteExpense) && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {canEditExpense && effStatus === 'unpaid' && (
+                      <button
+                        type="button"
+                        onClick={() => openEditExpenseModal(exp, 'paid')}
+                        className="flex-1 min-h-[38px] px-2.5 py-1.5 text-[11px] font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg cursor-pointer"
+                      >
+                        Mark Paid
+                      </button>
+                    )}
+                    {canEditExpense && (
+                      <button
+                        type="button"
+                        onClick={() => openEditExpenseModal(exp)}
+                        className="flex-1 min-h-[38px] flex items-center justify-center gap-1 px-2.5 py-1.5 text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg font-medium cursor-pointer"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                        <span>Edit</span>
+                      </button>
+                    )}
+                    {canDeleteExpense && (
+                      <button
+                        type="button"
+                        onClick={() => setExpenseToDelete(exp)}
+                        className="min-h-[38px] min-w-[38px] flex items-center justify-center text-rose-500 hover:text-rose-700 hover:bg-rose-50 border border-rose-100 rounded-lg cursor-pointer"
+                        title="Delete Expense"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+          {filteredExpenses.length === 0 && (
+            <div className="py-12 text-center text-slate-400 text-xs">
+              {hasActiveFilters ? 'No expense records match the selected filters.' : 'No expenses recorded.'}
+            </div>
+          )}
+        </div>
+
+        {/* Desktop & Tablet Table */}
+        <div className="hidden md:block overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
               <tr>
@@ -987,10 +1089,10 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
 
       {/* Add / Edit Expense Modal */}
       {isExpenseModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs overflow-y-auto">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs overflow-y-auto">
           <form
             onSubmit={handleSubmitExpense}
-            className="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-lg p-5 space-y-4 my-auto"
+            className="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-lg max-h-[90dvh] overflow-y-auto p-4 sm:p-5 space-y-4 my-auto"
           >
             <div className="flex items-center justify-between border-b pb-2.5">
               <h3 className="font-bold text-sm text-slate-900 flex items-center gap-2">
@@ -1289,10 +1391,10 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
 
       {/* Transfer Modal */}
       {isTransferModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs overflow-y-auto">
           <form
             onSubmit={handleSubmitTransfer}
-            className="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-md p-5 space-y-4"
+            className="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-md max-h-[90dvh] overflow-y-auto my-auto p-4 sm:p-5 space-y-4"
           >
             <div className="flex items-center justify-between border-b pb-2">
               <h3 className="font-bold text-sm text-slate-900 flex items-center gap-2">
@@ -1389,8 +1491,8 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
 
       {/* Delete Expense Confirmation Modal */}
       {expenseToDelete && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
-          <div className="bg-white rounded-2xl shadow-xl border border-rose-200 w-full max-w-md p-5 space-y-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs overflow-y-auto">
+          <div className="bg-white rounded-2xl shadow-xl border border-rose-200 w-full max-w-md max-h-[90dvh] overflow-y-auto my-auto p-4 sm:p-5 space-y-4">
             <div className="flex items-center justify-between border-b pb-2">
               <div className="flex items-center gap-2">
                 <div className="w-8 h-8 rounded-full bg-rose-100 flex items-center justify-center text-rose-600">
@@ -1483,10 +1585,10 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
 
       {/* Add Account Modal */}
       {isAddAccountModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs overflow-y-auto">
           <form
             onSubmit={handleCreateAccount}
-            className="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-md p-5 space-y-4"
+            className="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-md max-h-[90dvh] overflow-y-auto my-auto p-4 sm:p-5 space-y-4"
           >
             <div className="flex items-center justify-between border-b pb-2">
               <h3 className="font-bold text-sm text-slate-900 flex items-center gap-2">

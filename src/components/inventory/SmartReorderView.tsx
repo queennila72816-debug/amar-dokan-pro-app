@@ -4,6 +4,7 @@ import { useActionFeedback } from '../../context/ActionFeedbackContext';
 import { Product, ProductVariant, Supplier, ReorderSuggestion, DraftPurchaseOrder, Purchase } from '../../types';
 import { formatCurrency, formatDate } from '../../utils/formatters';
 import { ComboboxOption, SearchableCombobox } from '../common/SearchableCombobox';
+import { Module2DIcon } from '../icons/Protiva2DIcons';
 import {
   Bell,
   TrendingUp,
@@ -305,16 +306,14 @@ export const SmartReorderView: React.FC = () => {
     <div className="space-y-6">
       {/* Header */}
       <div className="bg-white rounded-2xl p-6 border border-slate-200 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2">
-            <span className="p-2 rounded-xl bg-rose-50 text-rose-700">
-              <Bell className="w-5 h-5" />
-            </span>
+        <div className="flex items-center gap-3">
+          <Module2DIcon moduleId="reorder" size="header" />
+          <div>
             <h1 className="text-xl font-bold text-slate-900">Smart Reorder &amp; Stock Velocity Alert</h1>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Automated procurement calculations based on variant-level sales velocity and supplier lead times.
+            </p>
           </div>
-          <p className="text-xs text-slate-500 mt-1">
-            Automated procurement calculations based on variant-level sales velocity and supplier lead times.
-          </p>
         </div>
 
         <div className="flex items-center gap-3">
@@ -330,7 +329,7 @@ export const SmartReorderView: React.FC = () => {
       </div>
 
       {/* KPI Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 min-[1200px]:grid-cols-4 gap-3 sm:gap-4">
         <div className="p-5 bg-white rounded-2xl border border-slate-200 shadow-xs">
           <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">
             Out of Stock Variants
@@ -471,9 +470,79 @@ export const SmartReorderView: React.FC = () => {
         </div>
       </div>
 
-      {/* Reorder Table */}
+      {/* Reorder List — Mobile Cards (<768px) & Desktop/Tablet Table (768px+) */}
       <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-xs">
-        <div className="overflow-x-auto">
+        {/* Mobile Card View */}
+        <div className="md:hidden divide-y divide-slate-100">
+          {filteredSuggestions.map((item, idx) => (
+            <div key={`mob-${item.productId}-${item.variantId || idx}`} className="p-3.5 space-y-2.5 text-xs">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="font-bold text-slate-900 truncate">{item.productName}</div>
+                  <div className="flex flex-wrap items-center gap-1.5 mt-0.5 text-[11px]">
+                    <span className="font-mono text-slate-500">{item.sku}</span>
+                    {item.variantDetails && (
+                      <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 font-mono text-[10px]">
+                        {item.variantDetails}
+                      </span>
+                    )}
+                  </div>
+                </div>
+                <span
+                  className={`px-2 py-0.5 rounded text-[9px] font-bold uppercase shrink-0 ${
+                    item.status === 'out_of_stock'
+                      ? 'bg-rose-600 text-white'
+                      : item.status === 'critical'
+                      ? 'bg-amber-500 text-white'
+                      : item.status === 'overstocked'
+                      ? 'bg-purple-100 text-purple-700'
+                      : 'bg-emerald-100 text-emerald-800'
+                  }`}
+                >
+                  {item.status.replace(/_/g, ' ')}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-3 gap-2 p-2 rounded-lg bg-slate-50 border border-slate-100 text-[11px]">
+                <div>
+                  <span className="text-slate-500 block">Stock</span>
+                  <span
+                    className={`font-mono font-bold ${
+                      item.currentStock <= 0
+                        ? 'text-rose-700'
+                        : item.currentStock <= item.reorderPoint
+                        ? 'text-amber-700'
+                        : 'text-emerald-800'
+                    }`}
+                  >
+                    {item.currentStock} pcs
+                  </span>
+                </div>
+                <div>
+                  <span className="text-slate-500 block">Velocity</span>
+                  <span className="font-mono font-semibold text-slate-800">{item.dailySalesRate}/day</span>
+                </div>
+                <div className="text-right">
+                  <span className="text-slate-500 block">Order Qty</span>
+                  <span className="font-mono font-bold text-indigo-700">+{item.suggestedOrderQty} pcs</span>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between text-[11px] text-slate-600 pt-0.5">
+                <span>Unit: <strong className="font-mono-num">{formatCurrency(item.unitPurchasePrice, 'en')}</strong> · ROP {item.reorderPoint}</span>
+                <span className="font-mono-num font-bold text-slate-900">Est: {formatCurrency(item.estimatedCost, 'en')}</span>
+              </div>
+            </div>
+          ))}
+          {filteredSuggestions.length === 0 && (
+            <div className="p-8 text-center text-xs text-slate-400">
+              No inventory alerts found matching criteria.
+            </div>
+          )}
+        </div>
+
+        {/* Desktop & Tablet Table */}
+        <div className="hidden md:block overflow-x-auto">
           <table className="w-full text-left text-xs border-collapse">
             <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
               <tr>
@@ -566,8 +635,8 @@ export const SmartReorderView: React.FC = () => {
 
       {/* Draft Purchase Order Modal */}
       {isDraftPoModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
-          <div className="bg-white rounded-3xl shadow-2xl border border-slate-200 max-w-2xl w-full p-6 space-y-4 max-h-[90vh] overflow-y-auto">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs overflow-y-auto">
+          <div className="bg-white rounded-3xl shadow-2xl border border-slate-200 max-w-2xl w-full p-5 sm:p-6 space-y-4 max-h-[90dvh] overflow-y-auto my-auto">
             <div className="flex items-center justify-between pb-3 border-b">
               <div>
                 <h3 className="font-bold text-sm text-slate-900 flex items-center gap-2">
@@ -613,7 +682,8 @@ export const SmartReorderView: React.FC = () => {
 
             {/* Editable Item Quantities */}
             <div className="border border-slate-200 rounded-xl overflow-hidden">
-              <table className="w-full text-left text-xs border-collapse">
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[460px] text-left text-xs border-collapse">
                 <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
                   <tr>
                     <th className="py-2 px-3">Item / Variant</th>
@@ -668,6 +738,7 @@ export const SmartReorderView: React.FC = () => {
                   ))}
                 </tbody>
               </table>
+              </div>
             </div>
 
             {/* Total */}

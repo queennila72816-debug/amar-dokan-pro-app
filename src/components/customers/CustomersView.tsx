@@ -20,6 +20,7 @@ import {
 import { printInstallmentPaymentReceipt } from '../../utils/installmentSlipExport';
 import { InstallmentSlipPreviewModal } from '../installments/InstallmentSlipPreviewModal';
 import { speakVoiceEvent } from '../../utils/voiceAssistant';
+import { Module2DIcon } from '../icons/Protiva2DIcons';
 import {
   Users,
   Plus,
@@ -511,29 +512,29 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ isAddModalOpen: pr
     <div className="space-y-4">
       {/* Mode Switcher: Customers Directory vs Smart Due Management */}
       <div className="bg-white rounded-xl border border-slate-200 p-2 shadow-xs flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
           <button
             type="button"
             onClick={() => setViewMode('directory')}
-            className={`flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+            className={`group flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
               viewMode === 'directory'
                 ? 'bg-[#101B3F] text-white shadow-xs'
                 : 'text-slate-600 hover:bg-slate-100'
             }`}
           >
-            <Users className="w-4 h-4" />
+            <Module2DIcon moduleId="customers" size="action" />
             <span>Customers Directory ({customers.length})</span>
           </button>
           <button
             type="button"
             onClick={() => setViewMode('due_management')}
-            className={`flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+            className={`group flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
               viewMode === 'due_management'
                 ? 'bg-[#101B3F] text-white shadow-xs'
                 : 'text-slate-600 hover:bg-slate-100'
             }`}
           >
-            <CalendarClock className="w-4 h-4 text-amber-500" />
+            <Module2DIcon moduleId="due-management" size="action" />
             <span>Smart Due Management</span>
             {dueSummaryMetrics.overdueCount > 0 && (
               <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-600 text-white">
@@ -693,9 +694,102 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ isAddModalOpen: pr
             )}
           </div>
 
-          {/* 9-Column Smart Due Management Table */}
+          {/* Smart Due Management: Mobile Cards + Tablet/Desktop Table */}
           <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
-            <div className="overflow-x-auto">
+            {/* Mobile Card View */}
+            <div className="md:hidden divide-y divide-slate-100">
+              {filteredDueReceivables.map(rec => {
+                const statusBadgeClass =
+                  rec.status === 'Overdue'
+                    ? 'bg-rose-600 text-white'
+                    : rec.status === 'Today Due'
+                    ? 'bg-amber-100 text-amber-900 border border-amber-300'
+                    : rec.status === 'Partially Paid'
+                    ? 'bg-sky-100 text-sky-900 border border-sky-200'
+                    : rec.status === 'Fully Paid'
+                    ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
+                    : 'bg-indigo-50 text-indigo-800 border border-indigo-200';
+                return (
+                  <div
+                    key={`mob-${rec.id}`}
+                    className={`p-3.5 space-y-2.5 text-xs ${rec.status === 'Overdue' ? 'bg-rose-50/45' : ''}`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="font-bold text-slate-900">{rec.customerName}</span>
+                          <span className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${statusBadgeClass}`}>
+                            {rec.status}
+                          </span>
+                        </div>
+                        <p className="text-[11px] font-mono text-[#0B2A6B] font-semibold mt-0.5">
+                          {rec.referenceCode} · {rec.customerMobile || 'No phone'}
+                        </p>
+                        <p className="text-[11px] text-slate-500 mt-0.5">
+                          Due: {rec.dueDate ? formatDate(rec.dueDate, 'en') : 'Not Scheduled'}
+                          {rec.overdueDays > 0 ? ` (${rec.overdueDays}d overdue)` : ''}
+                        </p>
+                      </div>
+                      <div className="text-right shrink-0">
+                        <span className="block text-[10px] text-slate-500">Remaining</span>
+                        <span className="font-mono-num font-bold text-sm text-slate-900">
+                          {rec.remainingDue > 0 ? formatCurrency(rec.remainingDue, lang) : '৳0'}
+                        </span>
+                      </div>
+                    </div>
+
+                    {rec.remainingDue > 0 && (
+                      <div className="flex flex-wrap items-center justify-end gap-1.5 pt-2 border-t border-slate-100">
+                        <button
+                          type="button"
+                          onClick={() => handleOpenCollectReceivable(rec)}
+                          className="min-h-[38px] px-3 inline-flex items-center gap-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-semibold cursor-pointer"
+                        >
+                          <CreditCard className="w-3.5 h-3.5" />
+                          <span>Collect</span>
+                        </button>
+                        {canEditDueDate && (
+                          <button
+                            type="button"
+                            onClick={() => handleOpenEditDueDate(rec)}
+                            className="min-h-[38px] px-3 inline-flex items-center gap-1 bg-slate-100 text-slate-800 border border-slate-200 rounded-lg font-medium cursor-pointer"
+                          >
+                            <Calendar className="w-3.5 h-3.5" />
+                            <span>Due Date</span>
+                          </button>
+                        )}
+                        {rec.customerMobile && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              sendWhatsAppReminder({
+                                name: rec.customerName,
+                                mobile: rec.customerMobile,
+                                currentDue: rec.remainingDue,
+                                dueDate: rec.dueDate,
+                                ref: rec.referenceCode,
+                              })
+                            }
+                            className="min-w-[38px] min-h-[38px] inline-flex items-center justify-center bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-lg cursor-pointer"
+                            aria-label="Send WhatsApp Reminder"
+                          >
+                            <MessageSquare className="w-4 h-4" />
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+              {filteredDueReceivables.length === 0 && (
+                <div className="py-10 text-center text-slate-400 text-xs">
+                  No receivables match the selected filters.
+                </div>
+              )}
+            </div>
+
+            {/* Tablet & Desktop Table View */}
+            <div className="hidden md:block overflow-x-auto">
               <table className="w-full text-left text-xs min-w-[980px]">
                 <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
                   <tr>
@@ -919,9 +1013,104 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ isAddModalOpen: pr
         </div>
       </div>
 
-      {/* Customers List Table */}
+      {/* Customers List: Mobile Cards + Tablet/Desktop Table */}
       <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
-        <div className="overflow-x-auto">
+        {/* Mobile Card View */}
+        <div className="md:hidden divide-y divide-slate-100">
+          {filteredCustomers.map(customer => {
+            const instInfo = installmentSummaryByCustomer[customer.id];
+            return (
+              <div key={`mob-${customer.id}`} className="p-3.5 space-y-2.5 text-xs">
+                <div className="flex items-start justify-between gap-2.5">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    {customer.photoUrl && (
+                      <img
+                        src={customer.photoUrl}
+                        alt={customer.name}
+                        className="w-9 h-9 rounded-lg object-cover border border-slate-200 shrink-0"
+                      />
+                    )}
+                    <div className="min-w-0">
+                      <div className="font-bold text-slate-900 truncate">{customer.name}</div>
+                      <div className="text-[11px] font-mono text-slate-600">{customer.mobile}</div>
+                      {customer.address && (
+                        <div className="text-[11px] text-slate-500 truncate">{customer.address}</div>
+                      )}
+                    </div>
+                  </div>
+                  <div className="text-right shrink-0">
+                    <span className="block text-[10px] text-slate-500">Current Due</span>
+                    <span className={`font-mono-num font-bold text-sm ${customer.currentDue > 0 ? 'text-amber-800' : 'text-slate-400'}`}>
+                      {customer.currentDue > 0 ? formatCurrency(customer.currentDue, lang) : '৳0'}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-100">
+                  <div>
+                    <span className="block text-[10px] text-slate-500">Purchases</span>
+                    <span className="font-mono-num font-semibold text-slate-700">{formatCurrency(customer.totalPurchase, lang)}</span>
+                  </div>
+                  <div className="text-right">
+                    <span className="block text-[10px] text-slate-500">Paid</span>
+                    <span className="font-mono-num font-semibold text-emerald-700">{formatCurrency(customer.totalPaid, lang)}</span>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-end gap-1.5 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setInstallmentProfileCustomerId(customer.id)}
+                    className={`min-h-[38px] px-2.5 inline-flex items-center gap-1 rounded-lg border text-[11px] font-semibold cursor-pointer ${
+                      instInfo?.overdue
+                        ? 'bg-rose-50 text-rose-800 border-rose-200'
+                        : instInfo?.total
+                        ? 'bg-blue-50 text-[#0B2A6B] border-blue-200'
+                        : 'bg-slate-50 text-slate-600 border-slate-200'
+                    }`}
+                  >
+                    <CalendarClock className="w-3.5 h-3.5" />
+                    <span>Installments{instInfo?.total ? ` (${instInfo.total})` : ''}</span>
+                  </button>
+                  {customer.currentDue > 0 && (
+                    <button
+                      onClick={() => handleOpenCollectDue(customer)}
+                      className="min-h-[38px] px-3 inline-flex items-center gap-1 bg-amber-50 text-amber-800 border border-amber-200 rounded-lg font-semibold cursor-pointer"
+                    >
+                      <CreditCard className="w-3.5 h-3.5" />
+                      <span>Collect</span>
+                    </button>
+                  )}
+                  <button
+                    onClick={() => setLedgerCustomer(customer)}
+                    className="min-w-[38px] min-h-[38px] inline-flex items-center justify-center bg-slate-100 text-slate-700 rounded-lg cursor-pointer"
+                    aria-label={`View ledger for ${customer.name}`}
+                  >
+                    <FileText className="w-4 h-4" />
+                  </button>
+                  {canEditCustomer && (
+                    <button
+                      onClick={() => handleOpenEdit(customer)}
+                      className="min-w-[38px] min-h-[38px] inline-flex items-center justify-center bg-slate-100 text-slate-700 rounded-lg cursor-pointer"
+                      aria-label={`Edit ${customer.name}`}
+                    >
+                      <Edit className="w-4 h-4" />
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+          {filteredCustomers.length === 0 && (
+            <div className="py-10 text-center text-slate-400 text-xs flex flex-col items-center gap-2">
+              <Module2DIcon moduleId="customers" size="empty" variant="badge" />
+              <span className="font-medium text-slate-500">{'No customers found.'}</span>
+            </div>
+          )}
+        </div>
+
+        {/* Tablet & Desktop Table View */}
+        <div className="hidden md:block overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
               <tr>
@@ -1044,7 +1233,10 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ isAddModalOpen: pr
               {filteredCustomers.length === 0 && (
                 <tr>
                   <td colSpan={7} className="py-12 text-center text-slate-400 text-xs">
-                    {'No customers found.'}
+                    <div className="flex flex-col items-center justify-center gap-2.5">
+                      <Module2DIcon moduleId="customers" size="empty" variant="badge" />
+                      <span className="font-medium text-slate-500">{'No customers found.'}</span>
+                    </div>
                   </td>
                 </tr>
               )}
@@ -1057,10 +1249,10 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ isAddModalOpen: pr
 
       {/* Edit Due Date Modal */}
       {editingDueRecord && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs overflow-y-auto">
           <form
             onSubmit={handleSaveDueDate}
-            className="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-sm p-5 space-y-4 text-xs"
+            className="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-sm max-h-[90dvh] overflow-y-auto my-auto p-5 space-y-4 text-xs"
           >
             <div className="flex items-center justify-between border-b pb-2">
               <div>
@@ -1122,10 +1314,10 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ isAddModalOpen: pr
 
       {/* Due Collection Modal */}
       {collectingCustomer && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs overflow-y-auto">
           <form
             onSubmit={handleSubmitCollect}
-            className="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-md p-5 space-y-4"
+            className="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-md max-h-[90dvh] overflow-y-auto my-auto p-5 space-y-4"
           >
             <div className="flex items-center justify-between border-b pb-2">
               <div>
@@ -1630,8 +1822,8 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ isAddModalOpen: pr
 
       {/* Delete Customer Confirmation Modal */}
       {customerToDelete && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
-          <div className="bg-white rounded-2xl shadow-xl border border-rose-200 w-full max-w-md p-5 space-y-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs overflow-y-auto">
+          <div className="bg-white rounded-2xl shadow-xl border border-rose-200 w-full max-w-md max-h-[90dvh] overflow-y-auto my-auto p-5 space-y-4">
             <div className="flex items-center justify-between border-b pb-2">
               <div className="flex items-center gap-2">
                 <div className="w-8 h-8 rounded-full bg-rose-100 flex items-center justify-center text-rose-600">
@@ -2063,8 +2255,8 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ isAddModalOpen: pr
 
       {/* Quick Collect Installment Payment Modal inside CustomersView */}
       {collectingAgreement && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
-          <div className="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-md p-5 space-y-4">
+        <div className="fixed inset-0 z-[60] flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs overflow-y-auto">
+          <div className="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-md max-h-[90dvh] overflow-y-auto my-auto p-5 space-y-4">
             <div className="flex items-center justify-between border-b pb-2">
               <div>
                 <h3 className="font-bold text-sm text-slate-900 flex items-center gap-1.5">

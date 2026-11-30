@@ -19,6 +19,7 @@ import {
   normalizeRoleKey,
 } from '../../utils/rbacDefaults';
 import { exportToCSV, formatCurrency, formatDate, formatTime } from '../../utils/formatters';
+import { Module2DIcon } from '../icons/Protiva2DIcons';
 import {
   ShieldCheck,
   Users,
@@ -752,15 +753,17 @@ export const UserStaffManagementView: React.FC = () => {
   return (
     <div className="space-y-4">
       {/* Top Header */}
-      <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        <div>
-          <h2 className="text-lg font-bold text-slate-900 tracking-tight flex items-center gap-2">
-            <ShieldCheck className="w-5 h-5 text-emerald-600" />
-            <span>User &amp; Staff Management (RBAC)</span>
-          </h2>
-          <p className="text-xs text-slate-600 mt-0.5">
-            Create staff accounts, assign granular role permissions across 19 modules, track employee sales &amp; audit every login
-          </p>
+      <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs flex flex-col min-[1200px]:flex-row min-[1200px]:items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <Module2DIcon moduleId="users" size="header" />
+          <div>
+            <h2 className="text-lg font-bold text-slate-900 tracking-tight">
+              User &amp; Staff Management (RBAC)
+            </h2>
+            <p className="text-xs text-slate-600 mt-0.5">
+              Create staff accounts, assign granular role permissions across 19 modules, track employee sales &amp; audit every login
+            </p>
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -843,7 +846,7 @@ export const UserStaffManagementView: React.FC = () => {
       {subTab === 'overview' && (
         <div className="space-y-4">
           {/* 4 KPI Summary Cards */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="grid grid-cols-2 min-[1200px]:grid-cols-4 gap-3">
             <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs">
               <div className="flex items-center justify-between text-xs text-slate-500 font-medium">
                 <span>Total Employees</span>
@@ -898,7 +901,7 @@ export const UserStaffManagementView: React.FC = () => {
           </div>
 
           {/* Top Performing Salesman + Recent Activity Split */}
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 min-[1200px]:grid-cols-3 gap-4">
             {/* Top Performing Salesman Card */}
             <div className="bg-emerald-600 bg-gradient-to-br from-emerald-600 to-teal-700 rounded-xl p-5 text-white shadow-sm flex flex-col justify-between">
               <div>
@@ -973,17 +976,45 @@ export const UserStaffManagementView: React.FC = () => {
             </div>
 
             {/* Today's Sales by Employee Table */}
-            <div className="lg:col-span-2 bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
-              <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between">
+            <div className="min-[1200px]:col-span-2 min-w-0 bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
+              <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between gap-2">
                 <div>
                   <h3 className="text-sm font-bold text-slate-900">Today&apos;s Sales by Employee</h3>
                   <p className="text-[11px] text-slate-500">
                     Automatic POS attribution (Employee ID, Name, Invoice Count, Discount &amp; Payment Method)
                   </p>
                 </div>
-                <span className="text-[11px] font-mono-num text-slate-500">{todayStr}</span>
+                <span className="text-[11px] font-mono-num text-slate-500 shrink-0">{todayStr}</span>
               </div>
-              <div className="overflow-x-auto">
+              <div className="md:hidden divide-y divide-slate-100">
+                {employeeSalesBreakdown.list.length === 0 ? (
+                  <div className="px-4 py-8 text-center text-xs text-slate-500">
+                    No staff sales recorded yet.
+                  </div>
+                ) : (
+                  employeeSalesBreakdown.list.map(row => (
+                    <div key={row.key} className="p-3.5 space-y-2 text-xs">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="font-bold text-slate-900 truncate">{row.employeeName}</div>
+                          <div className="text-[11px] text-slate-500 font-mono-num">
+                            ID: {row.employeeCode} · {row.roleName}
+                          </div>
+                        </div>
+                        <div className="text-right font-mono-num shrink-0">
+                          <div className="font-bold text-emerald-700">{formatCurrency(row.todayAmount, lang)}</div>
+                          <div className="text-[10px] text-slate-500">{row.todayCount} today</div>
+                        </div>
+                      </div>
+                      <div className="flex items-center justify-between text-[11px] text-slate-600 font-mono-num pt-1 border-t border-slate-100">
+                        <span>Discount: <strong className="text-amber-700">{formatCurrency(row.todayDiscount, lang)}</strong></span>
+                        <span>All-time: <strong>{formatCurrency(row.totalAmount, lang)}</strong> ({row.totalCount})</span>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+              <div className="hidden md:block overflow-x-auto">
                 <table className="w-full text-left text-xs">
                   <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
                     <tr>
@@ -1035,7 +1066,7 @@ export const UserStaffManagementView: React.FC = () => {
           </div>
 
           {/* Recent Sales Attribution + Recent Employee Activity */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 min-[1200px]:grid-cols-2 gap-4">
             <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
               <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between">
                 <h3 className="text-sm font-bold text-slate-900">Recent Employee Transactions</h3>
@@ -1201,7 +1232,135 @@ export const UserStaffManagementView: React.FC = () => {
 
           {/* Employees Directory Table */}
           <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
-            <div className="overflow-x-auto">
+            {/* Mobile Staff Cards (<768px) */}
+            <div className="md:hidden divide-y divide-slate-100">
+              {filteredEmployees.length === 0 ? (
+                <div className="px-4 py-10 text-center text-xs text-slate-500">
+                  No staff accounts match your filter criteria.
+                </div>
+              ) : (
+                filteredEmployees.map(emp => {
+                  const status = (emp.accountStatus || emp.status || 'active') as AccountStatus;
+                  const badge = STATUS_BADGE_MAP[status] || STATUS_BADGE_MAP.active;
+                  const roleDef =
+                    roles.find(r => r.id === emp.roleId) ||
+                    roles.find(r => r.roleKey === normalizeRoleKey(emp.roleKey || emp.role));
+                  const branch = branches.find(b => b.id === emp.branchId);
+
+                  return (
+                    <div key={emp.id} className="p-3.5 space-y-2.5 text-xs">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="font-bold text-slate-900 truncate">{emp.name}</div>
+                          <div className="text-[11px] text-slate-500 font-mono-num flex items-center gap-1.5 mt-0.5 flex-wrap">
+                            <span className="px-1.5 py-0.5 bg-slate-100 rounded text-slate-700">
+                              {emp.employeeCode || emp.id.slice(0, 8)}
+                            </span>
+                            <span className="inline-flex items-center px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 font-sans font-semibold text-[10px]">
+                              {roleDef?.name || emp.roleName || emp.role}
+                            </span>
+                          </div>
+                        </div>
+                        <span
+                          className={`inline-flex items-center px-2 py-0.5 rounded-md border text-[10px] font-semibold shrink-0 ${badge.className}`}
+                        >
+                          {badge.label}
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-1.5 text-[11px] text-slate-600 bg-slate-50 rounded-lg p-2.5 border border-slate-100">
+                        <div className="truncate">
+                          <span className="text-slate-400 block text-[10px]">Phone / Login</span>
+                          <span className="font-medium text-slate-800">{emp.mobile || '—'}</span>
+                          {emp.username && <span className="block text-[10px] text-slate-500 truncate">@{emp.username}</span>}
+                        </div>
+                        <div className="text-right truncate">
+                          <span className="text-slate-400 block text-[10px]">Branch{canViewSalary ? ' & Salary' : ''}</span>
+                          <span className="font-medium text-slate-800">{branch?.name || emp.branchName || 'Main Branch'}</span>
+                          {canViewSalary && (
+                            <span className="block font-mono-num font-bold text-slate-900">
+                              {formatCurrency(emp.salary || 0, lang)}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      {!emp.userId && (
+                        <div className="px-2 py-1 rounded bg-amber-50 text-amber-700 border border-amber-200 text-[10px] font-semibold">
+                          Auth Unlinked — tap Reset Password to activate login
+                        </div>
+                      )}
+
+                      <div className="flex flex-wrap items-center justify-end gap-1.5 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => setInspectingEmp(emp)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 bg-slate-50 hover:bg-emerald-50 hover:text-emerald-700 rounded-lg border border-slate-200"
+                        >
+                          <Eye className="w-3.5 h-3.5" />
+                          <span>Logs</span>
+                        </button>
+                        {canEditStaff && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => openEditEmployeeModal(emp)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 bg-slate-50 hover:bg-blue-50 hover:text-blue-700 rounded-lg border border-slate-200"
+                            >
+                              <Edit2 className="w-3.5 h-3.5" />
+                              <span>Edit</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setResetTargetEmp(emp);
+                                setResetNewPass(generateStrongPassword());
+                                setResetResult(null);
+                              }}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-amber-700 bg-amber-50 rounded-lg border border-amber-200"
+                            >
+                              <KeyRound className="w-3.5 h-3.5" />
+                              <span>Reset</span>
+                            </button>
+                            {status !== 'active' ? (
+                              <button
+                                type="button"
+                                onClick={() => handleQuickStatusChange(emp, 'active')}
+                                title="Activate Account"
+                                className="p-1.5 text-emerald-700 hover:bg-emerald-50 rounded-lg border border-emerald-200"
+                              >
+                                <UserCheck className="w-3.5 h-3.5" />
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => handleQuickStatusChange(emp, 'inactive')}
+                                title="Deactivate Account"
+                                className="p-1.5 text-slate-600 hover:bg-slate-100 rounded-lg border border-slate-200"
+                              >
+                                <PauseCircle className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                            {status !== 'blocked' && (
+                              <button
+                                type="button"
+                                onClick={() => handleQuickStatusChange(emp, 'blocked')}
+                                title="Block Account"
+                                className="p-1.5 text-rose-700 hover:bg-rose-50 rounded-lg border border-rose-200"
+                              >
+                                <Ban className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+
+            <div className="hidden md:block overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
                   <tr>
@@ -1382,10 +1541,10 @@ export const UserStaffManagementView: React.FC = () => {
 
       {/* ==================== TAB 3: ROLES & GRANULAR PERMISSIONS MATRIX ==================== */}
       {subTab === 'roles' && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+        <div className="grid grid-cols-1 min-[1200px]:grid-cols-12 gap-4">
           {/* Left: Roles List */}
-          <div className="lg:col-span-4 bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden flex flex-col">
-            <div className="p-4 border-b border-slate-100 flex items-center justify-between">
+          <div className="min-[1200px]:col-span-4 min-w-0 bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden flex flex-col">
+            <div className="p-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h3 className="text-sm font-bold text-slate-900">User Roles</h3>
                 <p className="text-[11px] text-slate-500">6 default roles + custom store roles</p>
@@ -1454,7 +1613,7 @@ export const UserStaffManagementView: React.FC = () => {
           </div>
 
           {/* Right: 19-Module × 6-Action Permission Matrix */}
-          <div className="lg:col-span-8 bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
+          <div className="min-[1200px]:col-span-8 min-w-0 bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
             {activeSelectedRole && (
               <>
                 <div className="p-4 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -1651,14 +1810,54 @@ export const UserStaffManagementView: React.FC = () => {
 
           <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
             <div className="px-4 py-2.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between text-[11px] text-slate-600">
-              <span className="flex items-center gap-1.5 font-medium">
-                <Lock className="w-3.5 h-3.5 text-emerald-600" />
+              <span className="flex items-center gap-2 font-medium">
+                <Module2DIcon moduleId="activity-center" size="action" />
                 Permanent Append-Only Audit Log (Employees cannot modify or delete activity history)
               </span>
               <span className="font-mono-num">{filteredActivityLogs.length} entries</span>
             </div>
 
-            <div className="overflow-x-auto">
+            <div className="md:hidden divide-y divide-slate-100">
+              {filteredActivityLogs.length === 0 ? (
+                <div className="px-4 py-8 text-center text-slate-500 text-xs flex flex-col items-center gap-2">
+                  <Module2DIcon moduleId="activity-center" size="empty" />
+                  <span>No matching activity logs found.</span>
+                </div>
+              ) : (
+                filteredActivityLogs.map(log => (
+                  <div key={log.id} className="p-3.5 space-y-1.5 text-xs">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <span className="font-bold text-slate-900">{log.employeeName}</span>
+                        {log.employeeCode && (
+                          <span className="ml-1.5 text-[10px] font-mono-num text-slate-500">{log.employeeCode}</span>
+                        )}
+                        <div className="text-[10px] text-slate-500">{log.roleName} · {log.moduleKey} • {log.action}</div>
+                      </div>
+                      <span
+                        className={`inline-block px-2 py-0.5 rounded text-[10px] font-bold shrink-0 ${
+                          log.eventType === 'PERMISSION_DENIED' ||
+                          log.eventType === 'LOGIN_BLOCKED' ||
+                          log.eventType === 'FINANCIAL_DELETED'
+                            ? 'bg-rose-50 text-rose-700 border border-rose-200'
+                            : log.eventType === 'SALE_CREATED' || log.eventType === 'LOGIN_SUCCESS'
+                            ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                            : 'bg-blue-50 text-blue-700 border border-blue-200'
+                        }`}
+                      >
+                        {log.eventType}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-700 break-words">{log.details}</p>
+                    <div className="text-[10px] font-mono-num text-slate-400">
+                      {formatDate(log.createdAt, lang)} {formatTime(log.createdAt)}
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+
+            <div className="hidden md:block overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
                   <tr>
@@ -1674,7 +1873,10 @@ export const UserStaffManagementView: React.FC = () => {
                   {filteredActivityLogs.length === 0 ? (
                     <tr>
                       <td colSpan={6} className="px-4 py-8 text-center text-slate-500">
-                        No matching activity logs found.
+                        <div className="flex flex-col items-center gap-2">
+                          <Module2DIcon moduleId="activity-center" size="empty" />
+                          <span>No matching activity logs found.</span>
+                        </div>
                       </td>
                     </tr>
                   ) : (
@@ -1721,7 +1923,7 @@ export const UserStaffManagementView: React.FC = () => {
 
       {/* ==================== TAB 5: SECURITY & DATABASE RLS ==================== */}
       {subTab === 'security' && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 min-[1200px]:grid-cols-2 gap-4">
           <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-xs space-y-3">
             <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
               <ShieldCheck className="w-4 h-4 text-emerald-600" />
@@ -1793,8 +1995,8 @@ export const UserStaffManagementView: React.FC = () => {
 
       {/* ==================== MODAL: ADD EMPLOYEE ACCOUNT ==================== */}
       {isAddEmpOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-2xl max-h-[90vh] overflow-y-auto">
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-2xl max-h-[90dvh] overflow-y-auto my-auto">
             <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between sticky top-0 bg-white z-10">
               <div className="flex items-center gap-2">
                 <UserPlus className="w-5 h-5 text-emerald-600" />
@@ -2025,8 +2227,8 @@ export const UserStaffManagementView: React.FC = () => {
 
       {/* ==================== MODAL: EDIT EMPLOYEE ==================== */}
       {editingEmp && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-xl max-h-[90vh] overflow-y-auto">
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-xl max-h-[90dvh] overflow-y-auto my-auto">
             <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
               <h3 className="text-base font-bold text-slate-900">Edit Staff Account: {editingEmp.name}</h3>
               <button onClick={() => setEditingEmp(null)} className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg">
@@ -2172,8 +2374,8 @@ export const UserStaffManagementView: React.FC = () => {
 
       {/* ==================== MODAL: RESET PASSWORD ==================== */}
       {resetTargetEmp && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-md">
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-md max-h-[90dvh] overflow-y-auto my-auto">
             <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <KeyRound className="w-4 h-4 text-amber-600" />
@@ -2252,8 +2454,8 @@ export const UserStaffManagementView: React.FC = () => {
 
       {/* ==================== MODAL: CREATE CUSTOM ROLE ==================== */}
       {isCreateRoleOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-md">
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-md max-h-[90dvh] overflow-y-auto my-auto">
             <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
               <h3 className="text-sm font-bold text-slate-900">Create Custom Role</h3>
               <button onClick={() => setIsCreateRoleOpen(false)} className="p-1 text-slate-400 hover:text-slate-700 rounded">
@@ -2320,8 +2522,8 @@ export const UserStaffManagementView: React.FC = () => {
 
       {/* ==================== MODAL: INSPECT EMPLOYEE SALES & ACTIVITY ==================== */}
       {inspectingEmp && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-3xl max-h-[90vh] overflow-y-auto">
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-3xl max-h-[90dvh] overflow-y-auto my-auto">
             <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between sticky top-0 bg-white z-10">
               <div>
                 <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
@@ -2353,7 +2555,7 @@ export const UserStaffManagementView: React.FC = () => {
             </div>
 
             <div className="p-5 space-y-5">
-              <div className="grid grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
                   <div className="text-[11px] text-slate-500">Invoices Recorded</div>
                   <div className="text-lg font-bold font-mono-num text-slate-900">{inspectedSales.length}</div>
@@ -2377,7 +2579,29 @@ export const UserStaffManagementView: React.FC = () => {
                 <h4 className="text-xs font-bold text-slate-800 uppercase tracking-wider mb-2">
                   Sales Completed by {inspectingEmp.name}
                 </h4>
-                <div className="border border-slate-200 rounded-xl overflow-hidden">
+                <div className="md:hidden border border-slate-200 rounded-xl divide-y divide-slate-100">
+                  {inspectedSales.length === 0 ? (
+                    <div className="px-3 py-5 text-center text-xs text-slate-500">
+                      No sales recorded by this employee yet.
+                    </div>
+                  ) : (
+                    inspectedSales.slice(0, 20).map(s => (
+                      <div key={s.id} className="p-3 flex items-center justify-between gap-2 text-xs">
+                        <div className="min-w-0">
+                          <div className="font-mono-num font-bold text-slate-900">{s.invoiceNumber}</div>
+                          <div className="text-[11px] text-slate-500">
+                            {formatDate(s.date, lang)} {formatTime(s.date)} · <span className="uppercase">{s.paymentMethod}</span>
+                          </div>
+                        </div>
+                        <div className="text-right font-mono-num shrink-0">
+                          <div className="font-bold text-emerald-700">{formatCurrency(s.total, lang)}</div>
+                          <div className="text-[10px] text-amber-700">Disc: {formatCurrency(s.discount || 0, lang)}</div>
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+                <div className="hidden md:block border border-slate-200 rounded-xl overflow-hidden">
                   <table className="w-full text-left text-xs">
                     <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
                       <tr>
