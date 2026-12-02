@@ -1,10 +1,12 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import {
   Product,
+  ProductVariant,
   Category,
   Customer,
   Supplier,
   Sale,
+  SaleItem,
   Purchase,
   StockMovement,
   StockAdjustment,
@@ -68,7 +70,14 @@ import { globalFeedback } from '../utils/feedbackStore';
 import { auditService } from '../services/auditService';
 import { productService } from '../services/productService';
 import { catalogImageService, validateImageFile } from '../services/catalogImageService';
-import { inferColorHex, normalizeColorKey, sortColorImages } from '../utils/productImageResolver';
+import {
+  inferColorHex,
+  normalizeColorKey,
+  resolveColorIdForVariant,
+  resolveProductColors,
+  resolveProductImage,
+  sortColorImages,
+} from '../utils/productImageResolver';
 import { salesService } from '../services/salesService';
 import { sellerService } from '../services/sellerService';
 import {
@@ -179,6 +188,12 @@ interface AppContextType {
   setPendingCatalogProductId: (productId: string | null) => void;
   pendingPosSelection: { productId: string; variantId?: string; colorId?: string } | null;
   setPendingPosSelection: (selection: { productId: string; variantId?: string; colorId?: string } | null) => void;
+  posCart: SaleItem[];
+  setPosCart: React.Dispatch<React.SetStateAction<SaleItem[]>>;
+  addProductToPosCart: (
+    product: Product,
+    variant?: ProductVariant
+  ) => { ok: boolean; quantityInCart: number; message: string };
   pendingLabelSelection: { productId: string; variantId?: string } | null;
   setPendingLabelSelection: (selection: { productId: string; variantId?: string } | null) => void;
   pendingNewProductBarcode: string | null;
@@ -704,7 +719,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setIsOnline(true);
       if (!wasOnlineRef.current) {
         wasOnlineRef.current = true;
-        pushSyncBanner('success', 'Internet Connected');
+        setSyncBannerNotice(prev => (prev?.tone === 'warning' || prev?.tone === 'info' ? null : prev));
       }
     };
     const handleOffline = () => {
@@ -932,27 +947,33 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setExpenses(exps);
   }, []);
 
-  // Helper: Load all business data from Supabase
+  // Helper: Load all business data from Supabase (parallel core hydration + non-blocking secondary deferral)
   const loadBusinessData = useCallback(async (businessId: string, currentBranchId?: string) => {
     try {
       setDbError(null);
 
-      // 1. Fetch Business Settings
-      const { data: bizData, error: bizErr } = await supabase
-        .from('businesses')
-        .select('*')
-        .eq('id', businessId)
-        .single();
-      if (bizErr) throw bizErr;
+      // 1-3. Fetch Business Settings, Branches, and Categories in ONE parallel round-trip
+      const [bizRes, branchRes, catRes] = await Promise.all([
+        supabase.from('businesses').select('*').eq('id', businessId).single(),
+        supabase
+          .from('branches')
+          .select('*')
+          .eq('business_id', businessId)
+          .order('is_main', { ascending: false })
+          .order('created_at', { ascending: true }),
+        supabase
+          .from('categories')
+          .select('*')
+          .eq('business_id', businessId)
+          .order('name', { ascending: true }),
+      ]);
 
-      // 2. Fetch Branches
-      const { data: branchData, error: brErr } = await supabase
-        .from('branches')
-        .select('*')
-        .eq('business_id', businessId)
-        .order('is_main', { ascending: false })
-        .order('created_at', { ascending: true });
-      if (brErr) throw brErr;
+      if (bizRes.error) throw bizRes.error;
+      if (branchRes.error) throw branchRes.error;
+
+      const bizData = bizRes.data;
+      const branchData = branchRes.data;
+      const catData = catRes.data;
 
       const hasBranches = Boolean(branchData && branchData.length > 0);
       if (bizData) {
@@ -993,6 +1014,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           invoiceFormat: (bizData.invoice_format as any) || 'thermal',
           businessType: (bizData.business_type as any) || 'general',
           language: (bizData.language as any) || 'en',
+          clockFormat:
+            bizData.clock_format === '24h' || cachedBizSettings.clockFormat === '24h' ? '24h' : '12h',
           uiMode: cachedBizSettings.uiMode || 'advanced',
           isConfigured: configured,
           logoUrl: resolvedLogo,
@@ -1031,12 +1054,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setActiveBranchId('');
       }
 
-      // 3. Fetch Categories
-      const { data: catData } = await supabase
-        .from('categories')
-        .select('*')
-        .eq('business_id', businessId)
-        .order('name', { ascending: true });
       if (catData && catData.length > 0) {
         setCategories(
           catData.map((c: any) => ({
@@ -1050,52 +1067,32 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setCategories(initialCategories);
       }
 
-      // 4. Parallel load of all operational tables
+      // 4. Parallel load of primary operational data required for Dashboard, POS & RBAC
       const [
         prodsRes,
         custsRes,
-        custTxRes,
         suppsRes,
-        suppTxRes,
         accsRes,
-        accTxRes,
         expsRes,
         salesRes,
         purRes,
-        movesRes,
-        transfersRes,
-        logsRes,
         offersRes,
-        offerUsageRes,
-        mktOrdersRes,
         rolesRes,
         employeesRes,
-        activityRes,
         installmentsRes,
-        belowFloorRes,
         protectionRes,
       ] = await Promise.allSettled([
         productService.fetchProducts(businessId),
         customerService.fetchCustomers(businessId),
-        customerService.fetchCustomerTransactions(businessId),
         supplierService.fetchSuppliers(businessId),
-        supplierService.fetchSupplierTransactions(businessId),
         financeService.fetchAccounts(businessId),
-        financeService.fetchAccountTransactions(businessId),
         financeService.fetchExpenses(businessId),
         salesService.fetchSales(businessId),
         purchaseService.fetchPurchases(businessId),
-        inventoryService.fetchStockMovements(businessId),
-        inventoryService.fetchStockTransfers(businessId),
-        auditService.fetchLogs(businessId),
         comboOfferService.fetchOffers(businessId),
-        comboOfferService.fetchUsageLogs(businessId),
-        marketplaceOrderService.fetchOrders(businessId),
         staffRbacService.fetchRolesAndPermissions(businessId),
         staffRbacService.fetchEmployees(businessId),
-        staffRbacService.fetchActivityLogs(businessId),
         installmentService.fetchAll(businessId),
-        belowFloorService.fetchApprovals(businessId),
         belowFloorService.fetchProtectionStatus(businessId),
       ]);
 
@@ -1103,29 +1100,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       if (prodsRes.status === 'fulfilled') setProducts(prodsRes.value);
       if (custsRes.status === 'fulfilled') setCustomers(custsRes.value);
-      if (custTxRes.status === 'fulfilled') setCustomerTransactions(custTxRes.value);
       if (suppsRes.status === 'fulfilled') setSuppliers(suppsRes.value);
-      if (suppTxRes.status === 'fulfilled') setSupplierTransactions(suppTxRes.value);
       if (accsRes.status === 'fulfilled') setAccounts(accsRes.value);
-      if (accTxRes.status === 'fulfilled') setAccountTransactions(accTxRes.value);
       if (expsRes.status === 'fulfilled') setExpenses(expsRes.value);
       if (salesRes.status === 'fulfilled') setSales(loadedSales);
       if (purRes.status === 'fulfilled') setPurchases(purRes.value);
-      if (movesRes.status === 'fulfilled') setStockMovements(movesRes.value);
-      if (transfersRes.status === 'fulfilled') setStockTransfers(transfersRes.value);
-      if (logsRes.status === 'fulfilled') setAuditLogs(logsRes.value);
       if (offersRes.status === 'fulfilled') setComboOffers(offersRes.value);
-      if (offerUsageRes.status === 'fulfilled') setComboUsageLogs(offerUsageRes.value);
-      if (mktOrdersRes.status === 'fulfilled') setMarketplaceOrders(mktOrdersRes.value);
       if (rolesRes.status === 'fulfilled') setRoles(rolesRes.value);
       if (employeesRes.status === 'fulfilled') setEmployees(employeesRes.value);
-      if (activityRes.status === 'fulfilled') setActivityLogs(activityRes.value);
       if (installmentsRes.status === 'fulfilled') {
         setInstallmentAgreements(installmentsRes.value.agreements);
         setInstallmentPayments(installmentsRes.value.payments);
-      }
-      if (belowFloorRes.status === 'fulfilled') {
-        setBelowFloorApprovals(belowFloorRes.value);
       }
       if (protectionRes.status === 'fulfilled' && protectionRes.value) {
         const prot = protectionRes.value;
@@ -1137,17 +1122,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }));
       }
       offlineSyncDb.listByBusiness(businessId).then(setOfflineQueue).catch(() => {});
-
-      // Sellers depend on loadedSales for aggregate totals
-      try {
-        const sellerList = await sellerService.fetchSellers(businessId, loadedSales);
-        setSellers(sellerList);
-      } catch (err) {
-        const msg = formatSupabaseError(err, 'Failed to load sellers from Supabase.');
-        console.error('Could not load sellers from Supabase:', err);
-        setDbError(prev => prev || msg);
-        setLastSyncError(prev => prev || msg);
-      }
 
       // Surface critical data load failures cleanly
       const firstCriticalFailure = [prodsRes, accsRes, salesRes, purRes].find(r => r.status === 'rejected');
@@ -1164,6 +1138,45 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           localStorage.setItem(`${STORAGE_KEY}_LAST_SYNC_${businessId}`, syncedTimestamp);
         } catch {}
       }
+
+      // 5. Deferred non-blocking hydration for secondary logs, ledgers & seller metrics
+      void Promise.allSettled([
+        customerService.fetchCustomerTransactions(businessId),
+        supplierService.fetchSupplierTransactions(businessId),
+        financeService.fetchAccountTransactions(businessId),
+        inventoryService.fetchStockMovements(businessId),
+        inventoryService.fetchStockTransfers(businessId),
+        auditService.fetchLogs(businessId),
+        comboOfferService.fetchUsageLogs(businessId),
+        marketplaceOrderService.fetchOrders(businessId),
+        staffRbacService.fetchActivityLogs(businessId),
+        belowFloorService.fetchApprovals(businessId),
+        sellerService.fetchSellers(businessId, loadedSales),
+      ]).then(([
+        custTxRes,
+        suppTxRes,
+        accTxRes,
+        movesRes,
+        transfersRes,
+        logsRes,
+        offerUsageRes,
+        mktOrdersRes,
+        activityRes,
+        belowFloorRes,
+        sellerRes,
+      ]) => {
+        if (custTxRes.status === 'fulfilled') setCustomerTransactions(custTxRes.value);
+        if (suppTxRes.status === 'fulfilled') setSupplierTransactions(suppTxRes.value);
+        if (accTxRes.status === 'fulfilled') setAccountTransactions(accTxRes.value);
+        if (movesRes.status === 'fulfilled') setStockMovements(movesRes.value);
+        if (transfersRes.status === 'fulfilled') setStockTransfers(transfersRes.value);
+        if (logsRes.status === 'fulfilled') setAuditLogs(logsRes.value);
+        if (offerUsageRes.status === 'fulfilled') setComboUsageLogs(offerUsageRes.value);
+        if (mktOrdersRes.status === 'fulfilled') setMarketplaceOrders(mktOrdersRes.value);
+        if (activityRes.status === 'fulfilled') setActivityLogs(activityRes.value);
+        if (belowFloorRes.status === 'fulfilled') setBelowFloorApprovals(belowFloorRes.value);
+        if (sellerRes.status === 'fulfilled') setSellers(sellerRes.value);
+      });
     } catch (err: any) {
       const msg = formatSupabaseError(err, 'Error loading business data from Supabase.');
       setDbError(msg);
@@ -1677,7 +1690,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
 
       if (failedCount === 0 && syncedCount > 0) {
-        pushSyncBanner('success', 'Synchronization completed successfully.');
+        setSyncBannerNotice(prev => (prev?.tone === 'error' ? null : prev));
         return { synced: syncedCount, failed: 0, message: 'Synchronization completed successfully.' };
       }
       if (failedCount > 0) {
@@ -1761,7 +1774,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         });
         setOfflineQueue(await offlineSyncDb.listByBusiness(activeBusinessId));
         await refreshAfterSale(activeBusinessId).catch(() => {});
-        pushSyncBanner('success', 'Synchronization completed successfully.');
+        setSyncBannerNotice(prev => (prev?.tone === 'error' ? null : prev));
         return { success: true, message: 'Synchronization completed successfully.' };
       } catch (err: any) {
         const msg = formatSupabaseError(err, 'Synchronization failed. Please retry.');
@@ -1885,7 +1898,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const refreshAllData = useCallback(async () => {
     const toastId = 'global_refresh_data';
-    if (!isOnline) {
+    if (!isOnline || (typeof navigator !== 'undefined' && navigator.onLine === false)) {
       globalFeedback.showWarning(
         'Offline Mode',
         'Internet disconnected. Showing cached business data.',
@@ -1894,12 +1907,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       pushSyncBanner('warning', 'Internet disconnected. Showing cached data.');
       return { success: false, syncedAt: lastSyncAt, message: 'Offline mode' };
     }
-    globalFeedback.showLoading('Refreshing data...', 'Synchronizing records from cloud', toastId);
+    if (syncInFlightRef.current) {
+      return {
+        success: true,
+        syncedAt: lastSyncAt,
+        message: 'Cloud synchronization is already in progress.',
+      };
+    }
     try {
       const res = await syncNow();
       if (res.success) {
-        pushSyncBanner('success', 'All records refreshed cleanly.');
-        globalFeedback.showSuccess('Data refreshed cleanly!', res.message || undefined, toastId);
+        globalFeedback.dismiss(toastId);
+        setSyncBannerNotice(null);
       } else {
         const warnMsg = res.message || 'Could not complete refresh.';
         pushSyncBanner('warning', warnMsg);
@@ -1916,7 +1935,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       });
       return { success: false, syncedAt: lastSyncAt, message: errMsg };
     }
-  }, [isOnline, syncNow, pushSyncBanner]);
+  }, [isOnline, lastSyncAt, syncNow, pushSyncBanner]);
 
   // Automatically sync pending offline sales when connectivity restores
   useEffect(() => {
@@ -1940,49 +1959,232 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return () => clearInterval(interval);
   }, [autoSyncEnabled, isOnline, user, activeBusinessId, isLoading, syncNow]);
 
-  // Real-time multi-user synchronization for business-scoped expenses & accounts
+  // Real-time multi-user & multi-device synchronization across all operational tables
   useEffect(() => {
-    if (!isSupabaseConfigured || !isOnline || !user || !isValidUuid(activeBusinessId)) {
+    if (!isSupabaseConfigured) {
+      const onStorageSync = (e: StorageEvent) => {
+        if (!e.key || !e.key.startsWith(STORAGE_KEY)) return;
+        loadFromLocalStorageFallback();
+      };
+      window.addEventListener('storage', onStorageSync);
+      return () => window.removeEventListener('storage', onStorageSync);
+    }
+
+    if (!isOnline || !user || !isValidUuid(activeBusinessId)) {
       return;
     }
 
-    let debounceTimer: ReturnType<typeof setTimeout> | null = null;
-    const scheduleFinanceRefresh = () => {
-      if (debounceTimer) clearTimeout(debounceTimer);
-      debounceTimer = setTimeout(() => {
-        refreshAfterFinance(activeBusinessId).catch(() => {});
-      }, 450);
+    const timers: Record<string, ReturnType<typeof setTimeout>> = {};
+    let hasSubscribedOnce = false;
+    let isDisposed = false;
+
+    const markSyncedNow = () => {
+      if (isDisposed) return;
+      const nowIso = new Date().toISOString();
+      setLastSyncAt(nowIso);
+      setLastSyncError(null);
     };
 
+    const scheduleDomain = (domainKey: string, runner: () => Promise<void>, delayMs = 350) => {
+      if (timers[domainKey]) clearTimeout(timers[domainKey]);
+      timers[domainKey] = setTimeout(() => {
+        if (isDisposed) return;
+        runner()
+          .then(markSyncedNow)
+          .catch(() => {});
+      }, delayMs);
+    };
+
+    const refreshSalesGroup = async () => {
+      const [salesList, approvals] = await Promise.all([
+        salesService.fetchSales(activeBusinessId),
+        belowFloorService.fetchApprovals(activeBusinessId).catch(() => []),
+      ]);
+      if (isDisposed) return;
+      setSales(salesList);
+      setBelowFloorApprovals(approvals);
+    };
+
+    const refreshInventoryGroup = async () => {
+      const [prods, moves, transfers] = await Promise.all([
+        productService.fetchProducts(activeBusinessId),
+        inventoryService.fetchStockMovements(activeBusinessId).catch(() => []),
+        inventoryService.fetchStockTransfers(activeBusinessId).catch(() => []),
+      ]);
+      if (isDisposed) return;
+      setProducts(prods);
+      setStockMovements(moves);
+      setStockTransfers(transfers);
+    };
+
+    const refreshPurchaseGroup = async () => {
+      const purList = await purchaseService.fetchPurchases(activeBusinessId);
+      if (isDisposed) return;
+      setPurchases(purList);
+    };
+
+    const refreshPartiesGroup = async () => {
+      const [custs, custTxs, supps, suppTxs] = await Promise.all([
+        customerService.fetchCustomers(activeBusinessId),
+        customerService.fetchCustomerTransactions(activeBusinessId).catch(() => []),
+        supplierService.fetchSuppliers(activeBusinessId),
+        supplierService.fetchSupplierTransactions(activeBusinessId).catch(() => []),
+      ]);
+      if (isDisposed) return;
+      setCustomers(custs);
+      setCustomerTransactions(custTxs);
+      setSuppliers(supps);
+      setSupplierTransactions(suppTxs);
+    };
+
+    const refreshInstallmentsGroup = async () => {
+      const res = await installmentService.fetchAll(activeBusinessId);
+      if (isDisposed) return;
+      setInstallmentAgreements(res.agreements);
+      setInstallmentPayments(res.payments);
+    };
+
+    const refreshComboGroup = async () => {
+      const [offers, usage, orders] = await Promise.all([
+        comboOfferService.fetchOffers(activeBusinessId),
+        comboOfferService.fetchUsageLogs(activeBusinessId).catch(() => []),
+        marketplaceOrderService.fetchOrders(activeBusinessId).catch(() => []),
+      ]);
+      if (isDisposed) return;
+      setComboOffers(offers);
+      setComboUsageLogs(usage);
+      setMarketplaceOrders(orders);
+    };
+
+    const refreshOrgGroup = async () => {
+      const [{ data: bizRow }, { data: brRows }, rolesList, empsList] = await Promise.all([
+        supabase.from('businesses').select('*').eq('id', activeBusinessId).maybeSingle(),
+        supabase
+          .from('branches')
+          .select('*')
+          .eq('business_id', activeBusinessId)
+          .order('is_main', { ascending: false })
+          .order('created_at', { ascending: true }),
+        staffRbacService.fetchRolesAndPermissions(activeBusinessId).catch(() => []),
+        staffRbacService.fetchEmployees(activeBusinessId).catch(() => []),
+      ]);
+      if (isDisposed) return;
+      if (bizRow) {
+        setSettings(prev => ({
+          ...prev,
+          shopName: bizRow.name || prev.shopName,
+          ownerName: bizRow.owner_name ?? prev.ownerName,
+          tagline: bizRow.tagline ?? prev.tagline,
+          address: bizRow.address ?? prev.address,
+          mobile: bizRow.phone ?? prev.mobile,
+          email: bizRow.email ?? prev.email,
+          language: (bizRow.language as any) || prev.language,
+          clockFormat: bizRow.clock_format === '24h' ? '24h' : bizRow.clock_format === '12h' ? '12h' : prev.clockFormat,
+          logoUrl: bizRow.logo_url || prev.logoUrl,
+        }));
+      }
+      if (brRows && brRows.length > 0) {
+        setBranches(
+          brRows.map((b: any) => ({
+            id: b.id,
+            name: b.name,
+            location: b.location || '',
+            mobile: b.mobile || '',
+            isMain: Boolean(b.is_main),
+          }))
+        );
+      }
+      if (rolesList.length > 0) setRoles(rolesList);
+      if (empsList.length > 0) setEmployees(empsList);
+    };
+
+    const filterBiz = `business_id=eq.${activeBusinessId}`;
     const channel = supabase
-      .channel(`adp-expenses-sync-${activeBusinessId}`)
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'expenses',
-          filter: `business_id=eq.${activeBusinessId}`,
-        },
-        scheduleFinanceRefresh
+      .channel(`adp-live-sync-${activeBusinessId}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'sales', filter: filterBiz }, () =>
+        scheduleDomain('sales', refreshSalesGroup)
+      )
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'sale_items', filter: filterBiz }, () =>
+        scheduleDomain('sales', refreshSalesGroup)
+      )
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'sale_returns', filter: filterBiz }, () =>
+        scheduleDomain('sales', refreshSalesGroup)
+      )
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'products', filter: filterBiz }, () =>
+        scheduleDomain('inventory', refreshInventoryGroup)
+      )
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'product_variants', filter: filterBiz }, () =>
+        scheduleDomain('inventory', refreshInventoryGroup)
+      )
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'stock_movements', filter: filterBiz }, () =>
+        scheduleDomain('inventory', refreshInventoryGroup)
+      )
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'stock_transfers', filter: filterBiz }, () =>
+        scheduleDomain('inventory', refreshInventoryGroup)
+      )
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'purchases', filter: filterBiz }, () =>
+        scheduleDomain('purchases', refreshPurchaseGroup)
+      )
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'customers', filter: filterBiz }, () =>
+        scheduleDomain('parties', refreshPartiesGroup)
+      )
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'customer_transactions', filter: filterBiz }, () =>
+        scheduleDomain('parties', refreshPartiesGroup)
+      )
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'suppliers', filter: filterBiz }, () =>
+        scheduleDomain('parties', refreshPartiesGroup)
+      )
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'supplier_transactions', filter: filterBiz }, () =>
+        scheduleDomain('parties', refreshPartiesGroup)
+      )
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'installment_agreements', filter: filterBiz }, () =>
+        scheduleDomain('installments', refreshInstallmentsGroup)
+      )
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'installment_payments', filter: filterBiz }, () =>
+        scheduleDomain('installments', refreshInstallmentsGroup)
+      )
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'expenses', filter: filterBiz }, () =>
+        scheduleDomain('finance', () => refreshAfterFinance(activeBusinessId))
+      )
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'accounts', filter: filterBiz }, () =>
+        scheduleDomain('finance', () => refreshAfterFinance(activeBusinessId))
+      )
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'account_transactions', filter: filterBiz }, () =>
+        scheduleDomain('finance', () => refreshAfterFinance(activeBusinessId))
+      )
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'combo_offers', filter: filterBiz }, () =>
+        scheduleDomain('combos', refreshComboGroup)
+      )
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'marketplace_combo_orders', filter: filterBiz }, () =>
+        scheduleDomain('combos', refreshComboGroup)
       )
       .on(
         'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'accounts',
-          filter: `business_id=eq.${activeBusinessId}`,
-        },
-        scheduleFinanceRefresh
+        { event: 'UPDATE', schema: 'public', table: 'businesses', filter: `id=eq.${activeBusinessId}` },
+        () => scheduleDomain('org', refreshOrgGroup)
       )
-      .subscribe();
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'branches', filter: filterBiz }, () =>
+        scheduleDomain('org', refreshOrgGroup)
+      )
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'employees', filter: filterBiz }, () =>
+        scheduleDomain('org', refreshOrgGroup)
+      )
+      .subscribe(status => {
+        if (status === 'SUBSCRIBED') {
+          if (hasSubscribedOnce) {
+            // Silent catch-up sync after any WebSocket reconnect
+            scheduleDomain('reconnect', () => loadBusinessData(activeBusinessId, activeBranchId), 600);
+          }
+          hasSubscribedOnce = true;
+        }
+      });
 
     return () => {
-      if (debounceTimer) clearTimeout(debounceTimer);
+      isDisposed = true;
+      Object.values(timers).forEach(t => clearTimeout(t));
       supabase.removeChannel(channel).catch(() => {});
     };
-  }, [isOnline, user, activeBusinessId, refreshAfterFinance]);
+  }, [isOnline, user, activeBusinessId, activeBranchId, refreshAfterFinance, loadBusinessData]);
 
   const fetchBusinessRecord = useCallback(
     async (businessId: string): Promise<Record<string, any> | null> => {
@@ -2317,6 +2519,98 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     variantId?: string;
     colorId?: string;
   } | null>(null);
+  const [posCart, setPosCart] = useState<SaleItem[]>([]);
+  const posCartRef = useRef<SaleItem[]>(posCart);
+  posCartRef.current = posCart;
+
+  useEffect(() => {
+    setPosCart([]);
+  }, [activeBusinessId]);
+
+  const addProductToPosCart = useCallback(
+    (product: Product, variant?: ProductVariant): { ok: boolean; quantityInCart: number; message: string } => {
+      const availableStock = variant ? variant.stock : product.currentStock;
+      const label = `${product.name}${variant ? ` (${[variant.color, variant.size].filter(Boolean).join(' / ')})` : ''}`;
+      if (availableStock <= 0) {
+        return {
+          ok: false,
+          quantityInCart: 0,
+          message: `${label} is currently out of stock.`,
+        };
+      }
+
+      const currentCart = posCartRef.current;
+      const existingIndex = currentCart.findIndex(
+        item => item.productId === product.id && (variant ? item.variantId === variant.id : !item.variantId)
+      );
+      const nextQty = existingIndex > -1 ? currentCart[existingIndex].quantity + 1 : 1;
+
+      if (nextQty > availableStock) {
+        return {
+          ok: false,
+          quantityInCart: currentCart[existingIndex]?.quantity || 0,
+          message: `Only ${availableStock} ${product.unit} available for ${label}.`,
+        };
+      }
+
+      const unitPrice =
+        variant?.salePrice !== undefined
+          ? variant.salePrice
+          : variant?.additionalPrice
+          ? product.salePrice + variant.additionalPrice
+          : product.salePrice;
+      const purchasePrice =
+        variant?.purchasePrice !== undefined ? variant.purchasePrice : product.purchasePrice;
+      const variantDetails = variant
+        ? [variant.color, variant.size].filter(Boolean).join(' / ')
+        : undefined;
+      const resolvedColorId = variant
+        ? resolveColorIdForVariant(product, variant)
+        : resolveProductColors(product)[0]?.id;
+      const resolvedImageUrl = resolveProductImage(product, {
+        colorId: resolvedColorId,
+        variantId: variant?.id,
+        colorName: variant?.color,
+      });
+
+      const nextCart: SaleItem[] =
+        existingIndex > -1
+          ? currentCart.map((item, idx) =>
+              idx === existingIndex
+                ? { ...item, quantity: nextQty, total: nextQty * item.unitPrice - item.discount }
+                : item
+            )
+          : [
+              ...currentCart,
+              {
+                productId: product.id,
+                productName: product.name,
+                sku: variant ? variant.sku : product.code,
+                unitPrice,
+                purchasePrice,
+                quantity: 1,
+                discount: 0,
+                total: unitPrice,
+                variantId: variant?.id,
+                variantDetails,
+                colorId: resolvedColorId,
+                colorName: variant?.color,
+                imageUrl: resolvedImageUrl,
+                category: product.category,
+              },
+            ];
+
+      posCartRef.current = nextCart;
+      setPosCart(nextCart);
+      return {
+        ok: true,
+        quantityInCart: nextQty,
+        message: `Added ${label} to POS Cart (Qty: ${nextQty})`,
+      };
+    },
+    []
+  );
+
   const [pendingLabelSelection, setPendingLabelSelection] = useState<{
     productId: string;
     variantId?: string;
@@ -2616,6 +2910,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (newSettings.websiteUrl !== undefined) extendedPayload.website_url = newSettings.websiteUrl || null;
       if (newSettings.marketplaceUrl !== undefined) extendedPayload.marketplace_url = newSettings.marketplaceUrl || null;
       if (newSettings.socialMedia !== undefined) extendedPayload.social_media = newSettings.socialMedia || null;
+      if (newSettings.clockFormat !== undefined) extendedPayload.clock_format = newSettings.clockFormat;
 
       if (Object.keys(extendedPayload).length > 1) {
         let { error } = await supabase.from('businesses').update(extendedPayload).eq('id', activeBusinessId);
@@ -7774,6 +8069,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setPendingCatalogProductId,
         pendingPosSelection,
         setPendingPosSelection,
+        posCart,
+        setPosCart,
+        addProductToPosCart,
         pendingLabelSelection,
         setPendingLabelSelection,
         pendingNewProductBarcode,

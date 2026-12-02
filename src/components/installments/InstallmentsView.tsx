@@ -792,7 +792,7 @@ export const InstallmentsView: React.FC = () => {
           />
         </div>
 
-        <div className="flex flex-wrap items-center gap-1">
+        <div className="flex flex-wrap items-center gap-1.5">
           {(
             [
               { id: 'all', label: 'All' },
@@ -806,12 +806,12 @@ export const InstallmentsView: React.FC = () => {
               key={tab.id}
               type="button"
               onClick={() => setStatusFilter(tab.id)}
-              className={`px-3 py-1.5 rounded-lg border font-semibold transition-colors cursor-pointer ${
+              className={`px-3 py-1.5 min-h-[38px] rounded-lg border font-semibold transition-colors cursor-pointer ${
                 statusFilter === tab.id
                   ? tab.id === 'overdue'
-                    ? 'bg-rose-600 text-white border-rose-600'
-                    : 'bg-[#0B2A6B] text-white border-[#0B2A6B]'
-                  : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                    ? 'bg-rose-600 text-white border-rose-600 shadow-xs'
+                    : 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                  : 'bg-white text-slate-700 border-slate-200 hover:bg-emerald-50 hover:border-emerald-300 hover:text-emerald-700'
               }`}
             >
               {tab.label}

@@ -150,7 +150,7 @@ export const InventoryView: React.FC = () => {
 
   const handleExportCSV = () => {
     if (activeProducts.length === 0) {
-      feedback.showInfo('Nothing to export', 'No active products found in inventory.');
+      feedback.showWarning('Nothing to export', 'No active products found in inventory.');
       return;
     }
     const rows: (string | number)[][] = [
@@ -232,19 +232,23 @@ export const InventoryView: React.FC = () => {
       <div className="bg-white rounded-xl border border-slate-200 p-3 shadow-xs flex flex-wrap items-center justify-between gap-3 text-xs">
         {/* View Switcher */}
         <div className="flex flex-wrap items-center gap-2">
-          <div className="flex flex-wrap bg-slate-100 p-0.5 rounded-lg">
+          <div className="flex flex-wrap gap-1 bg-slate-100 p-1 rounded-lg border border-slate-200">
             <button
               onClick={() => setActiveTab('stock')}
-              className={`px-3 py-1.5 rounded-md font-medium transition-colors ${
-                activeTab === 'stock' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
+              className={`px-3 py-1.5 min-h-[36px] rounded-md font-semibold border transition-colors cursor-pointer ${
+                activeTab === 'stock'
+                  ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                  : 'border-transparent text-slate-600 hover:bg-emerald-50 hover:text-emerald-700'
               }`}
             >
               {'Inventory Table'}
             </button>
             <button
               onClick={() => setActiveTab('movements')}
-              className={`px-3 py-1.5 rounded-md font-medium transition-colors ${
-                activeTab === 'movements' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
+              className={`px-3 py-1.5 min-h-[36px] rounded-md font-semibold border transition-colors cursor-pointer ${
+                activeTab === 'movements'
+                  ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                  : 'border-transparent text-slate-600 hover:bg-emerald-50 hover:text-emerald-700'
               }`}
             >
               {'Stock Movements'}
@@ -255,8 +259,10 @@ export const InventoryView: React.FC = () => {
             <div className="flex flex-wrap items-center gap-1">
               <button
                 onClick={() => setFilterType('all')}
-                className={`px-2.5 py-1 rounded-md border ${
-                  filterType === 'all' ? 'bg-slate-800 text-white border-slate-800' : 'bg-white text-slate-600 border-slate-200'
+                className={`px-2.5 py-1.5 min-h-[36px] rounded-md border font-semibold transition-colors cursor-pointer ${
+                  filterType === 'all'
+                    ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                    : 'bg-white text-slate-600 border-slate-200 hover:bg-emerald-50 hover:border-emerald-300'
                 }`}
               >
                 {'All'}

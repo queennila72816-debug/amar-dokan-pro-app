@@ -682,6 +682,7 @@ export interface ShopSettings {
   adminAuthorizationPin?: string;
   offlineSalesEnabled?: boolean;
   hasAdminOverridePin?: boolean;
+  clockFormat?: '12h' | '24h';
 }
 
 export interface BusinessSetupData {
@@ -1671,6 +1672,10 @@ export interface DueSummaryMetrics {
   overdueCount: number;
   todayCount: number;
   upcomingCount: number;
+  overdueInstallmentCount?: number;
+  todayInstallmentCount?: number;
+  overdueInstallmentsAmount?: number;
+  todaysInstallmentsDueAmount?: number;
 }
 
 export interface BelowFloorViolation {

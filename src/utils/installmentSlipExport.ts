@@ -386,6 +386,8 @@ export function buildInstallmentSlipHtml(params: {
       margin: 0;
       padding: 0;
       background: #ffffff;
+      -webkit-text-size-adjust: 100%;
+      text-size-adjust: 100%;
     }
     .slip-sheet {
       width: 210mm;

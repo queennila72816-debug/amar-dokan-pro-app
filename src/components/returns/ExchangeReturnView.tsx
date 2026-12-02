@@ -526,23 +526,23 @@ export const ExchangeReturnView: React.FC = () => {
         </div>
 
         {/* Tab switch */}
-        <div className="flex flex-wrap items-center bg-slate-100 p-1 rounded-xl border border-slate-200">
+        <div className="flex flex-wrap items-center gap-1 bg-slate-100 p-1 rounded-xl border border-slate-200">
           <button
             onClick={() => setActiveTab('process')}
-            className={`px-4 py-1.5 rounded-lg text-xs font-bold transition-colors ${
+            className={`px-4 py-1.5 min-h-[38px] rounded-lg text-xs font-bold border transition-colors cursor-pointer ${
               activeTab === 'process'
-                ? 'bg-white shadow-xs text-slate-900'
-                : 'text-slate-500 hover:text-slate-700'
+                ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                : 'border-transparent text-slate-600 hover:bg-emerald-50 hover:text-emerald-700'
             }`}
           >
             Process New Exchange
           </button>
           <button
             onClick={() => setActiveTab('history')}
-            className={`px-4 py-1.5 rounded-lg text-xs font-bold transition-colors ${
+            className={`px-4 py-1.5 min-h-[38px] rounded-lg text-xs font-bold border transition-colors cursor-pointer ${
               activeTab === 'history'
-                ? 'bg-white shadow-xs text-slate-900'
-                : 'text-slate-500 hover:text-slate-700'
+                ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                : 'border-transparent text-slate-600 hover:bg-emerald-50 hover:text-emerald-700'
             }`}
           >
             Exchange History ({exchangeHistory.length})

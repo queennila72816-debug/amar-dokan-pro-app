@@ -1090,7 +1090,7 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
 
   const exportAnalyticsCSV = () => {
     if (analyticsData.bestSellingCombos.length === 0) {
-      feedback.showInfo('No data to export', 'No combo analytics records found in the selected date window.');
+      feedback.showWarning('No data to export', 'No combo analytics records found in the selected date window.');
       return;
     }
     const headers = [

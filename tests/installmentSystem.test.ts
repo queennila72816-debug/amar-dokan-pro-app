@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 import {
   calculateInstallmentSchedule,
   clampInstallmentDuration,
+  computeSlipPreviewLayoutMetrics,
+  INSTALLMENT_SLIP_A4_HEIGHT_PX,
+  INSTALLMENT_SLIP_A4_WIDTH_PX,
   maskNidNumber,
   recomputeAgreementFromPayments,
   roundMoney,
@@ -539,4 +542,66 @@ assert.ok(scopedFallback.includes('@media print'));
   }
 }
 
+// 5. Responsive Mobile/Tablet/Desktop A4 Preview Scaling & Zoom Metrics
+{
+  // Small Android mobile (360px container, 20px horizontal padding -> 340px available)
+  const smallMobile = computeSlipPreviewLayoutMetrics({
+    containerWidthPx: 360,
+    horizontalPaddingPx: 20,
+    fitToScreen: true,
+    maxFitScale: 0.98,
+  });
+  assert.equal(smallMobile.docWidthPx, INSTALLMENT_SLIP_A4_WIDTH_PX);
+  assert.equal(smallMobile.docHeightPx, INSTALLMENT_SLIP_A4_HEIGHT_PX);
+  assert.ok(smallMobile.scaledWidthPx <= 340, 'Small mobile slip width must fit inside 360px viewport without horizontal overflow');
+  assert.equal(smallMobile.isHorizontallyScrollable, false);
+  const ratioDiffMobile = Math.abs(
+    smallMobile.scaledWidthPx / smallMobile.scaledHeightPx -
+      INSTALLMENT_SLIP_A4_WIDTH_PX / INSTALLMENT_SLIP_A4_HEIGHT_PX
+  );
+  assert.ok(ratioDiffMobile < 0.01, 'A4 aspect ratio must stay intact on small mobile');
+
+  // Large Android mobile (412px)
+  const largeMobile = computeSlipPreviewLayoutMetrics({
+    containerWidthPx: 412,
+    horizontalPaddingPx: 20,
+    fitToScreen: true,
+    maxFitScale: 0.98,
+  });
+  assert.ok(largeMobile.scaledWidthPx <= 392 && largeMobile.scaledWidthPx >= 380);
+  assert.equal(largeMobile.isHorizontallyScrollable, false);
+
+  // Tablet (736px modal container inside 768px screen)
+  const tablet = computeSlipPreviewLayoutMetrics({
+    containerWidthPx: 736,
+    horizontalPaddingPx: 40,
+    fitToScreen: true,
+    maxFitScale: 0.98,
+  });
+  assert.ok(tablet.scaledWidthPx <= 696);
+  assert.equal(tablet.isHorizontallyScrollable, false);
+
+  // Desktop (1024px modal container)
+  const desktop = computeSlipPreviewLayoutMetrics({
+    containerWidthPx: 1024,
+    horizontalPaddingPx: 40,
+    fitToScreen: true,
+    maxFitScale: 0.9,
+  });
+  assert.equal(desktop.effectiveScale, 0.9);
+  assert.equal(desktop.scaledWidthPx, Math.round(794 * 0.9));
+  assert.equal(desktop.isHorizontallyScrollable, false);
+
+  // Manual Zoom In on small mobile allows panning cleanly while keeping aspect ratio
+  const zoomedInMobile = computeSlipPreviewLayoutMetrics({
+    containerWidthPx: 360,
+    horizontalPaddingPx: 20,
+    fitToScreen: false,
+    manualZoom: 0.9,
+  });
+  assert.equal(zoomedInMobile.effectiveScale, 0.9);
+  assert.equal(zoomedInMobile.isHorizontallyScrollable, true);
+}
+
 console.log('✅ All installmentSystem.test.ts assertions passed!');
+

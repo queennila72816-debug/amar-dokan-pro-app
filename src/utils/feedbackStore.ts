@@ -19,6 +19,12 @@ export interface NotifyOptions {
   durationMs?: number;
   retryLabel?: string;
   onRetry?: () => void | Promise<void>;
+  essential?: boolean;
+}
+
+export interface FeedbackStoreOptions {
+  suppressRoutineSuccess?: boolean;
+  suppressRoutineInfo?: boolean;
 }
 
 export interface RunActionOptions<T> {
@@ -33,6 +39,7 @@ export interface RunActionOptions<T> {
   requiresOnline?: boolean;
   isOnline?: boolean;
   retryable?: boolean;
+  essentialSuccess?: boolean;
   onRetry?: () => void | Promise<void>;
   onRetryOverride?: () => void | Promise<void>;
   fn?: () => Promise<T> | T;
@@ -49,18 +56,27 @@ export interface RunActionResult<T> {
 const DEFAULT_DURATIONS: Record<FeedbackTone, number> = {
   loading: 0, // sticky until completed or dismissed
   success: 3500,
-  info: 3500,
+  info: 3200,
   warning: 4500,
-  error: 6500,
+  error: 6200,
 };
 
 const MAX_VISIBLE_TOASTS = 4;
+const DUPLICATE_COOLDOWN_MS = 1400;
 
 export class FeedbackStore {
   private items: FeedbackMessage[] = [];
   private busyKeys = new Set<string>();
   private timers = new Map<string, ReturnType<typeof setTimeout>>();
+  private recentFingerprints = new Map<string, { id: string; at: number }>();
   private listeners = new Set<() => void>();
+  private suppressRoutineSuccess: boolean;
+  private suppressRoutineInfo: boolean;
+
+  constructor(options: FeedbackStoreOptions = {}) {
+    this.suppressRoutineSuccess = Boolean(options.suppressRoutineSuccess);
+    this.suppressRoutineInfo = Boolean(options.suppressRoutineInfo);
+  }
 
   subscribe(listener: () => void): () => void {
     this.listeners.add(listener);
@@ -100,9 +116,35 @@ export class FeedbackStore {
   }
 
   notify(options: NotifyOptions): string {
+    if (
+      !options.essential &&
+      ((options.tone === 'success' && this.suppressRoutineSuccess) ||
+        (options.tone === 'info' && this.suppressRoutineInfo))
+    ) {
+      if (options.id) {
+        this.dismiss(options.id);
+      }
+      return options.id || '';
+    }
+
+    const now = Date.now();
+    const fingerprint = `${options.tone}|${options.title}|${options.message || ''}`;
+
+    // Deduplicate rapid identical non-loading notifications so toast container never stacks spam
+    if (options.tone !== 'loading') {
+      const recent = this.recentFingerprints.get(fingerprint);
+      if (recent && now - recent.at < DUPLICATE_COOLDOWN_MS) {
+        const existingActive = this.items.find(item => item.id === recent.id);
+        if (existingActive) {
+          this.recentFingerprints.set(fingerprint, { id: existingActive.id, at: now });
+          return existingActive.id;
+        }
+      }
+    }
+
     const id =
       options.id ||
-      `fb_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+      `fb_${now.toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
 
     this.clearTimer(id);
 
@@ -122,7 +164,7 @@ export class FeedbackStore {
       durationMs,
       retryLabel: options.retryLabel || 'Retry',
       onRetry: options.onRetry,
-      createdAt: Date.now(),
+      createdAt: now,
     };
 
     const idx = this.items.findIndex(item => item.id === id);
@@ -138,6 +180,16 @@ export class FeedbackStore {
         this.items = next.slice(next.length - MAX_VISIBLE_TOASTS);
       } else {
         this.items = next;
+      }
+    }
+
+    if (options.tone !== 'loading') {
+      this.recentFingerprints.set(fingerprint, { id, at: now });
+      if (this.recentFingerprints.size > 40) {
+        const cutoff = now - DUPLICATE_COOLDOWN_MS * 2;
+        this.recentFingerprints.forEach((v, k) => {
+          if (v.at < cutoff) this.recentFingerprints.delete(k);
+        });
       }
     }
 
@@ -262,7 +314,13 @@ export class FeedbackStore {
       const resolvedMessage =
         typeof successMessage === 'function' ? successMessage(data) : successMessage;
 
-      this.showSuccess(resolvedTitle, resolvedMessage, toastId);
+      this.notify({
+        id: toastId,
+        tone: 'success',
+        title: resolvedTitle,
+        message: resolvedMessage,
+        essential: options.essentialSuccess,
+      });
       return { ok: true, data };
     } catch (err: any) {
       const reason = err?.message ? String(err.message) : 'Unexpected error occurred.';
@@ -286,4 +344,7 @@ export class FeedbackStore {
   }
 }
 
-export const globalFeedback = new FeedbackStore();
+export const globalFeedback = new FeedbackStore({
+  suppressRoutineSuccess: true,
+  suppressRoutineInfo: true,
+});

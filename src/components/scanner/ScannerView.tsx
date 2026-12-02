@@ -54,6 +54,8 @@ export const ScannerView: React.FC<ScannerViewProps> = ({ onNavigateTab }) => {
     settings,
     hasPermission,
     currentUserRole,
+    posCart,
+    addProductToPosCart,
     setPendingPosSelection,
     setPendingLabelSelection,
     setPendingNewProductBarcode,
@@ -72,11 +74,18 @@ export const ScannerView: React.FC<ScannerViewProps> = ({ onNavigateTab }) => {
     (hasPermission('product_management', 'edit') ||
       hasPermission('purchase_management', 'view'));
 
-  const [scanMode, setScanMode] = useState<ScannerWorkspaceMode>('lookup');
+  const [scanMode, setScanMode] = useState<ScannerWorkspaceMode>(() =>
+    canCreatePos ? 'pos' : 'lookup'
+  );
   const [inputChannel, setInputChannel] = useState<'camera' | 'hid'>('camera');
   const [manualQuery, setManualQuery] = useState('');
   const [lastMatch, setLastMatch] = useState<ScannedProductMatch | null>(null);
   const [selectedVariantId, setSelectedVariantId] = useState<string>('');
+  const [posScanStatus, setPosScanStatus] = useState<{
+    tone: 'added' | 'warning';
+    text: string;
+    cartQty?: number;
+  } | null>(null);
   const [recentScans, setRecentScans] = useState<RecentScanEntry[]>(() =>
     loadRecentScans(activeBusinessId, activeBranchId)
   );
@@ -97,13 +106,37 @@ export const ScannerView: React.FC<ScannerViewProps> = ({ onNavigateTab }) => {
     const match = lookupProductByScannedCode(clean, products, activeBranchId);
     setLastMatch(match);
 
+    let resolvedVariant: ProductVariant | undefined = match.variant;
     if (match.variant) {
       setSelectedVariantId(match.variant.id);
     } else if (match.product?.hasVariants && match.product.variants?.length) {
       const firstActive = match.product.variants.find(v => v.status !== 'inactive');
       setSelectedVariantId(firstActive?.id || '');
+      if (!match.requiresVariantSelection) {
+        resolvedVariant = firstActive;
+      }
     } else {
       setSelectedVariantId('');
+    }
+
+    if (scanMode === 'pos' && canCreatePos) {
+      if (match.found && match.product && (!match.requiresVariantSelection || resolvedVariant)) {
+        const addResult = addProductToPosCart(match.product, resolvedVariant);
+        setPosScanStatus({
+          tone: addResult.ok ? 'added' : 'warning',
+          text: addResult.message,
+          cartQty: addResult.quantityInCart,
+        });
+      } else if (match.found && match.product && match.requiresVariantSelection) {
+        setPosScanStatus({
+          tone: 'warning',
+          text: `Select a size/color variant for ${match.product.name} to add to POS Cart.`,
+        });
+      } else {
+        setPosScanStatus(null);
+      }
+    } else {
+      setPosScanStatus(null);
     }
 
     const prefs = getScannerHidPreferences();
@@ -141,6 +174,7 @@ export const ScannerView: React.FC<ScannerViewProps> = ({ onNavigateTab }) => {
   const handleClearResult = () => {
     setLastMatch(null);
     setSelectedVariantId('');
+    setPosScanStatus(null);
   };
 
   const handleClearRecent = () => {
@@ -183,14 +217,27 @@ export const ScannerView: React.FC<ScannerViewProps> = ({ onNavigateTab }) => {
   const isOutOfStock = activeStock <= 0;
   const isLowStock = activeStock > 0 && activeStock <= activeMinAlert;
 
+  const inCartQtyForMatched = useMemo(() => {
+    if (!matchedProduct) return 0;
+    const item = posCart.find(
+      c => c.productId === matchedProduct.id && (activeVariant ? c.variantId === activeVariant.id : !c.variantId)
+    );
+    return item?.quantity || 0;
+  }, [posCart, matchedProduct, activeVariant]);
+
+  const totalPosCartUnits = useMemo(
+    () => posCart.reduce((sum, item) => sum + item.quantity, 0),
+    [posCart]
+  );
+
   const handleAddScannedToPos = () => {
     if (!matchedProduct || !canCreatePos || isOutOfStock) return;
-    setPendingPosSelection({
-      productId: matchedProduct.id,
-      variantId: activeVariant?.id,
-      colorId: activeVariant?.colorId,
+    const addResult = addProductToPosCart(matchedProduct, activeVariant);
+    setPosScanStatus({
+      tone: addResult.ok ? 'added' : 'warning',
+      text: addResult.message,
+      cartQty: addResult.quantityInCart,
     });
-    onNavigateTab('pos');
   };
 
   const handlePrintScannedLabel = () => {
@@ -224,8 +271,8 @@ export const ScannerView: React.FC<ScannerViewProps> = ({ onNavigateTab }) => {
     icon: React.FC<{ className?: string }>;
     visible: boolean;
   }[] = [
-    { id: 'lookup', label: 'Product Lookup', icon: Search, visible: true },
     { id: 'pos', label: 'Add to Sales', icon: ShoppingCart, visible: canCreatePos },
+    { id: 'lookup', label: 'Product Lookup', icon: Search, visible: true },
     { id: 'stock_check', label: 'Check Stock', icon: Boxes, visible: true },
     { id: 'label', label: 'Print Label', icon: Printer, visible: canPrintLabel },
   ];
@@ -244,6 +291,16 @@ export const ScannerView: React.FC<ScannerViewProps> = ({ onNavigateTab }) => {
               <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-[#162344] border border-slate-200 dark:border-[#1F3158] text-[11px] font-semibold text-slate-700 dark:text-slate-300">
                 Branch: {activeBranchName}
               </span>
+              {canCreatePos && totalPosCartUnits > 0 && (
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab('pos')}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold cursor-pointer transition-colors"
+                >
+                  <ShoppingCart className="w-3 h-3" />
+                  <span>POS Cart ({totalPosCartUnits})</span>
+                </button>
+              )}
             </div>
             <p className="text-xs text-[#64748B] dark:text-slate-400 mt-1">
               Scan EAN-13, Code 128, UPC, or QR labels via mobile camera or USB/Bluetooth HID scanner.
@@ -263,10 +320,10 @@ export const ScannerView: React.FC<ScannerViewProps> = ({ onNavigateTab }) => {
                   key={tab.id}
                   type="button"
                   onClick={() => setScanMode(tab.id)}
-                  className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-[10px] text-xs font-bold border transition-colors cursor-pointer ${
+                  className={`inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-[10px] text-xs font-bold border transition-colors cursor-pointer ${
                     active
-                      ? 'bg-[#087F8C] text-white border-[#087F8C] shadow-xs'
-                      : 'bg-slate-50 dark:bg-[#0E182E] text-slate-700 dark:text-slate-200 border-slate-200 dark:border-[#1F3158] hover:bg-slate-100 dark:hover:bg-[#162344]'
+                      ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                      : 'bg-white dark:bg-[#0E182E] text-slate-700 dark:text-slate-200 border-slate-200 dark:border-[#1F3158] hover:bg-emerald-50 dark:hover:bg-emerald-950/30 hover:border-emerald-300'
                   }`}
                 >
                   <Icon className="w-3.5 h-3.5" />
@@ -283,14 +340,14 @@ export const ScannerView: React.FC<ScannerViewProps> = ({ onNavigateTab }) => {
         <div className="min-[1200px]:col-span-6 min-w-0 space-y-5">
           <div className="bg-white dark:bg-[#101B35] rounded-2xl p-4 sm:p-5 border border-slate-200 dark:border-[#1F3158] shadow-xs space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="inline-flex p-1 rounded-xl bg-slate-100 dark:bg-[#0B1428] border border-slate-200 dark:border-[#1F3158]">
+              <div className="inline-flex p-1 gap-1 rounded-xl bg-slate-100 dark:bg-[#0B1428] border border-slate-200 dark:border-[#1F3158]">
                 <button
                   type="button"
                   onClick={() => setInputChannel('camera')}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition-colors ${
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] rounded-lg text-xs font-bold cursor-pointer transition-colors ${
                     inputChannel === 'camera'
-                      ? 'bg-white dark:bg-[#162344] text-[#087F8C] dark:text-[#FF9D32] shadow-xs'
-                      : 'text-slate-600 dark:text-slate-300'
+                      ? 'bg-emerald-600 text-white shadow-xs'
+                      : 'text-slate-600 dark:text-slate-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/30'
                   }`}
                 >
                   <Camera className="w-3.5 h-3.5" />
@@ -299,10 +356,10 @@ export const ScannerView: React.FC<ScannerViewProps> = ({ onNavigateTab }) => {
                 <button
                   type="button"
                   onClick={() => setInputChannel('hid')}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition-colors ${
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] rounded-lg text-xs font-bold cursor-pointer transition-colors ${
                     inputChannel === 'hid'
-                      ? 'bg-white dark:bg-[#162344] text-[#087F8C] dark:text-[#FF9D32] shadow-xs'
-                      : 'text-slate-600 dark:text-slate-300'
+                      ? 'bg-emerald-600 text-white shadow-xs'
+                      : 'text-slate-600 dark:text-slate-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/30'
                   }`}
                 >
                   <Usb className="w-3.5 h-3.5" />
@@ -584,8 +641,8 @@ export const ScannerView: React.FC<ScannerViewProps> = ({ onNavigateTab }) => {
                               onClick={() => setSelectedVariantId(v.id)}
                               className={`p-2 rounded-xl border text-left transition-all cursor-pointer ${
                                 isSelected
-                                  ? 'border-[#087F8C] bg-[#087F8C]/10 dark:bg-[#087F8C]/20 ring-1 ring-[#087F8C]'
-                                  : 'border-slate-200 dark:border-[#1F3158] bg-slate-50 dark:bg-[#0E182E] hover:border-slate-300'
+                                  ? 'border-emerald-600 bg-emerald-50 dark:bg-emerald-950/35 ring-1 ring-emerald-600'
+                                  : 'border-slate-200 dark:border-[#1F3158] bg-slate-50 dark:bg-[#0E182E] hover:border-emerald-300'
                               }`}
                             >
                               <div className="text-xs font-bold text-slate-900 dark:text-white truncate">
@@ -674,6 +731,35 @@ export const ScannerView: React.FC<ScannerViewProps> = ({ onNavigateTab }) => {
                 )}
               </div>
 
+              {posScanStatus && (
+                <div
+                  data-testid="scanner-pos-status"
+                  className={`px-3.5 py-2.5 rounded-xl border text-xs font-semibold flex flex-wrap items-center justify-between gap-2 ${
+                    posScanStatus.tone === 'added'
+                      ? 'bg-emerald-50 dark:bg-emerald-950/35 border-emerald-300 dark:border-emerald-700 text-emerald-900 dark:text-emerald-200'
+                      : 'bg-amber-50 dark:bg-amber-950/35 border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-200'
+                  }`}
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    {posScanStatus.tone === 'added' ? (
+                      <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                    ) : (
+                      <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+                    )}
+                    <span>{posScanStatus.text}</span>
+                  </div>
+                  {canCreatePos && totalPosCartUnits > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => onNavigateTab('pos')}
+                      className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold cursor-pointer shrink-0"
+                    >
+                      Open POS ({totalPosCartUnits})
+                    </button>
+                  )}
+                </div>
+              )}
+
               {/* Action Buttons (RBAC-Gated) */}
               <div className="pt-3 border-t border-slate-100 dark:border-[#1F3158] flex flex-wrap items-center gap-2">
                 {canCreatePos && (
@@ -681,10 +767,26 @@ export const ScannerView: React.FC<ScannerViewProps> = ({ onNavigateTab }) => {
                     type="button"
                     disabled={isOutOfStock}
                     onClick={handleAddScannedToPos}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-[10px] bg-[#087F8C] hover:bg-[#066974] disabled:opacity-50 text-white text-xs font-bold cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-4 py-2 min-h-[40px] rounded-[10px] bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold cursor-pointer"
                   >
                     <ShoppingCart className="w-3.5 h-3.5" />
-                    <span>{isOutOfStock ? 'Out of Stock' : 'Add to Sales'}</span>
+                    <span>
+                      {isOutOfStock
+                        ? 'Out of Stock'
+                        : inCartQtyForMatched > 0
+                        ? `Add +1 to POS Cart (${inCartQtyForMatched} in cart)`
+                        : 'Add to POS Cart'}
+                    </span>
+                  </button>
+                )}
+
+                {canCreatePos && totalPosCartUnits > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => onNavigateTab('pos')}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-[10px] border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-bold cursor-pointer"
+                  >
+                    <span>Checkout POS ({totalPosCartUnits})</span>
                   </button>
                 )}
 
@@ -692,7 +794,7 @@ export const ScannerView: React.FC<ScannerViewProps> = ({ onNavigateTab }) => {
                   <button
                     type="button"
                     onClick={handlePrintScannedLabel}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-[10px] bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-[10px] bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold cursor-pointer"
                   >
                     <Tag className="w-3.5 h-3.5" />
                     <span>Print Label</span>
@@ -702,16 +804,16 @@ export const ScannerView: React.FC<ScannerViewProps> = ({ onNavigateTab }) => {
                 <button
                   type="button"
                   onClick={() => setScanMode('stock_check')}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-[10px] border border-slate-200 dark:border-[#1F3158] bg-slate-50 dark:bg-[#0E182E] hover:bg-slate-100 text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-[10px] border border-slate-200 dark:border-[#1F3158] bg-slate-50 dark:bg-[#0E182E] hover:bg-slate-100 text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer"
                 >
-                  <Boxes className="w-3.5 h-3.5 text-[#087F8C]" />
+                  <Boxes className="w-3.5 h-3.5 text-emerald-600" />
                   <span>Check Stock</span>
                 </button>
 
                 <button
                   type="button"
                   onClick={handleOpenProduct}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-[10px] border border-slate-200 dark:border-[#1F3158] bg-white dark:bg-[#162344] hover:bg-slate-50 text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-[10px] border border-slate-200 dark:border-[#1F3158] bg-white dark:bg-[#162344] hover:bg-slate-50 text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer"
                 >
                   <ExternalLink className="w-3.5 h-3.5" />
                   <span>Open Product</span>
@@ -720,7 +822,7 @@ export const ScannerView: React.FC<ScannerViewProps> = ({ onNavigateTab }) => {
                 <button
                   type="button"
                   onClick={handleClearResult}
-                  className="ml-auto px-3 py-2 rounded-[10px] text-xs font-semibold text-slate-500 hover:text-slate-800 dark:hover:text-white cursor-pointer"
+                  className="ml-auto px-3 py-2 min-h-[40px] rounded-[10px] text-xs font-semibold text-slate-500 hover:text-slate-800 dark:hover:text-white cursor-pointer"
                 >
                   Clear Scan Result
                 </button>

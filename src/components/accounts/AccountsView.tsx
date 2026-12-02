@@ -435,7 +435,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
 
   const handleExportExpensesCSV = () => {
     if (filteredExpenses.length === 0) {
-      feedback.showInfo('Nothing to export', 'No expenses match the active filter.');
+      feedback.showWarning('Nothing to export', 'No expenses match the active filter.');
       return;
     }
     const rows = [

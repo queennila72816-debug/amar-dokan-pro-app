@@ -300,3 +300,129 @@ export function computeDueSummaryMetrics(records: DueReceivableRecord[]): DueSum
     upcomingCount,
   };
 }
+
+/**
+ * Dashboard-accurate due & installment receivable summary:
+ * Evaluates standard credit sales (excluding installment-linked saleIds) PLUS
+ * per-schedule installment rows so Today Due and Overdue amounts & installment
+ * counts reflect exact due dates even when an agreement spans multiple installments.
+ */
+export function computeDashboardDueSummary(params: {
+  sales: Sale[];
+  installmentAgreements: InstallmentAgreement[];
+  customers: Customer[];
+  todayIso?: string;
+}): DueSummaryMetrics {
+  const todayIso = params.todayIso || getLocalIsoDate();
+  const unified = buildUnifiedDueReceivables({
+    sales: params.sales,
+    installmentAgreements: params.installmentAgreements,
+    customers: params.customers,
+    todayIso,
+  });
+
+  let totalReceivable = 0;
+  let todaysDue = 0;
+  let upcomingDue = 0;
+  let totalOverdue = 0;
+  let overdueCount = 0;
+  let todayCount = 0;
+  let upcomingCount = 0;
+  let overdueInstallmentCount = 0;
+  let todayInstallmentCount = 0;
+  let overdueInstallmentsAmount = 0;
+  let todaysInstallmentsDueAmount = 0;
+
+  // 1. Standard credit sales from unified receivables (never duplicates installment sales)
+  unified.forEach(rec => {
+    if (rec.sourceType !== 'credit_sale') return;
+    if (rec.remainingDue <= 0.009 || rec.status === 'Fully Paid') return;
+    totalReceivable += rec.remainingDue;
+    if (rec.status === 'Overdue') {
+      totalOverdue += rec.remainingDue;
+      overdueCount += 1;
+    } else if (rec.status === 'Today Due') {
+      todaysDue += rec.remainingDue;
+      todayCount += 1;
+    } else {
+      upcomingDue += rec.remainingDue;
+      upcomingCount += 1;
+    }
+  });
+
+  // 2. Installment agreements inspected per unpaid schedule row
+  params.installmentAgreements.forEach(agr => {
+    const remaining = Math.max(0, Number(agr.remainingDue || 0));
+    if (remaining <= 0.009 || agr.status === 'paid') return;
+
+    totalReceivable += remaining;
+    const rows = Array.isArray(agr.schedule) ? agr.schedule : [];
+    const unpaidRows = rows.filter(r => {
+      if (r.status === 'paid') return false;
+      const rowUnpaid = Math.max(0, Number(r.amount || 0) - Number(r.paidAmount || 0));
+      return rowUnpaid > 0.009;
+    });
+
+    if (unpaidRows.length === 0) {
+      const dueDate = (agr.nextDueDate || agr.firstDueDate || '').slice(0, 10);
+      if (dueDate && dueDate < todayIso) {
+        totalOverdue += remaining;
+        overdueInstallmentsAmount += remaining;
+        overdueCount += 1;
+        overdueInstallmentCount += 1;
+      } else if (dueDate && dueDate === todayIso) {
+        todaysDue += remaining;
+        todaysInstallmentsDueAmount += remaining;
+        todayCount += 1;
+        todayInstallmentCount += 1;
+      } else {
+        upcomingDue += remaining;
+        upcomingCount += 1;
+      }
+      return;
+    }
+
+    let agrHasOverdue = false;
+    let agrHasToday = false;
+    let agrHasUpcoming = false;
+
+    unpaidRows.forEach(row => {
+      const rowUnpaid = Math.max(0, Number(row.amount || 0) - Number(row.paidAmount || 0));
+      const rowDueDate = String(row.dueDate || '').slice(0, 10);
+      if (rowDueDate && rowDueDate < todayIso) {
+        totalOverdue += rowUnpaid;
+        overdueInstallmentsAmount += rowUnpaid;
+        overdueInstallmentCount += 1;
+        agrHasOverdue = true;
+      } else if (rowDueDate && rowDueDate === todayIso) {
+        todaysDue += rowUnpaid;
+        todaysInstallmentsDueAmount += rowUnpaid;
+        todayInstallmentCount += 1;
+        agrHasToday = true;
+      } else {
+        upcomingDue += rowUnpaid;
+        agrHasUpcoming = true;
+      }
+    });
+
+    if (agrHasOverdue) overdueCount += 1;
+    if (agrHasToday) todayCount += 1;
+    if (!agrHasOverdue && !agrHasToday && agrHasUpcoming) upcomingCount += 1;
+  });
+
+  const round2 = (n: number) => Math.round(n * 100) / 100;
+
+  return {
+    totalReceivable: round2(totalReceivable),
+    todaysDue: round2(todaysDue),
+    upcomingDue: round2(upcomingDue),
+    totalOverdue: round2(totalOverdue),
+    overdueCount,
+    todayCount,
+    upcomingCount,
+    overdueInstallmentCount,
+    todayInstallmentCount,
+    overdueInstallmentsAmount: round2(overdueInstallmentsAmount),
+    todaysInstallmentsDueAmount: round2(todaysInstallmentsDueAmount),
+  };
+}

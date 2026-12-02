@@ -139,8 +139,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         !isDesktop ? 'min-h-[44px]' : 'py-2'
                       } rounded-[11px] text-xs md:text-[13px] font-medium transition-all duration-150 cursor-pointer border ${
                         isActive
-                          ? `bg-[#243B70] ${modTheme.sidebarActiveBg} ${modTheme.sidebarActiveBorder} text-white font-semibold shadow-sm`
-                          : 'border-transparent text-[#CBD5E1] hover:text-white hover:bg-[#192A56]'
+                          ? 'bg-emerald-600 border-emerald-500 text-white font-semibold shadow-sm'
+                          : 'border-transparent text-[#CBD5E1] hover:text-white hover:bg-emerald-600/15'
                       }`}
                     >
                       <div

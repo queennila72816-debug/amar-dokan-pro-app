@@ -48,6 +48,20 @@ export default defineConfig(({ mode }) => {
     build: {
       target: ['chrome88', 'edge88', 'firefox85', 'safari14', 'es2020'],
       cssTarget: ['chrome88', 'edge88', 'firefox85', 'safari14'],
+      chunkSizeWarningLimit: 900,
+      rollupOptions: {
+        output: {
+          manualChunks(id) {
+            if (!id.includes('node_modules')) return undefined;
+            if (id.includes('/react-dom/') || id.includes('/react/')) return 'vendor-react';
+            if (id.includes('/@supabase/')) return 'vendor-supabase';
+            if (id.includes('/jspdf/')) return 'vendor-pdf';
+            if (id.includes('/@zxing/')) return 'vendor-scanner';
+            if (id.includes('/lucide-react/')) return 'vendor-icons';
+            return undefined;
+          },
+        },
+      },
     },
 
     resolve: {

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Branch,
   Customer,
@@ -11,13 +11,21 @@ import {
   downloadInstallmentSlipPdf,
   printInstallmentSlip,
 } from '../../utils/installmentSlipExport';
+import {
+  computeSlipPreviewLayoutMetrics,
+  INSTALLMENT_SLIP_A4_HEIGHT_PX,
+  INSTALLMENT_SLIP_MAX_ZOOM,
+  INSTALLMENT_SLIP_MIN_ZOOM,
+} from '../../utils/installmentUtils';
 import { cancelActivePrintJob } from '../../utils/printEngine';
 import { useActionFeedback } from '../../context/ActionFeedbackContext';
+import { useDeviceLayout } from '../../hooks/useDeviceLayout';
 import {
   Download,
   Eye,
   Languages,
   Loader2,
+  Maximize2,
   Printer,
   ShieldCheck,
   X,
@@ -35,10 +43,10 @@ interface InstallmentSlipPreviewModalProps {
   onClose: () => void;
 }
 
-const LANGUAGE_OPTIONS: { id: InstallmentSlipLanguage; label: string }[] = [
-  { id: 'bn', label: 'বাংলা (Default)' },
-  { id: 'en', label: 'English' },
-  { id: 'both', label: 'বাংলা + English' },
+const LANGUAGE_OPTIONS: { id: InstallmentSlipLanguage; label: string; shortLabel: string }[] = [
+  { id: 'bn', label: 'বাংলা (Default)', shortLabel: 'বাংলা' },
+  { id: 'en', label: 'English', shortLabel: 'English' },
+  { id: 'both', label: 'বাংলা + English', shortLabel: 'বাংলা + EN' },
 ];
 
 export const InstallmentSlipPreviewModal: React.FC<InstallmentSlipPreviewModalProps> = ({
@@ -51,8 +59,17 @@ export const InstallmentSlipPreviewModal: React.FC<InstallmentSlipPreviewModalPr
   onClose,
 }) => {
   const feedback = useActionFeedback();
+  const deviceLayout = useDeviceLayout();
+  const previewViewportRef = useRef<HTMLDivElement | null>(null);
+  const previewIframeRef = useRef<HTMLIFrameElement | null>(null);
+
   const [slipLanguage, setSlipLanguage] = useState<InstallmentSlipLanguage>(initialLanguage);
-  const [zoom, setZoom] = useState<number>(0.85);
+  const [fitToScreen, setFitToScreen] = useState<boolean>(true);
+  const [manualZoom, setManualZoom] = useState<number | null>(null);
+  const [containerWidthPx, setContainerWidthPx] = useState<number>(() =>
+    typeof window !== 'undefined' ? window.innerWidth : 1024
+  );
+  const [docHeightPx, setDocHeightPx] = useState<number>(INSTALLMENT_SLIP_A4_HEIGHT_PX);
   const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
   const [isPrinting, setIsPrinting] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -67,8 +84,49 @@ export const InstallmentSlipPreviewModal: React.FC<InstallmentSlipPreviewModalPr
     if (!isOpen) {
       cancelActivePrintJob();
       setIsPrinting(false);
+      return;
     }
-  }, [isOpen]);
+    // Automatically reset to proportional Fit-to-Screen whenever slip preview opens
+    setFitToScreen(true);
+    setManualZoom(null);
+    setDocHeightPx(INSTALLMENT_SLIP_A4_HEIGHT_PX);
+  }, [isOpen, agreement?.id]);
+
+  useEffect(() => {
+    setSlipLanguage(initialLanguage);
+  }, [initialLanguage, agreement?.id]);
+
+  // Measure preview viewport width dynamically across device sizes, orientations, and resizes
+  useEffect(() => {
+    if (!isOpen) return;
+    const node = previewViewportRef.current;
+    const updateWidth = () => {
+      const measured = node?.clientWidth || deviceLayout.viewport.width || window.innerWidth;
+      if (measured > 0) {
+        setContainerWidthPx(measured);
+      }
+    };
+    updateWidth();
+
+    let observer: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined' && node) {
+      observer = new ResizeObserver(entries => {
+        for (const entry of entries) {
+          const w = entry.contentRect?.width || node.clientWidth;
+          if (w > 0) setContainerWidthPx(Math.round(w));
+        }
+      });
+      observer.observe(node);
+    }
+
+    window.addEventListener('resize', updateWidth);
+    window.addEventListener('orientationchange', updateWidth);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener('resize', updateWidth);
+      window.removeEventListener('orientationchange', updateWidth);
+    };
+  }, [isOpen, deviceLayout.viewport.width]);
 
   const slipHtml = useMemo(() => {
     if (!agreement) return '';
@@ -81,12 +139,78 @@ export const InstallmentSlipPreviewModal: React.FC<InstallmentSlipPreviewModalPr
     });
   }, [agreement, settings, activeBranch, customer, slipLanguage]);
 
+  const syncIframeHeight = useCallback(() => {
+    try {
+      const doc = previewIframeRef.current?.contentDocument;
+      if (!doc) return;
+      const sheet = doc.querySelector('.slip-sheet') as HTMLElement | null;
+      const measured = Math.max(
+        sheet?.scrollHeight || 0,
+        doc.body?.scrollHeight || 0,
+        doc.documentElement?.scrollHeight || 0
+      );
+      if (measured > 0) {
+        setDocHeightPx(Math.max(INSTALLMENT_SLIP_A4_HEIGHT_PX, measured));
+      }
+    } catch {
+      // ignore sandbox access edge cases
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!isOpen || !slipHtml) return;
+    const t1 = window.setTimeout(syncIframeHeight, 120);
+    const t2 = window.setTimeout(syncIframeHeight, 450);
+    return () => {
+      window.clearTimeout(t1);
+      window.clearTimeout(t2);
+    };
+  }, [isOpen, slipHtml, syncIframeHeight]);
+
+  const layoutMetrics = useMemo(
+    () =>
+      computeSlipPreviewLayoutMetrics({
+        containerWidthPx,
+        horizontalPaddingPx: deviceLayout.isMobile ? 20 : 40,
+        docHeightPx,
+        manualZoom,
+        fitToScreen,
+        maxFitScale: deviceLayout.isDesktop ? 0.9 : 0.98,
+      }),
+    [containerWidthPx, deviceLayout.isMobile, deviceLayout.isDesktop, docHeightPx, manualZoom, fitToScreen]
+  );
+
   if (!isOpen || !agreement) return null;
 
   const handleClose = () => {
     cancelActivePrintJob();
     setIsPrinting(false);
     onClose();
+  };
+
+  const handleFitToScreen = () => {
+    setFitToScreen(true);
+    setManualZoom(null);
+  };
+
+  const handleZoomOut = () => {
+    const base = layoutMetrics.effectiveScale;
+    const next = Math.max(
+      INSTALLMENT_SLIP_MIN_ZOOM,
+      Number((base - 0.1).toFixed(2))
+    );
+    setFitToScreen(false);
+    setManualZoom(next);
+  };
+
+  const handleZoomIn = () => {
+    const base = layoutMetrics.effectiveScale;
+    const next = Math.min(
+      INSTALLMENT_SLIP_MAX_ZOOM,
+      Number((base + 0.1).toFixed(2))
+    );
+    setFitToScreen(false);
+    setManualZoom(next);
   };
 
   const handlePrint = () => {
@@ -140,83 +264,123 @@ export const InstallmentSlipPreviewModal: React.FC<InstallmentSlipPreviewModalPr
     }
   };
 
+  const zoomPercent = Math.round(layoutMetrics.effectiveScale * 100);
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-950/70 backdrop-blur-xs overflow-y-auto no-print">
-      <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-5xl max-h-[94vh] flex flex-col overflow-hidden">
+    <div
+      data-testid="installment-slip-modal"
+      className="fixed inset-0 z-50 flex items-center justify-center p-0 sm:p-4 bg-slate-950/70 backdrop-blur-xs overflow-hidden no-print"
+    >
+      <div className="bg-white dark:bg-[#101B3F] rounded-none sm:rounded-2xl shadow-2xl border border-slate-200 dark:border-[#243B70] w-full max-w-5xl h-[100dvh] sm:h-auto sm:max-h-[94vh] flex flex-col overflow-hidden">
         {/* Top Toolbar */}
-        <div className="px-4 py-3 border-b border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2.5 shrink-0">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-8 h-8 rounded-lg bg-[#0B2A6B] text-white flex items-center justify-center shrink-0">
-              <Eye className="w-4 h-4" />
-            </div>
-            <div className="min-w-0">
-              <h3 className="text-sm font-bold text-slate-900 truncate">
-                Customer Installment Slip · {agreement.agreementCode}
-              </h3>
-              <p className="text-[11px] text-slate-500 truncate">
-                {agreement.customerName} ({agreement.customerMobile || 'No phone'}) · A4 Portrait
-              </p>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            {/* Language Switcher */}
-            <div className="flex items-center gap-1 bg-slate-200/80 p-1 rounded-lg">
-              <Languages className="w-3.5 h-3.5 text-slate-600 ml-1 mr-0.5 hidden sm:block" />
-              {LANGUAGE_OPTIONS.map(opt => (
-                <button
-                  key={opt.id}
-                  type="button"
-                  onClick={() => setSlipLanguage(opt.id)}
-                  className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition-all cursor-pointer ${
-                    slipLanguage === opt.id
-                      ? 'bg-[#0B2A6B] text-white shadow-xs'
-                      : 'text-slate-700 hover:text-slate-900'
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
-
-            {/* Zoom Controls */}
-            <div className="hidden md:flex items-center gap-1 bg-white border border-slate-200 rounded-lg px-1.5 py-0.5">
-              <button
-                type="button"
-                onClick={() => setZoom(z => Math.max(0.6, Number((z - 0.1).toFixed(2))))}
-                title="Zoom Out"
-                className="p-1 text-slate-600 hover:text-slate-900 rounded cursor-pointer"
-              >
-                <ZoomOut className="w-3.5 h-3.5" />
-              </button>
-              <span className="text-[11px] font-mono font-semibold text-slate-700 w-10 text-center">
-                {Math.round(zoom * 100)}%
-              </span>
-              <button
-                type="button"
-                onClick={() => setZoom(z => Math.min(1.25, Number((z + 0.1).toFixed(2))))}
-                title="Zoom In"
-                className="p-1 text-slate-600 hover:text-slate-900 rounded cursor-pointer"
-              >
-                <ZoomIn className="w-3.5 h-3.5" />
-              </button>
+        <div className="px-3 py-2.5 sm:px-4 sm:py-3 border-b border-slate-200 dark:border-[#243B70] bg-slate-50 dark:bg-[#0D1736] flex flex-col gap-2 shrink-0">
+          {/* Header Row */}
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-8 h-8 rounded-lg bg-[#0B2A6B] text-white flex items-center justify-center shrink-0">
+                <Eye className="w-4 h-4" />
+              </div>
+              <div className="min-w-0">
+                <h3 className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white truncate">
+                  Customer Installment Slip · {agreement.agreementCode}
+                </h3>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                  {agreement.customerName} ({agreement.customerMobile || 'No phone'}) · A4 Portrait
+                </p>
+              </div>
             </div>
 
             <button
               type="button"
               onClick={handleClose}
               aria-label="Close Preview"
-              className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 rounded-lg transition-colors cursor-pointer"
+              className="min-h-[40px] min-w-[40px] flex items-center justify-center text-slate-500 hover:text-slate-800 dark:text-slate-300 dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-white/10 rounded-lg transition-colors cursor-pointer shrink-0"
             >
               <X className="w-5 h-5" />
             </button>
           </div>
+
+          {/* Language & Responsive Zoom Controls Row */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            {/* Language Switcher */}
+            <div className="flex items-center gap-1 bg-slate-200/80 dark:bg-[#182954] p-1 rounded-lg max-w-full overflow-x-auto no-scrollbar">
+              <Languages className="w-3.5 h-3.5 text-slate-600 dark:text-slate-300 ml-1 mr-0.5 hidden sm:block shrink-0" />
+              {LANGUAGE_OPTIONS.map(opt => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setSlipLanguage(opt.id)}
+                  className={`px-2.5 py-1.5 sm:py-1 min-h-[34px] sm:min-h-0 rounded-md text-[11px] font-semibold whitespace-nowrap shrink-0 transition-all cursor-pointer ${
+                    slipLanguage === opt.id
+                      ? 'bg-[#0B2A6B] text-white shadow-xs'
+                      : 'text-slate-700 dark:text-slate-200 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  <span className="sm:hidden">{opt.shortLabel}</span>
+                  <span className="hidden sm:inline">{opt.label}</span>
+                </button>
+              ))}
+            </div>
+
+            {/* Responsive Zoom Controls (Visible on Mobile, Tablet & Desktop; does NOT affect Print/PDF) */}
+            <div
+              data-testid="slip-zoom-controls"
+              className="flex items-center gap-1 bg-white dark:bg-[#101B3F] border border-slate-200 dark:border-[#243B70] rounded-lg p-0.5 shrink-0"
+            >
+              <button
+                type="button"
+                data-testid="slip-zoom-fit"
+                onClick={handleFitToScreen}
+                aria-pressed={fitToScreen}
+                title="Fit A4 Slip to Screen Width"
+                className={`inline-flex items-center gap-1 px-2 py-1 min-h-[32px] rounded-md text-[11px] font-bold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                  fitToScreen
+                    ? 'bg-emerald-600 text-white shadow-xs'
+                    : 'text-slate-700 dark:text-slate-200 hover:bg-emerald-50 dark:hover:bg-emerald-950/40'
+                }`}
+              >
+                <Maximize2 className="w-3 h-3" />
+                <span>Fit</span>
+              </button>
+
+              <button
+                type="button"
+                data-testid="slip-zoom-out"
+                onClick={handleZoomOut}
+                disabled={!fitToScreen && layoutMetrics.effectiveScale <= INSTALLMENT_SLIP_MIN_ZOOM}
+                title="Zoom Out"
+                aria-label="Zoom Out"
+                className="min-w-[32px] min-h-[32px] flex items-center justify-center text-slate-600 dark:text-slate-200 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/10 disabled:opacity-40 rounded-md cursor-pointer"
+              >
+                <ZoomOut className="w-3.5 h-3.5" />
+              </button>
+
+              <span
+                data-testid="slip-zoom-percent"
+                className="text-[11px] font-mono font-semibold tabular-nums text-slate-700 dark:text-slate-200 w-10 text-center select-none"
+              >
+                {zoomPercent}%
+              </span>
+
+              <button
+                type="button"
+                data-testid="slip-zoom-in"
+                onClick={handleZoomIn}
+                disabled={!fitToScreen && layoutMetrics.effectiveScale >= INSTALLMENT_SLIP_MAX_ZOOM}
+                title="Zoom In"
+                aria-label="Zoom In"
+                className="min-w-[32px] min-h-[32px] flex items-center justify-center text-slate-600 dark:text-slate-200 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/10 disabled:opacity-40 rounded-md cursor-pointer"
+              >
+                <ZoomIn className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
         </div>
 
         {/* Privacy Notice */}
-        <div className="px-4 py-1.5 bg-sky-50 border-b border-sky-200 text-sky-900 text-[11px] flex items-center gap-1.5 shrink-0">
-          <ShieldCheck className="w-3.5 h-3.5 text-sky-700 shrink-0" />
-          <span>
+        <div className="px-3 sm:px-4 py-1.5 bg-sky-50 dark:bg-sky-950/40 border-b border-sky-200 dark:border-sky-800/60 text-sky-900 dark:text-sky-200 text-[11px] flex items-center gap-1.5 shrink-0">
+          <ShieldCheck className="w-3.5 h-3.5 text-sky-700 dark:text-sky-400 shrink-0" />
+          <span className="leading-snug">
             Customer Copy preserves privacy: NID numbers are masked, raw NID photos are omitted, and internal Last Payment Date / Remaining Due are hidden from printed copies.
           </span>
         </div>
@@ -227,22 +391,31 @@ export const InstallmentSlipPreviewModal: React.FC<InstallmentSlipPreviewModalPr
           </div>
         )}
 
-        {/* Scrollable A4 Preview Canvas */}
-        <div className="flex-1 overflow-auto bg-slate-200/80 p-3 sm:p-5 flex justify-center">
+        {/* Scrollable A4 Preview Canvas (Block scroll container + mx-auto avoids negative left flex-crop on mobile) */}
+        <div
+          ref={previewViewportRef}
+          data-testid="slip-preview-viewport"
+          className="flex-1 overflow-auto bg-slate-200/80 dark:bg-[#081024] px-2.5 py-3 sm:p-5"
+        >
           <div
+            data-testid="slip-preview-paper"
             style={{
-              width: `${Math.round(794 * zoom)}px`,
-              minHeight: `${Math.round(1123 * zoom)}px`,
+              width: `${layoutMetrics.scaledWidthPx}px`,
+              height: `${layoutMetrics.scaledHeightPx}px`,
             }}
-            className="relative bg-white shadow-xl border border-slate-300 rounded-md overflow-hidden shrink-0"
+            className="mx-auto relative bg-white print-paper-white shadow-xl border border-slate-300 rounded-md overflow-hidden"
           >
             <iframe
+              ref={previewIframeRef}
+              data-testid="slip-preview-iframe"
               title={`Installment Slip Preview - ${agreement.agreementCode}`}
               srcDoc={slipHtml}
+              scrolling="no"
+              onLoad={syncIframeHeight}
               style={{
-                width: '794px',
-                height: '1123px',
-                transform: `scale(${zoom})`,
+                width: `${layoutMetrics.docWidthPx}px`,
+                height: `${layoutMetrics.docHeightPx}px`,
+                transform: `scale(${layoutMetrics.effectiveScale})`,
                 transformOrigin: 'top left',
                 border: 'none',
               }}
@@ -252,16 +425,16 @@ export const InstallmentSlipPreviewModal: React.FC<InstallmentSlipPreviewModalPr
         </div>
 
         {/* Bottom Action Bar */}
-        <div className="px-4 py-3 bg-white border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 shrink-0">
-          <span className="text-[11px] text-slate-500">
-            Duration: <strong className="text-slate-800">{agreement.durationMonths} Month(s)</strong> · Schedule rows auto-synced
+        <div className="px-3 py-2.5 sm:px-4 sm:py-3 bg-white dark:bg-[#0D1736] border-t border-slate-200 dark:border-[#243B70] flex flex-wrap items-center justify-between gap-2 shrink-0 adp-safe-bottom">
+          <span className="text-[11px] text-slate-500 dark:text-slate-400 hidden sm:inline">
+            Duration: <strong className="text-slate-800 dark:text-slate-200">{agreement.durationMonths} Month(s)</strong> · Schedule rows auto-synced
           </span>
 
-          <div className="flex items-center gap-2 ml-auto">
+          <div className="flex flex-wrap items-center justify-end gap-2 w-full sm:w-auto sm:ml-auto">
             <button
               type="button"
               onClick={handleClose}
-              className="px-3.5 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors cursor-pointer"
+              className="px-3 py-2 min-h-[40px] sm:min-h-0 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-[#182954] hover:bg-slate-200 dark:hover:bg-[#243B70] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               Close
             </button>
@@ -269,7 +442,7 @@ export const InstallmentSlipPreviewModal: React.FC<InstallmentSlipPreviewModalPr
               type="button"
               onClick={handleDownloadPdf}
               disabled={isDownloadingPdf}
-              className="flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-white bg-[#0B2A6B] hover:brightness-110 disabled:opacity-60 rounded-lg shadow-xs transition-all cursor-pointer"
+              className="flex-1 sm:flex-initial flex items-center justify-center gap-1.5 px-3.5 sm:px-4 py-2 min-h-[40px] sm:min-h-0 text-xs font-bold text-white bg-[#0B2A6B] hover:brightness-110 disabled:opacity-60 rounded-lg shadow-xs transition-all whitespace-nowrap shrink-0 cursor-pointer"
             >
               {isDownloadingPdf ? (
                 <Loader2 className="w-4 h-4 animate-spin" />
@@ -282,7 +455,7 @@ export const InstallmentSlipPreviewModal: React.FC<InstallmentSlipPreviewModalPr
               type="button"
               onClick={handlePrint}
               disabled={isPrinting}
-              className="flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 rounded-lg shadow-xs transition-all cursor-pointer"
+              className="flex-1 sm:flex-initial flex items-center justify-center gap-1.5 px-3.5 sm:px-4 py-2 min-h-[40px] sm:min-h-0 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 rounded-lg shadow-xs transition-all whitespace-nowrap shrink-0 cursor-pointer"
             >
               {isPrinting ? (
                 <Loader2 className="w-4 h-4 animate-spin" />

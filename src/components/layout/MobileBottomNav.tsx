@@ -57,12 +57,12 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
               aria-current={isActive ? 'page' : undefined}
               className={`relative flex flex-col items-center justify-center gap-0.5 min-h-[44px] min-w-[44px] rounded-[10px] my-1 mx-0.5 transition-all active:scale-95 cursor-pointer ${
                 isActive
-                  ? 'bg-[#101B3F]/8 dark:bg-[#243B70] text-[#101B3F] dark:text-[#FF9D32]'
-                  : 'text-[#64748B] dark:text-slate-300 hover:text-[#101B3F] dark:hover:text-white'
+                  ? 'bg-emerald-600 text-white shadow-xs'
+                  : 'text-[#64748B] dark:text-slate-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/35 hover:text-emerald-700 dark:hover:text-emerald-300'
               }`}
             >
               {isActive && (
-                <span className="absolute top-0.5 w-6 h-0.5 rounded-full bg-[#FF9D32]" />
+                <span className="absolute top-0.5 w-6 h-0.5 rounded-full bg-white/80" />
               )}
               <div className="relative flex items-center justify-center">
                 <Module2DIcon

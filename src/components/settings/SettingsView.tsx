@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useApp } from '../../context/AppContext';
+import { useTheme } from '../../context/ThemeContext';
 import { useActionFeedback } from '../../context/ActionFeedbackContext';
 import { APP_IDENTITY } from '../../config/appIdentity';
 import { isSupabaseConfigured } from '../../lib/supabase';
@@ -60,9 +61,13 @@ import {
   HardDrive,
   Eye,
   FileText,
+  Globe,
+  Sun,
+  Moon,
+  Sparkles,
 } from 'lucide-react';
 
-type SettingsSectionTab = 'all' | 'stores' | 'profile' | 'advanced' | 'voice' | 'sync';
+type SettingsSectionTab = 'all' | 'preferences' | 'stores' | 'profile' | 'advanced' | 'voice' | 'sync';
 
 class VoiceSettingsErrorBoundary extends React.Component<
   { children: React.ReactNode },
@@ -145,6 +150,7 @@ export const SettingsView: React.FC = () => {
     pendingOfflineCount,
     setOfflineSyncModalOpen,
   } = useApp();
+  const { theme, setThemeMode } = useTheme();
   const actionFeedback = useActionFeedback();
 
   const canEditSettings =
@@ -340,7 +346,7 @@ export const SettingsView: React.FC = () => {
       JSON.stringify(syncedPrinter) === JSON.stringify(currentPrinter);
 
     if (hasNoChanges) {
-      actionFeedback.showInfo('No changes detected', 'Settings are already up to date.');
+      showFeedback('success', 'Settings are already up to date.');
       return;
     }
 
@@ -649,7 +655,7 @@ export const SettingsView: React.FC = () => {
       text: res.message,
     });
     if (res.success) {
-      actionFeedback.showSuccess('Cloud Sync Complete', res.message, loadingId);
+      actionFeedback.dismiss(loadingId);
     } else {
       actionFeedback.showError('Cloud Sync Failed', res.message, { id: loadingId, onRetry: handleSyncNow });
     }
@@ -664,6 +670,7 @@ export const SettingsView: React.FC = () => {
     }
   }, [lastSyncAt]);
 
+  const showPreferencesSection = activeSection === 'all' || activeSection === 'preferences';
   const showStoresSection = activeSection === 'all' || activeSection === 'stores';
   const showProfileSection = activeSection === 'all' || activeSection === 'profile';
   const showAdvancedSection = activeSection === 'all' || activeSection === 'advanced';
@@ -672,9 +679,55 @@ export const SettingsView: React.FC = () => {
 
   const normalizedRole = normalizeRoleKey(currentUserRole);
 
+  const settingsTabs: {
+    id: SettingsSectionTab;
+    label: string;
+    icon: React.ReactNode;
+  }[] = [
+    {
+      id: 'all',
+      label: 'All Settings',
+      icon: <Module2DIcon moduleId="settings" size={18} />,
+    },
+    {
+      id: 'preferences',
+      label: 'Preferences & Access',
+      icon: (
+        <SlidersHorizontal
+          className={`w-4 h-4 ${activeSection === 'preferences' ? 'text-white' : 'text-sky-500'}`}
+        />
+      ),
+    },
+    {
+      id: 'stores',
+      label: 'Business & Stores',
+      icon: <Module2DIcon moduleId="store-info" size={18} />,
+    },
+    {
+      id: 'profile',
+      label: 'Store Profile & Invoice',
+      icon: <Module2DIcon moduleId="invoice" size={18} />,
+    },
+    {
+      id: 'advanced',
+      label: 'Advanced Settings',
+      icon: <Module2DIcon moduleId="pricing-calculator" size={18} />,
+    },
+    {
+      id: 'voice',
+      label: 'Voice Assistant',
+      icon: <Module2DIcon moduleId="voice-assistant" size={18} />,
+    },
+    {
+      id: 'sync',
+      label: 'Cloud Sync & Backup',
+      icon: <Module2DIcon moduleId="activity-center" size={18} />,
+    },
+  ];
+
   return (
     <div className="space-y-6 max-w-5xl mx-auto">
-      {/* Header & Section Filter Tabs */}
+      {/* Header & Colorful Section Filter Tabs */}
       <div className="bg-white dark:bg-[#101B35] rounded-xl border border-slate-200 dark:border-[#1F3158] p-4 sm:p-5 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-start gap-3">
@@ -684,7 +737,7 @@ export const SettingsView: React.FC = () => {
                 Settings &amp; Store Control Center
               </h2>
               <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
-                Manage multi-store accounts, shop profile &amp; invoice headers, advanced operations, and cloud sync &amp; backups.
+                Manage appearance, language, user access roles, multi-store accounts, invoice headers, and cloud sync.
               </p>
             </div>
           </div>
@@ -707,31 +760,209 @@ export const SettingsView: React.FC = () => {
           )}
         </div>
 
-        {/* Segmented Navigation Bar */}
-        <div className="flex flex-wrap items-center gap-1.5 p-1 bg-slate-100 dark:bg-[#0B1428] rounded-xl border border-slate-200 dark:border-[#1F3158]">
-          {[
-            { id: 'all' as const, label: 'All Settings' },
-            { id: 'stores' as const, label: 'Business & Stores' },
-            { id: 'profile' as const, label: 'Store Profile & Invoice' },
-            { id: 'advanced' as const, label: 'Advanced Settings' },
-            { id: 'voice' as const, label: 'Voice Assistant' },
-            { id: 'sync' as const, label: 'Cloud Sync & Backup' },
-          ].map(tab => (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setActiveSection(tab.id)}
-              className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
-                activeSection === tab.id
-                  ? 'bg-white dark:bg-[#162344] text-slate-900 dark:text-[#D6AD60] border border-slate-200 dark:border-[#D6AD60]/35'
-                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
+        {/* Colorful Settings Navigation Bar (Green Active + White Text) */}
+        <div
+          data-testid="settings-tabs-bar"
+          className="flex flex-wrap items-center gap-2 p-1.5 bg-slate-100/90 dark:bg-[#0B1428] rounded-xl border border-slate-200 dark:border-[#1F3158]"
+        >
+          {settingsTabs.map(tab => {
+            const isActive = activeSection === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setActiveSection(tab.id)}
+                aria-pressed={isActive}
+                className={`inline-flex items-center gap-2 px-3.5 py-2 min-h-[40px] text-xs font-bold rounded-[10px] border transition-all whitespace-nowrap cursor-pointer ${
+                  isActive
+                    ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                    : 'bg-white dark:bg-[#101B35] text-slate-700 dark:text-slate-200 border-slate-200 dark:border-[#1F3158] hover:bg-emerald-50 dark:hover:bg-emerald-950/35 hover:border-emerald-300'
+                }`}
+              >
+                <span className={`shrink-0 flex items-center justify-center ${isActive ? 'brightness-110' : ''}`}>
+                  {tab.icon}
+                </span>
+                <span>{tab.label}</span>
+              </button>
+            );
+          })}
         </div>
       </div>
+
+      {/* SECTION 0: PREFERENCES, LOCALIZATION, APPEARANCE & ACCESS MANAGEMENT */}
+      {showPreferencesSection && (
+        <section
+          data-testid="settings-preferences-section"
+          className="bg-white dark:bg-[#101B35] rounded-xl border border-slate-200 dark:border-[#1F3158] p-5 space-y-5 text-xs"
+        >
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-200 dark:border-[#1F3158]">
+            <div>
+              <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                <Sparkles className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                <span>Preferences, Language, Appearance &amp; Access Control</span>
+              </h3>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                Configure display language, theme mode, and active access role.
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            {/* 1. Language & Localization */}
+            <div className="p-4 rounded-xl bg-slate-50 dark:bg-[#0B1428] border border-slate-200 dark:border-[#1F3158] space-y-3">
+              <div className="flex items-center gap-2">
+                <div className="w-8 h-8 rounded-lg bg-sky-500/15 text-sky-600 dark:text-sky-400 flex items-center justify-center shrink-0">
+                  <Globe className="w-4 h-4" />
+                </div>
+                <div>
+                  <h4 className="font-bold text-slate-900 dark:text-white text-xs">
+                    Language &amp; Localization
+                  </h4>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Choose English or বাংলা interface
+                  </p>
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <span className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                  Display Language
+                </span>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => updateSettings({ language: 'en' })}
+                    className={`min-h-[40px] px-3 py-2 rounded-lg text-xs font-bold border transition-all cursor-pointer ${
+                      (settings.language || 'en') === 'en'
+                        ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                        : 'bg-white dark:bg-[#101B35] text-slate-700 dark:text-slate-200 border-slate-200 dark:border-[#1F3158] hover:bg-emerald-50 hover:border-emerald-300'
+                    }`}
+                  >
+                    English
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => updateSettings({ language: 'bn' })}
+                    className={`min-h-[40px] px-3 py-2 rounded-lg text-xs font-bold border transition-all cursor-pointer ${
+                      settings.language === 'bn'
+                        ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                        : 'bg-white dark:bg-[#101B35] text-slate-700 dark:text-slate-200 border-slate-200 dark:border-[#1F3158] hover:bg-emerald-50 hover:border-emerald-300'
+                    }`}
+                  >
+                    বাংলা
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* 2. Appearance & Theme */}
+            <div className="p-4 rounded-xl bg-slate-50 dark:bg-[#0B1428] border border-slate-200 dark:border-[#1F3158] space-y-3">
+              <div className="flex items-center gap-2">
+                <div className="w-8 h-8 rounded-lg bg-amber-500/15 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+                  {theme === 'dark' ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4" />}
+                </div>
+                <div>
+                  <h4 className="font-bold text-slate-900 dark:text-white text-xs">
+                    Appearance &amp; Theme
+                  </h4>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Choose Light or Dark interface mode
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setThemeMode('light')}
+                  className={`min-h-[44px] flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold border transition-all cursor-pointer ${
+                    theme === 'light'
+                      ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                      : 'bg-white dark:bg-[#101B35] text-slate-700 dark:text-slate-200 border-slate-200 dark:border-[#1F3158] hover:bg-emerald-50 hover:border-emerald-300'
+                  }`}
+                >
+                  <Sun className="w-4 h-4" />
+                  <span>Light Mode</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setThemeMode('dark')}
+                  className={`min-h-[44px] flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold border transition-all cursor-pointer ${
+                    theme === 'dark'
+                      ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                      : 'bg-white dark:bg-[#101B35] text-slate-700 dark:text-slate-200 border-slate-200 dark:border-[#1F3158] hover:bg-emerald-50 hover:border-emerald-300'
+                  }`}
+                >
+                  <Moon className="w-4 h-4" />
+                  <span>Dark Mode</span>
+                </button>
+              </div>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
+                Theme preference is saved automatically on this device without refreshing your workspace.
+              </p>
+            </div>
+
+            {/* 3. User & Access Management */}
+            <div className="p-4 rounded-xl bg-slate-50 dark:bg-[#0B1428] border border-slate-200 dark:border-[#1F3158] space-y-3">
+              <div className="flex items-center gap-2">
+                <div className="w-8 h-8 rounded-lg bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                  <Shield className="w-4 h-4" />
+                </div>
+                <div>
+                  <h4 className="font-bold text-slate-900 dark:text-white text-xs">
+                    User &amp; Access Role
+                  </h4>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Active workspace permissions
+                  </p>
+                </div>
+              </div>
+
+              {isAuthenticatedAdmin ? (
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="settings-role-selector"
+                    className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300"
+                  >
+                    Active Access Role / Preview
+                  </label>
+                  <select
+                    id="settings-role-selector"
+                    aria-label="Select User Role in Settings"
+                    value={normalizedRole}
+                    onChange={(e) => {
+                      const nextRole = roleKeyToLegacyUserRole(e.target.value) as UserRole;
+                      setCurrentUserRole(nextRole);
+                    }}
+                    className="w-full min-h-[42px] px-3 py-2 rounded-lg border border-slate-200 dark:border-[#1F3158] bg-white dark:bg-[#101B35] text-slate-900 dark:text-white font-semibold cursor-pointer"
+                  >
+                    {roles.map(r => (
+                      <option key={r.id} value={r.roleKey}>
+                        {r.name}
+                      </option>
+                    ))}
+                  </select>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Switch role view safely to test staff permissions.
+                  </p>
+                </div>
+              ) : (
+                <div className="p-3 rounded-lg bg-white dark:bg-[#101B35] border border-slate-200 dark:border-[#1F3158] flex items-center gap-2 text-slate-700 dark:text-slate-200">
+                  <Lock className="w-4 h-4 text-[#FF9D32] shrink-0" />
+                  <div className="min-w-0">
+                    <div className="font-bold truncate">
+                      {roles.find(r => r.roleKey === normalizedRole)?.name || currentUserRole}
+                    </div>
+                    <div className="text-[10.5px] text-slate-500 dark:text-slate-400">
+                      Role is enforced by Store Administrator
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        </section>
+      )}
 
       {/* SECTION A: BUSINESS & STORE MANAGEMENT */}
       {showStoresSection && (
@@ -1524,10 +1755,10 @@ export const SettingsView: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => updateSettings({ uiMode: 'easy' })}
-                    className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-colors whitespace-nowrap cursor-pointer ${
+                    className={`px-3.5 py-1.5 min-h-[36px] rounded-lg text-xs font-bold border transition-colors whitespace-nowrap cursor-pointer ${
                       settings.uiMode === 'easy'
-                        ? 'bg-[#D6AD60] text-[#0B1428]'
-                        : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                        ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                        : 'border-transparent text-slate-600 dark:text-slate-300 hover:bg-emerald-50 hover:text-emerald-700'
                     }`}
                   >
                     Easy Mode
@@ -1535,10 +1766,10 @@ export const SettingsView: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => updateSettings({ uiMode: 'advanced' })}
-                    className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-colors whitespace-nowrap cursor-pointer ${
+                    className={`px-3.5 py-1.5 min-h-[36px] rounded-lg text-xs font-bold border transition-colors whitespace-nowrap cursor-pointer ${
                       settings.uiMode !== 'easy'
-                        ? 'bg-[#087F8C] text-white'
-                        : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                        ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                        : 'border-transparent text-slate-600 dark:text-slate-300 hover:bg-emerald-50 hover:text-emerald-700'
                     }`}
                   >
                     Advanced

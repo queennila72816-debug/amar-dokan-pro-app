@@ -320,7 +320,7 @@ export const ReportsView: React.FC = () => {
       feedback.showSuccess('CSV Exported', 'Profit & Loss statement downloaded.');
     } else if (reportTab === 'products') {
       if (productSalesMap.length === 0) {
-        feedback.showInfo('Nothing to export', 'No product sales found in the selected period.');
+        feedback.showWarning('Nothing to export', 'No product sales found in the selected period.');
         return;
       }
       const rows = [
@@ -333,7 +333,7 @@ export const ReportsView: React.FC = () => {
       feedback.showSuccess('CSV Exported', `Exported ${productSalesMap.length} product rows.`);
     } else if (reportTab === 'expenses') {
       if (detailedReportExpenses.length === 0) {
-        feedback.showInfo('Nothing to export', 'No expense entries match the current filters.');
+        feedback.showWarning('Nothing to export', 'No expense entries match the current filters.');
         return;
       }
       const rows = [
@@ -377,7 +377,7 @@ export const ReportsView: React.FC = () => {
       feedback.showSuccess('CSV Exported', `Exported ${detailedReportExpenses.length} expense entries.`);
     } else if (reportTab === 'variants') {
       if (variantSalesList.length === 0) {
-        feedback.showInfo('Nothing to export', 'No variant sales found in the selected period.');
+        feedback.showWarning('Nothing to export', 'No variant sales found in the selected period.');
         return;
       }
       const rows = [
@@ -408,7 +408,7 @@ export const ReportsView: React.FC = () => {
       feedback.showSuccess('CSV Exported', 'Receivable & payable summary downloaded.');
     } else if (reportTab === 'below_floor') {
       if (filteredBelowFloorApprovals.length === 0) {
-        feedback.showInfo('Nothing to export', 'No below-floor approval logs found.');
+        feedback.showWarning('Nothing to export', 'No below-floor approval logs found.');
         return;
       }
       const rows = [
@@ -433,7 +433,7 @@ export const ReportsView: React.FC = () => {
       exportToCSV(`below-floor-sales-${Date.now()}`, rows);
       feedback.showSuccess('CSV Exported', `Exported ${filteredBelowFloorApprovals.length} approval records.`);
     } else {
-      feedback.showInfo('Switch Tab to Export', 'Select P&L, Products, Variants, Expenses, Dues, or Audit tab to export CSV.');
+      feedback.showWarning('Switch Tab to Export', 'Select P&L, Products, Variants, Expenses, Dues, or Audit tab to export CSV.');
     }
   };
 
@@ -710,48 +710,60 @@ export const ReportsView: React.FC = () => {
       <div className="flex flex-wrap items-center gap-1.5 border-b border-slate-200 pb-2 text-xs font-semibold">
         <button
           onClick={() => setReportTab('pnl')}
-          className={`px-3 py-1.5 rounded-lg transition-colors ${
-            reportTab === 'pnl' ? 'bg-slate-800 text-white' : 'text-slate-600 hover:bg-slate-100'
+          className={`px-3 py-1.5 min-h-[38px] rounded-lg border transition-colors cursor-pointer ${
+            reportTab === 'pnl'
+              ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+              : 'bg-white text-slate-700 border-slate-200 hover:bg-emerald-50 hover:border-emerald-300 hover:text-emerald-700'
           }`}
         >
           {'P&L Statement'}
         </button>
         <button
           onClick={() => setReportTab('products')}
-          className={`px-3 py-1.5 rounded-lg transition-colors ${
-            reportTab === 'products' ? 'bg-slate-800 text-white' : 'text-slate-600 hover:bg-slate-100'
+          className={`px-3 py-1.5 min-h-[38px] rounded-lg border transition-colors cursor-pointer ${
+            reportTab === 'products'
+              ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+              : 'bg-white text-slate-700 border-slate-200 hover:bg-emerald-50 hover:border-emerald-300 hover:text-emerald-700'
           }`}
         >
           {'Product-wise Sales'}
         </button>
         <button
           onClick={() => setReportTab('variants')}
-          className={`px-3 py-1.5 rounded-lg transition-colors ${
-            reportTab === 'variants' ? 'bg-purple-700 text-white font-bold' : 'text-slate-600 hover:bg-slate-100'
+          className={`px-3 py-1.5 min-h-[38px] rounded-lg border transition-colors cursor-pointer ${
+            reportTab === 'variants'
+              ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs font-bold'
+              : 'bg-white text-slate-700 border-slate-200 hover:bg-emerald-50 hover:border-emerald-300 hover:text-emerald-700'
           }`}
         >
           {'Size & Color Variants'}
         </button>
         <button
           onClick={() => setReportTab('expenses')}
-          className={`px-3 py-1.5 rounded-lg transition-colors ${
-            reportTab === 'expenses' ? 'bg-slate-800 text-white' : 'text-slate-600 hover:bg-slate-100'
+          className={`px-3 py-1.5 min-h-[38px] rounded-lg border transition-colors cursor-pointer ${
+            reportTab === 'expenses'
+              ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+              : 'bg-white text-slate-700 border-slate-200 hover:bg-emerald-50 hover:border-emerald-300 hover:text-emerald-700'
           }`}
         >
           {'Expense Breakdown'}
         </button>
         <button
           onClick={() => setReportTab('dues')}
-          className={`px-3 py-1.5 rounded-lg transition-colors ${
-            reportTab === 'dues' ? 'bg-slate-800 text-white' : 'text-slate-600 hover:bg-slate-100'
+          className={`px-3 py-1.5 min-h-[38px] rounded-lg border transition-colors cursor-pointer ${
+            reportTab === 'dues'
+              ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+              : 'bg-white text-slate-700 border-slate-200 hover:bg-emerald-50 hover:border-emerald-300 hover:text-emerald-700'
           }`}
         >
           {'Due & Balance Sheet'}
         </button>
         <button
           onClick={() => setReportTab('below_floor')}
-          className={`px-3 py-1.5 rounded-lg transition-colors inline-flex items-center gap-1.5 ${
-            reportTab === 'below_floor' ? 'bg-rose-700 text-white font-bold' : 'text-rose-700 hover:bg-rose-50'
+          className={`px-3 py-1.5 min-h-[38px] rounded-lg border transition-colors inline-flex items-center gap-1.5 cursor-pointer ${
+            reportTab === 'below_floor'
+              ? 'bg-rose-600 text-white border-rose-600 shadow-xs font-bold'
+              : 'bg-white text-rose-700 border-rose-200 hover:bg-rose-50'
           }`}
         >
           <ShieldAlert className="w-3.5 h-3.5" />

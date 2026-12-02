@@ -1,6 +1,27 @@
-import { Account, Branch, Customer, Expense, Product, Purchase, Sale, Supplier } from '../types';
+import {
+  Account,
+  Branch,
+  Customer,
+  Expense,
+  InstallmentAgreement,
+  InstallmentPaymentRecord,
+  Product,
+  Purchase,
+  Sale,
+  Supplier,
+} from '../types';
 
 export type DashboardTimeRange = 'today' | '7d' | '30d' | 'all';
+
+export interface InstallmentDashboardStats {
+  installmentSalesTotal: number;
+  installmentAgreementCount: number;
+  installmentCollectedTotal: number;
+  downPaymentsCollected: number;
+  installmentPaymentsCollected: number;
+  remainingInstallmentBalance: number;
+  activeAgreementsCount: number;
+}
 
 export interface DailyAnalyticsPoint {
   dateKey: string;
@@ -267,5 +288,57 @@ export function computeDashboardMetrics(params: {
     topSellingProducts,
     branchPerformance,
     dailySeries,
+  };
+}
+
+export function computeInstallmentDashboardStats(params: {
+  agreements: InstallmentAgreement[];
+  payments: InstallmentPaymentRecord[];
+  range: DashboardTimeRange;
+  now?: Date;
+}): InstallmentDashboardStats {
+  const { agreements, payments, range, now = new Date() } = params;
+
+  const scopedAgreements = agreements.filter(agr =>
+    isWithinRange(agr.agreementDate || agr.createdAt, range, now)
+  );
+  const postedPayments = payments.filter(p => p.status !== 'reversed');
+  const scopedPayments = postedPayments.filter(p =>
+    isWithinRange(p.paymentDate || p.createdAt, range, now)
+  );
+
+  const installmentSalesTotal = scopedAgreements.reduce(
+    (sum, agr) => sum + Math.max(0, Number(agr.totalPurchaseAmount || 0)),
+    0
+  );
+  const downPaymentsCollected = scopedAgreements.reduce(
+    (sum, agr) => sum + Math.max(0, Number(agr.downPayment || 0)),
+    0
+  );
+  const installmentPaymentsCollected = scopedPayments.reduce(
+    (sum, p) => sum + Math.max(0, Number(p.amount || 0)),
+    0
+  );
+  const installmentCollectedTotal = downPaymentsCollected + installmentPaymentsCollected;
+
+  // Remaining installment balance across active installment plans (plus scoped breakdown)
+  const activeAgreements = agreements.filter(
+    agr => agr.status !== 'paid' && Number(agr.remainingDue || 0) > 0.009
+  );
+  const remainingInstallmentBalance = activeAgreements.reduce(
+    (sum, agr) => sum + Math.max(0, Number(agr.remainingDue || 0)),
+    0
+  );
+
+  const round2 = (n: number) => Math.round(n * 100) / 100;
+
+  return {
+    installmentSalesTotal: round2(installmentSalesTotal),
+    installmentAgreementCount: scopedAgreements.length,
+    installmentCollectedTotal: round2(installmentCollectedTotal),
+    downPaymentsCollected: round2(downPaymentsCollected),
+    installmentPaymentsCollected: round2(installmentPaymentsCollected),
+    remainingInstallmentBalance: round2(remainingInstallmentBalance),
+    activeAgreementsCount: activeAgreements.length,
   };
 }

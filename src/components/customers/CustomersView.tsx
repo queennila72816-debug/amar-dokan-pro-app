@@ -516,10 +516,10 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ isAddModalOpen: pr
           <button
             type="button"
             onClick={() => setViewMode('directory')}
-            className={`group flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+            className={`group flex items-center gap-2 px-3.5 py-2 min-h-[40px] rounded-lg text-xs font-bold border transition-colors cursor-pointer ${
               viewMode === 'directory'
-                ? 'bg-[#101B3F] text-white shadow-xs'
-                : 'text-slate-600 hover:bg-slate-100'
+                ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                : 'bg-white text-slate-700 border-slate-200 hover:bg-emerald-50 hover:border-emerald-300 hover:text-emerald-700'
             }`}
           >
             <Module2DIcon moduleId="customers" size="action" />
@@ -528,10 +528,10 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ isAddModalOpen: pr
           <button
             type="button"
             onClick={() => setViewMode('due_management')}
-            className={`group flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+            className={`group flex items-center gap-2 px-3.5 py-2 min-h-[40px] rounded-lg text-xs font-bold border transition-colors cursor-pointer ${
               viewMode === 'due_management'
-                ? 'bg-[#101B3F] text-white shadow-xs'
-                : 'text-slate-600 hover:bg-slate-100'
+                ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                : 'bg-white text-slate-700 border-slate-200 hover:bg-emerald-50 hover:border-emerald-300 hover:text-emerald-700'
             }`}
           >
             <Module2DIcon moduleId="due-management" size="action" />

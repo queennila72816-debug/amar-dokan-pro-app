@@ -5,12 +5,12 @@ import { formatCurrency, formatDate } from '../../utils/formatters';
 import { getShopLogo } from '../../utils/printEngine';
 import {
   computeDashboardMetrics,
+  computeInstallmentDashboardStats,
   DailyAnalyticsPoint,
   DashboardTimeRange,
 } from '../../utils/dashboardMetrics';
 import {
-  buildUnifiedDueReceivables,
-  computeDueSummaryMetrics,
+  computeDashboardDueSummary,
   getLocalIsoDate,
 } from '../../utils/dueManagementUtils';
 import { Module2DIcon } from '../icons/Protiva2DIcons';
@@ -37,11 +37,6 @@ import {
 
 interface DashboardViewProps {
   onNavigate: (tab: string) => void;
-  onOpenPOS: () => void;
-  onOpenAddProduct: () => void;
-  onOpenAddCustomer: () => void;
-  onOpenNewPurchase: () => void;
-  onOpenAddExpense: () => void;
 }
 
 const RANGE_OPTIONS: { id: DashboardTimeRange; label: string }[] = [
@@ -53,11 +48,6 @@ const RANGE_OPTIONS: { id: DashboardTimeRange; label: string }[] = [
 
 export const DashboardView: React.FC<DashboardViewProps> = ({
   onNavigate,
-  onOpenPOS,
-  onOpenAddProduct,
-  onOpenAddCustomer,
-  onOpenNewPurchase,
-  onOpenAddExpense,
 }) => {
   const {
     settings,
@@ -74,6 +64,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     currentUserRole,
     hasPermission,
     installmentAgreements,
+    installmentPayments,
   } = useApp();
 
   const [timeRange, setTimeRange] = useState<DashboardTimeRange>('today');
@@ -105,15 +96,26 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     [sales, purchases, expenses, products, customers, suppliers, accounts, branches, timeRange, chartDays]
   );
 
-  const dueAlertMetrics = useMemo(() => {
-    const unified = buildUnifiedDueReceivables({
-      sales,
-      installmentAgreements,
-      customers,
-      todayIso: getLocalIsoDate(),
-    });
-    return computeDueSummaryMetrics(unified);
-  }, [sales, installmentAgreements, customers]);
+  const dueAlertMetrics = useMemo(
+    () =>
+      computeDashboardDueSummary({
+        sales,
+        installmentAgreements,
+        customers,
+        todayIso: getLocalIsoDate(),
+      }),
+    [sales, installmentAgreements, customers]
+  );
+
+  const installmentKpis = useMemo(
+    () =>
+      computeInstallmentDashboardStats({
+        agreements: installmentAgreements,
+        payments: installmentPayments,
+        range: timeRange,
+      }),
+    [installmentAgreements, installmentPayments, timeRange]
+  );
 
   // Unified recent transactions strictly from real sales, purchases, expenses, and account transactions
   const recentTransactions = useMemo(() => {
@@ -220,24 +222,27 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
   return (
     <div className="space-y-6">
-      {/* Top Executive Banner / Business Identity Header */}
-      <div className="adp-card p-5 md:p-6 flex flex-col xl:flex-row xl:items-center justify-between gap-4">
-        <div className="flex items-start gap-3.5 min-w-0">
+      {/* Top Executive Store Identity Header */}
+      <div
+        data-testid="dashboard-store-header"
+        className="adp-card p-5 md:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+      >
+        <div className="flex items-start sm:items-center gap-4 min-w-0">
           {shopLogo ? (
-            <div className="w-12 h-12 rounded-[12px] border border-[#E2E8F0] dark:border-[#243B70] bg-[#F5F7FC] dark:bg-[#0D1736] flex items-center justify-center overflow-hidden shrink-0">
-              <img src={shopLogo} alt={biz.shopName} className="max-w-full max-h-full object-contain p-1" />
+            <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-[14px] border border-[#E2E8F0] dark:border-[#243B70] bg-[#F5F7FC] dark:bg-[#0D1736] flex items-center justify-center overflow-hidden shrink-0 shadow-xs">
+              <img src={shopLogo} alt={biz.shopName} className="max-w-full max-h-full object-contain p-1.5" />
             </div>
           ) : (
-            <Module2DIcon moduleId="store-info" size={44} className="rounded-[12px] shadow-xs" />
+            <Module2DIcon moduleId="store-info" size={52} className="rounded-[14px] shadow-xs" />
           )}
 
-          <div className="min-w-0">
+          <div className="min-w-0 space-y-1">
             <div className="flex items-center gap-2 flex-wrap">
-              <h1 className="text-xl md:text-2xl font-bold text-[#172033] dark:text-white tracking-tight truncate">
+              <h1 className="text-xl sm:text-2xl font-extrabold text-[#172033] dark:text-white tracking-tight">
                 {biz.shopName}
               </h1>
               {biz.branchName && (
-                <span className="text-[11px] font-semibold text-[#087F8C] dark:text-[#5EEAD4] bg-[#087F8C]/10 border border-[#087F8C]/25 px-2.5 py-0.5 rounded-[8px]">
+                <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 bg-emerald-500/10 border border-emerald-500/25 px-2.5 py-0.5 rounded-[8px]">
                   {biz.branchName}
                 </span>
               )}
@@ -247,74 +252,33 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 </span>
               )}
             </div>
-            {(biz.tagline || biz.address || biz.mobile || biz.vatRegistrationNo) && (
-              <p className="text-xs text-[#64748B] dark:text-slate-400 mt-0.5 truncate">
-                {[
-                  biz.tagline,
-                  biz.address,
-                  biz.mobile ? `Tel: ${biz.mobile}` : '',
-                  biz.vatRegistrationNo ? `BIN: ${biz.vatRegistrationNo}` : '',
-                ]
-                  .filter(Boolean)
-                  .join(' · ')}
+
+            {biz.tagline && (
+              <p className="text-xs font-medium text-[#475569] dark:text-slate-300">
+                {biz.tagline}
               </p>
             )}
-            <p className="text-xs text-[#64748B] dark:text-slate-400 mt-1">
-              {`Today: ${formatDate(new Date().toISOString(), 'en')} · Live Financial & Inventory Intelligence`}
-            </p>
-          </div>
-        </div>
 
-        {/* Quick Action Shortcut Buttons */}
-        <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
-          <button
-            onClick={onOpenPOS}
-            title="Open Point of Sale terminal"
-            className="group flex items-center justify-center sm:justify-start gap-2 px-3.5 py-2.5 sm:py-2 min-h-[42px] sm:min-h-0 text-xs font-bold text-white bg-[#087F8C] bg-gradient-to-r from-[#087F8C] to-[#10B981] hover:brightness-110 active:scale-95 rounded-[10px] shadow-sm shadow-[#087F8C]/25 transition-all cursor-pointer"
-          >
-            <Module2DIcon moduleId="pos" size="action" />
-            <span>New Sale</span>
-          </button>
-          <button
-            onClick={onOpenNewPurchase}
-            title="Record a new supplier purchase order"
-            className="group flex items-center gap-2 px-3 py-2 text-xs font-semibold text-[#4169E1] dark:text-[#93C5FD] bg-[#4169E1]/10 hover:bg-[#4169E1]/15 active:scale-95 rounded-[10px] border border-[#4169E1]/25 transition-all cursor-pointer"
-          >
-            <Module2DIcon moduleId="purchases" size="action" />
-            <span>Purchase</span>
-          </button>
-          <button
-            onClick={() => onNavigate('pricing-calculator')}
-            title="Open Smart Price Calculator"
-            className="group flex items-center gap-2 px-3 py-2 text-xs font-semibold text-[#087F8C] dark:text-[#5EEAD4] bg-[#087F8C]/10 hover:bg-[#087F8C]/15 active:scale-95 rounded-[10px] border border-[#087F8C]/25 transition-all cursor-pointer"
-          >
-            <Module2DIcon moduleId="pricing-calculator" size="action" />
-            <span>Price Calculator</span>
-          </button>
-          <button
-            onClick={onOpenAddProduct}
-            title="Add a new product to catalog"
-            className="group flex items-center gap-2 px-3 py-2 text-xs font-semibold text-[#6366F1] dark:text-[#A5B4FC] bg-[#6366F1]/10 hover:bg-[#6366F1]/15 active:scale-95 rounded-[10px] border border-[#6366F1]/25 transition-all cursor-pointer"
-          >
-            <Module2DIcon moduleId="products" size="action" />
-            <span>Add Product</span>
-          </button>
-          <button
-            onClick={onOpenAddCustomer}
-            title="Add a new customer account"
-            className="group flex items-center gap-2 px-3 py-2 text-xs font-semibold text-[#06B6D4] dark:text-[#67E8F9] bg-[#06B6D4]/10 hover:bg-[#06B6D4]/15 active:scale-95 rounded-[10px] border border-[#06B6D4]/25 transition-all cursor-pointer"
-          >
-            <Module2DIcon moduleId="customers" size="action" />
-            <span>Customer</span>
-          </button>
-          <button
-            onClick={onOpenAddExpense}
-            title="Record an operating expense"
-            className="group flex items-center gap-2 px-3 py-2 text-xs font-semibold text-[#F06464] dark:text-[#FCA5A5] bg-[#F06464]/10 hover:bg-[#F06464]/15 active:scale-95 rounded-[10px] border border-[#F06464]/25 transition-all cursor-pointer"
-          >
-            <Module2DIcon moduleId="accounts" size="action" />
-            <span>Expense</span>
-          </button>
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[#64748B] dark:text-slate-300">
+              {biz.address && (
+                <span className="inline-flex items-start gap-1.5 leading-snug">
+                  <Building2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+                  <span>{biz.address}</span>
+                </span>
+              )}
+              {biz.mobile && (
+                <span className="inline-flex items-center gap-1.5 font-mono-num font-semibold text-[#172033] dark:text-slate-200 whitespace-nowrap">
+                  <Store className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                  <span>{biz.mobile}</span>
+                </span>
+              )}
+              {biz.vatRegistrationNo && (
+                <span className="font-mono text-[11px] text-[#64748B] dark:text-slate-400 whitespace-nowrap">
+                  BIN: {biz.vatRegistrationNo}
+                </span>
+              )}
+            </div>
+          </div>
         </div>
       </div>
 
@@ -325,17 +289,17 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             Executive KPIs ({rangeLabel})
           </span>
         </div>
-        <div className="inline-flex flex-wrap items-center p-1 rounded-[10px] bg-white dark:bg-[#101B35] border border-[#E2E8F0] dark:border-[#1F3158] shadow-2xs">
+        <div className="inline-flex flex-wrap items-center gap-1 p-1 rounded-[10px] bg-white dark:bg-[#101B35] border border-[#E2E8F0] dark:border-[#1F3158] shadow-2xs">
           {RANGE_OPTIONS.map(opt => (
             <button
               key={opt.id}
               type="button"
               onClick={() => setTimeRange(opt.id)}
               title={`Show KPIs for ${opt.label}`}
-              className={`px-3 py-1 rounded-[8px] text-xs font-semibold active:scale-95 transition-all cursor-pointer ${
+              className={`px-3 py-1.5 min-h-[36px] rounded-[8px] text-xs font-semibold active:scale-95 transition-all cursor-pointer border ${
                 timeRange === opt.id
-                  ? 'bg-[#101B35] dark:bg-[#D6AD60] text-white dark:text-[#0B1428] shadow-xs'
-                  : 'text-[#64748B] dark:text-slate-400 hover:text-[#172033] dark:hover:text-white'
+                  ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                  : 'border-transparent text-slate-600 dark:text-slate-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 hover:text-emerald-700 dark:hover:text-emerald-300'
               }`}
             >
               {opt.label}
@@ -467,6 +431,69 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </button>
       </div>
 
+      {/* Installment Sales Financial KPIs */}
+      <div
+        data-testid="dashboard-installment-kpis"
+        className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3.5"
+      >
+        <button
+          type="button"
+          onClick={() => onNavigate('installments')}
+          className="adp-card p-4 text-left hover:border-emerald-400 dark:hover:border-emerald-600 transition-all cursor-pointer flex items-center justify-between gap-3"
+        >
+          <div className="min-w-0">
+            <div className="text-[11px] font-bold uppercase tracking-wider text-[#64748B] dark:text-slate-400">
+              Total Installment Sales ({rangeLabel})
+            </div>
+            <div className="mt-1 text-lg sm:text-xl font-extrabold font-mono-num text-[#172033] dark:text-white">
+              {formatCurrency(installmentKpis.installmentSalesTotal, lang)}
+            </div>
+            <div className="mt-0.5 text-[11px] text-[#64748B] dark:text-slate-400">
+              {installmentKpis.installmentAgreementCount} agreement{installmentKpis.installmentAgreementCount === 1 ? '' : 's'} · {rangeLabel}
+            </div>
+          </div>
+          <Module2DIcon moduleId="installments" size={38} />
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onNavigate('installments')}
+          className="adp-card p-4 text-left hover:border-emerald-400 dark:hover:border-emerald-600 transition-all cursor-pointer flex items-center justify-between gap-3"
+        >
+          <div className="min-w-0">
+            <div className="text-[11px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
+              Total Installment Collected ({rangeLabel})
+            </div>
+            <div className="mt-1 text-lg sm:text-xl font-extrabold font-mono-num text-emerald-700 dark:text-emerald-300">
+              {formatCurrency(installmentKpis.installmentCollectedTotal, lang)}
+            </div>
+            <div className="mt-0.5 text-[11px] text-[#64748B] dark:text-slate-400">
+              Down payments + EMI collections
+            </div>
+          </div>
+          <Module2DIcon moduleId="accounts" size={38} />
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onNavigate('installments')}
+          className="adp-card p-4 text-left hover:border-amber-400 dark:hover:border-amber-500 transition-all cursor-pointer flex items-center justify-between gap-3"
+        >
+          <div className="min-w-0">
+            <div className="text-[11px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-400">
+              Remaining Installment Balance
+            </div>
+            <div className="mt-1 text-lg sm:text-xl font-extrabold font-mono-num text-amber-700 dark:text-amber-300">
+              {formatCurrency(installmentKpis.remainingInstallmentBalance, lang)}
+            </div>
+            <div className="mt-0.5 text-[11px] text-[#64748B] dark:text-slate-400">
+              {installmentKpis.activeAgreementsCount} active plan{installmentKpis.activeAgreementsCount === 1 ? '' : 's'} open
+            </div>
+          </div>
+          <Module2DIcon moduleId="due-management" size={38} />
+        </button>
+      </div>
+
       {/* Critical Alerts (Loss-Making Pricing & Stock Alerts) */}
       {(metrics.lossMakingProducts.length > 0 ||
         metrics.lowStockProducts.length > 0 ||
@@ -575,16 +602,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </div>
           </div>
 
-          <div className="inline-flex items-center p-1 rounded-[10px] bg-[#F1F4F9] dark:bg-[#0B1428] border border-[#E2E8F0] dark:border-[#1F3158]">
+          <div className="inline-flex items-center gap-1 p-1 rounded-[10px] bg-[#F1F4F9] dark:bg-[#0B1428] border border-[#E2E8F0] dark:border-[#1F3158]">
             {([7, 14, 30] as const).map(days => (
               <button
                 key={days}
                 type="button"
                 onClick={() => setChartDays(days)}
-                className={`px-2.5 py-1 rounded-[7px] text-[11px] font-semibold transition-all cursor-pointer ${
+                className={`px-2.5 py-1 rounded-[7px] text-[11px] font-semibold transition-all cursor-pointer border ${
                   chartDays === days
-                    ? 'bg-[#087F8C] text-white shadow-2xs'
-                    : 'text-[#64748B] dark:text-slate-400 hover:text-[#172033] dark:hover:text-white'
+                    ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                    : 'border-transparent text-[#64748B] dark:text-slate-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 hover:text-emerald-700 dark:hover:text-emerald-300'
                 }`}
               >
                 {days}D

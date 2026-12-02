@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { Suspense, useState, useEffect, useRef } from 'react';
 import { AppProvider, useApp } from './context/AppContext';
 import { ThemeProvider } from './context/ThemeContext';
 import { ActionFeedbackProvider } from './context/ActionFeedbackContext';
@@ -11,34 +11,35 @@ import { resolveTabletLayoutClasses } from './components/layout/TabletLayout';
 import { resolveDesktopLayoutClasses } from './components/layout/DesktopLayout';
 import { DeviceLayoutProvider, useDeviceLayout } from './hooks/useDeviceLayout';
 import { DashboardView } from './components/dashboard/DashboardView';
-import { POSView } from './components/pos/POSView';
-import { SalesHistoryView } from './components/sales/SalesHistoryView';
-import { ProductsView } from './components/products/ProductsView';
-import { InventoryView } from './components/inventory/InventoryView';
-import { PurchasesView } from './components/purchases/PurchasesView';
-import { CustomersView } from './components/customers/CustomersView';
-import { SuppliersView } from './components/suppliers/SuppliersView';
-import { AccountsView } from './components/accounts/AccountsView';
-import { ReportsView } from './components/reports/ReportsView';
-import { EmployeesView } from './components/employees/EmployeesView';
-import { BranchesView } from './components/branches/BranchesView';
-import { SettingsView } from './components/settings/SettingsView';
-import { SellerManagementView } from './components/sellers/SellerManagementView';
 import { SellerDashboardView } from './components/dashboard/SellerDashboardView';
-import { BusinessSetupWizard } from './components/setup/BusinessSetupWizard';
-import { SmartPricingCalculatorView } from './components/pricing/SmartPricingCalculatorView';
-import { BarcodeLabelStudio } from './components/barcodes/BarcodeLabelStudio';
-import { ScannerView } from './components/scanner/ScannerView';
-import { ProductCatalogView } from './components/catalog/ProductCatalogView';
-import { ExchangeReturnView } from './components/returns/ExchangeReturnView';
-import { SmartReorderView } from './components/inventory/SmartReorderView';
-import { ComboOffersView } from './components/combos/ComboOffersView';
-import { UserStaffManagementView } from './components/users/UserStaffManagementView';
-import { SuperAdminDashboardView } from './components/platform/SuperAdminDashboardView';
-import { BillingSubscriptionView } from './components/billing/BillingSubscriptionView';
-import { InstallmentsView } from './components/installments/InstallmentsView';
 import { AuthModal } from './components/auth/AuthModal';
 import { OfflineSyncModal } from './components/sync/OfflineSyncModal';
+
+const POSView = React.lazy(() => import('./components/pos/POSView').then(m => ({ default: m.POSView })));
+const SalesHistoryView = React.lazy(() => import('./components/sales/SalesHistoryView').then(m => ({ default: m.SalesHistoryView })));
+const ProductsView = React.lazy(() => import('./components/products/ProductsView').then(m => ({ default: m.ProductsView })));
+const InventoryView = React.lazy(() => import('./components/inventory/InventoryView').then(m => ({ default: m.InventoryView })));
+const PurchasesView = React.lazy(() => import('./components/purchases/PurchasesView').then(m => ({ default: m.PurchasesView })));
+const CustomersView = React.lazy(() => import('./components/customers/CustomersView').then(m => ({ default: m.CustomersView })));
+const SuppliersView = React.lazy(() => import('./components/suppliers/SuppliersView').then(m => ({ default: m.SuppliersView })));
+const AccountsView = React.lazy(() => import('./components/accounts/AccountsView').then(m => ({ default: m.AccountsView })));
+const ReportsView = React.lazy(() => import('./components/reports/ReportsView').then(m => ({ default: m.ReportsView })));
+const EmployeesView = React.lazy(() => import('./components/employees/EmployeesView').then(m => ({ default: m.EmployeesView })));
+const BranchesView = React.lazy(() => import('./components/branches/BranchesView').then(m => ({ default: m.BranchesView })));
+const SettingsView = React.lazy(() => import('./components/settings/SettingsView').then(m => ({ default: m.SettingsView })));
+const SellerManagementView = React.lazy(() => import('./components/sellers/SellerManagementView').then(m => ({ default: m.SellerManagementView })));
+const BusinessSetupWizard = React.lazy(() => import('./components/setup/BusinessSetupWizard').then(m => ({ default: m.BusinessSetupWizard })));
+const SmartPricingCalculatorView = React.lazy(() => import('./components/pricing/SmartPricingCalculatorView').then(m => ({ default: m.SmartPricingCalculatorView })));
+const BarcodeLabelStudio = React.lazy(() => import('./components/barcodes/BarcodeLabelStudio').then(m => ({ default: m.BarcodeLabelStudio })));
+const ScannerView = React.lazy(() => import('./components/scanner/ScannerView').then(m => ({ default: m.ScannerView })));
+const ProductCatalogView = React.lazy(() => import('./components/catalog/ProductCatalogView').then(m => ({ default: m.ProductCatalogView })));
+const ExchangeReturnView = React.lazy(() => import('./components/returns/ExchangeReturnView').then(m => ({ default: m.ExchangeReturnView })));
+const SmartReorderView = React.lazy(() => import('./components/inventory/SmartReorderView').then(m => ({ default: m.SmartReorderView })));
+const ComboOffersView = React.lazy(() => import('./components/combos/ComboOffersView').then(m => ({ default: m.ComboOffersView })));
+const UserStaffManagementView = React.lazy(() => import('./components/users/UserStaffManagementView').then(m => ({ default: m.UserStaffManagementView })));
+const SuperAdminDashboardView = React.lazy(() => import('./components/platform/SuperAdminDashboardView').then(m => ({ default: m.SuperAdminDashboardView })));
+const BillingSubscriptionView = React.lazy(() => import('./components/billing/BillingSubscriptionView').then(m => ({ default: m.BillingSubscriptionView })));
+const InstallmentsView = React.lazy(() => import('./components/installments/InstallmentsView').then(m => ({ default: m.InstallmentsView })));
 import { isSupabaseConfigured, supabase } from './lib/supabase';
 import { APP_IDENTITY } from './config/appIdentity';
 import { isSalesmanOrCashierRole, LegacyAppModule, normalizeRoleKey } from './utils/rbacDefaults';
@@ -80,6 +81,13 @@ const TAB_TO_MODULE_MAP: Record<string, LegacyAppModule> = {
   installments: 'installments',
   billing: 'billing',
 };
+
+const RouteModuleFallback: React.FC = () => (
+  <div className="adp-card p-8 flex flex-col items-center justify-center min-h-[260px] gap-2.5 text-slate-600 dark:text-slate-300">
+    <Loader2 className="w-6 h-6 animate-spin text-emerald-600" />
+    <span className="text-xs font-semibold">Loading module...</span>
+  </div>
+);
 
 const MainLayout: React.FC = () => {
   const {
@@ -313,14 +321,16 @@ const MainLayout: React.FC = () => {
   // Create additional business flow triggered from Header, Billing, or Platform Console
   if (createNewBusinessModalOpen && (isAuthenticatedAdmin || isPlatformAdmin)) {
     return (
-      <BusinessSetupWizard
-        mode="additional"
-        onCompleted={() => {
-          setCreateNewBusinessModalOpen(false);
-          setActiveTab('dashboard');
-        }}
-        onCancel={() => setCreateNewBusinessModalOpen(false)}
-      />
+      <Suspense fallback={<RouteModuleFallback />}>
+        <BusinessSetupWizard
+          mode="additional"
+          onCompleted={() => {
+            setCreateNewBusinessModalOpen(false);
+            setActiveTab('dashboard');
+          }}
+          onCancel={() => setCreateNewBusinessModalOpen(false)}
+        />
+      </Suspense>
     );
   }
 
@@ -350,7 +360,11 @@ const MainLayout: React.FC = () => {
         </div>
       );
     }
-    return <BusinessSetupWizard onCompleted={() => setActiveTab('dashboard')} />;
+    return (
+      <Suspense fallback={<RouteModuleFallback />}>
+        <BusinessSetupWizard onCompleted={() => setActiveTab('dashboard')} />
+      </Suspense>
+    );
   }
 
   const renderContent = () => {
@@ -374,28 +388,7 @@ const MainLayout: React.FC = () => {
         if (isSalesmanOrCashierRole(currentUserRole)) {
           return <SellerDashboardView onOpenPOS={() => handleTabChange('pos')} />;
         }
-        return (
-          <DashboardView
-            onNavigate={handleTabChange}
-            onOpenPOS={() => handleTabChange('pos')}
-            onOpenAddProduct={() => {
-              handleTabChange('products');
-              setIsAddProductOpen(true);
-            }}
-            onOpenAddCustomer={() => {
-              handleTabChange('customers');
-              setIsAddCustomerOpen(true);
-            }}
-            onOpenNewPurchase={() => {
-              handleTabChange('purchases');
-              setIsNewPurchaseOpen(true);
-            }}
-            onOpenAddExpense={() => {
-              handleTabChange('accounts');
-              setIsAddExpenseOpen(true);
-            }}
-          />
-        );
+        return <DashboardView onNavigate={handleTabChange} />;
 
       case 'pos':
         return <POSView />;
@@ -511,28 +504,7 @@ const MainLayout: React.FC = () => {
         if (isSalesmanOrCashierRole(currentUserRole)) {
           return <SellerDashboardView onOpenPOS={() => handleTabChange('pos')} />;
         }
-        return (
-          <DashboardView
-            onNavigate={handleTabChange}
-            onOpenPOS={() => handleTabChange('pos')}
-            onOpenAddProduct={() => {
-              handleTabChange('products');
-              setIsAddProductOpen(true);
-            }}
-            onOpenAddCustomer={() => {
-              handleTabChange('customers');
-              setIsAddCustomerOpen(true);
-            }}
-            onOpenNewPurchase={() => {
-              handleTabChange('purchases');
-              setIsNewPurchaseOpen(true);
-            }}
-            onOpenAddExpense={() => {
-              handleTabChange('accounts');
-              setIsAddExpenseOpen(true);
-            }}
-          />
-        );
+        return <DashboardView onNavigate={handleTabChange} />;
     }
   };
 
@@ -580,7 +552,9 @@ const MainLayout: React.FC = () => {
         >
           <div className={adaptiveShell.containerClass}>
             {platformViewActive && isPlatformAdmin ? (
-              <SuperAdminDashboardView />
+              <Suspense fallback={<RouteModuleFallback />}>
+                <SuperAdminDashboardView />
+              </Suspense>
             ) : (
               <>
               {businessStatusBanner && (
@@ -684,7 +658,9 @@ const MainLayout: React.FC = () => {
                   </button>
                 </div>
               )}
-              {renderContent()}
+              <Suspense fallback={<RouteModuleFallback />}>
+                {renderContent()}
+              </Suspense>
               </>
             )}
           </div>

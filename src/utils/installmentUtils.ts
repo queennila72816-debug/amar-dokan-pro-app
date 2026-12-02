@@ -395,3 +395,65 @@ export async function compressKycImageFile(
   });
 }
 
+export const INSTALLMENT_SLIP_A4_WIDTH_PX = 794; // 210mm @ 96dpi
+export const INSTALLMENT_SLIP_A4_HEIGHT_PX = 1123; // 297mm @ 96dpi
+export const INSTALLMENT_SLIP_MIN_ZOOM = 0.25;
+export const INSTALLMENT_SLIP_MAX_ZOOM = 1.5;
+
+export interface SlipPreviewLayoutMetrics {
+  fitScale: number;
+  effectiveScale: number;
+  scaledWidthPx: number;
+  scaledHeightPx: number;
+  docWidthPx: number;
+  docHeightPx: number;
+  isHorizontallyScrollable: boolean;
+}
+
+export function computeSlipPreviewLayoutMetrics(params: {
+  containerWidthPx: number;
+  horizontalPaddingPx?: number;
+  docHeightPx?: number;
+  manualZoom?: number | null;
+  fitToScreen?: boolean;
+  maxFitScale?: number;
+}): SlipPreviewLayoutMetrics {
+  const {
+    containerWidthPx,
+    horizontalPaddingPx = 24,
+    docHeightPx = INSTALLMENT_SLIP_A4_HEIGHT_PX,
+    manualZoom = null,
+    fitToScreen = true,
+    maxFitScale = 0.95,
+  } = params;
+
+  const safeDocHeight = Math.max(
+    INSTALLMENT_SLIP_A4_HEIGHT_PX,
+    Math.ceil(Number(docHeightPx) || INSTALLMENT_SLIP_A4_HEIGHT_PX)
+  );
+  const availableWidth = Math.max(180, (Number(containerWidthPx) || 360) - horizontalPaddingPx);
+  const rawFit = availableWidth / INSTALLMENT_SLIP_A4_WIDTH_PX;
+  const fitScale = Math.max(
+    INSTALLMENT_SLIP_MIN_ZOOM,
+    Math.min(maxFitScale, Number(rawFit.toFixed(4)))
+  );
+
+  const clampedManual =
+    typeof manualZoom === 'number' && Number.isFinite(manualZoom)
+      ? Math.max(INSTALLMENT_SLIP_MIN_ZOOM, Math.min(INSTALLMENT_SLIP_MAX_ZOOM, manualZoom))
+      : fitScale;
+
+  const effectiveScale = fitToScreen ? fitScale : Number(clampedManual.toFixed(4));
+  const scaledWidthPx = Math.round(INSTALLMENT_SLIP_A4_WIDTH_PX * effectiveScale);
+  const scaledHeightPx = Math.round(safeDocHeight * effectiveScale);
+
+  return {
+    fitScale,
+    effectiveScale,
+    scaledWidthPx,
+    scaledHeightPx,
+    docWidthPx: INSTALLMENT_SLIP_A4_WIDTH_PX,
+    docHeightPx: safeDocHeight,
+    isHorizontallyScrollable: scaledWidthPx > availableWidth + 1,
+  };
+}

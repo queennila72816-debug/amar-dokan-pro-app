@@ -98,7 +98,6 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
         setPrintError(msg);
         feedback.showError('Invoice Print Failed', msg, { onRetry: handlePrint });
       } else if (res.opened) {
-        feedback.showInfo('Print dialog opened', `Invoice ${sale.invoiceNumber}`, 'invoice_print_dialog');
         speakVoiceEvent('invoice_created');
       }
     } catch (err: any) {
@@ -114,7 +113,6 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
     setPrintError(null);
     const payload = previewInvoice(sale, settings, format, activeBranch);
     setPreviewPayload(payload);
-    feedback.showInfo('Preview ready', `Invoice ${sale.invoiceNumber} (${format.toUpperCase()})`, 'invoice_preview');
     speakVoiceEvent('invoice_created');
   };
 
@@ -153,7 +151,6 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
     const ok = await copyTextSafely(text);
     if (ok) {
       setCopied(true);
-      feedback.showSuccess('Invoice summary copied', `Copied ${sale.invoiceNumber} to clipboard`);
       setTimeout(() => setCopied(false), 2000);
     } else {
       feedback.showWarning('Copy failed', 'Unable to access clipboard. Please copy manually.');

@@ -1,22 +1,14 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../../context/AppContext';
-import { useTheme } from '../../context/ThemeContext';
-import { useActionFeedback } from '../../context/ActionFeedbackContext';
 import { DeviceType, useDeviceLayout } from '../../hooks/useDeviceLayout';
 import { getNavItemById } from '../../config/navigation';
-import { UserRole } from '../../types';
-import { normalizeRoleKey, roleKeyToLegacyUserRole } from '../../utils/rbacDefaults';
+import { normalizeRoleKey } from '../../utils/rbacDefaults';
 import { APP_IDENTITY } from '../../config/appIdentity';
 import { PWAInstallButton } from '../common/PWAInstallButton';
 import { Module2DIcon } from '../icons/Protiva2DIcons';
 import {
   Store,
-  Globe,
-  Shield,
   LogOut,
-  Lock,
-  Sun,
-  Moon,
   Menu,
   X,
   ChevronRight,
@@ -47,12 +39,7 @@ export const Header: React.FC<HeaderProps> = ({
   layoutMode,
 }) => {
   const {
-    settings,
-    updateSettings,
     currentUserRole,
-    setCurrentUserRole,
-    isAuthenticatedAdmin,
-    roles,
     activeRoleDefinition,
     currentEmployee,
     hasPermission,
@@ -84,8 +71,6 @@ export const Header: React.FC<HeaderProps> = ({
   const isTablet = mode === 'tablet';
   const isDesktop = mode === 'desktop';
 
-  const { theme, toggleTheme } = useTheme();
-  const feedback = useActionFeedback();
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const notifRef = useRef<HTMLDivElement>(null);
@@ -99,7 +84,7 @@ export const Header: React.FC<HeaderProps> = ({
     user?.email?.split('@')[0] ||
     (normalizedRole === 'super_admin' ? 'Store Admin' : activeRoleDefinition?.name || 'Staff');
   const displayRoleLabel =
-    activeRoleDefinition?.name || (normalizedRole === 'super_admin' ? 'Super Admin' : currentUserRole);
+    activeRoleDefinition?.name || (normalizedRole === 'super_admin' ? 'Admin' : currentUserRole);
 
   const activeNavMeta = getNavItemById(activeTab);
 
@@ -176,21 +161,6 @@ export const Header: React.FC<HeaderProps> = ({
 
   const handleBranchChange = (nextId: string) => {
     setActiveBranchId(nextId);
-    const branchName = branches.find(b => b.id === nextId)?.name;
-    if (branchName) {
-      feedback.showInfo('Branch Switched', `Active branch: ${branchName}`, 'header_branch');
-    }
-  };
-
-  const handleLanguageChange = (langCode: 'en' | 'bn') => {
-    updateSettings({ language: langCode });
-    feedback.showInfo('Language Updated', langCode === 'bn' ? 'Switched to বাংলা' : 'Switched to English', 'header_lang');
-  };
-
-  const handleThemeToggle = () => {
-    const nextMode = theme === 'dark' ? 'Light Mode' : 'Dark Mode';
-    toggleTheme();
-    feedback.showInfo('Theme Updated', `Switched to ${nextMode}`, 'header_theme');
   };
 
   const syncLabel =
@@ -237,8 +207,8 @@ export const Header: React.FC<HeaderProps> = ({
           : 'min-h-16 px-5 py-1.5 gap-2.5'
       } shrink-0 bg-[#101B3F] text-white border-b border-[#FF9D32]/30 flex flex-nowrap items-center justify-between sticky top-0 z-40 select-none shadow-sm no-print`}
     >
-      {/* Zone 1: Navigation Drawer Trigger (Mobile/Tablet) & Brand Identity */}
-      <div className="flex items-center gap-2 min-w-0 shrink">
+      {/* Zone 1: Navigation Drawer Trigger (Mobile/Tablet), Brand Identity & Branch */}
+      <div className="flex items-center gap-2 min-w-0 shrink-0">
         {onToggleSidebar && !isDesktop && (
           <button
             type="button"
@@ -281,11 +251,11 @@ export const Header: React.FC<HeaderProps> = ({
               {APP_IDENTITY.name}
             </span>
             {isMobile ? (
-              <span className="text-[10px] font-semibold text-[#FF9D32] truncate max-w-[100px] leading-tight">
+              <span className="text-[10px] font-semibold text-[#FF9D32] truncate max-w-[92px] leading-tight">
                 {platformViewActive ? 'Platform' : activeNavMeta?.shortLabel || 'Home'}
               </span>
             ) : isTablet ? (
-              <span className="text-[10px] font-semibold text-[#FF9D32] truncate max-w-[150px] leading-tight">
+              <span className="text-[10px] font-semibold text-[#FF9D32] truncate max-w-[140px] leading-tight">
                 {platformViewActive ? 'Platform Console' : activeNavMeta?.label || APP_IDENTITY.subtitle}
               </span>
             ) : (
@@ -295,15 +265,12 @@ export const Header: React.FC<HeaderProps> = ({
             )}
           </div>
         </button>
-      </div>
 
-      {/* Zone 2: Branch, Active Plan, Role & Always-Accessible Language Selector */}
-      <div className="flex items-center gap-1.5 xl:gap-2 min-w-0 shrink-0">
+        {/* Active Branch Selector & Plan Trigger */}
         {!platformViewActive ? (
           <>
-            {/* Branch Selector (Desktop always, Tablet >=900px, otherwise inside More menu) */}
             {(isDesktop || showTabletWide) && (
-              <div className="flex items-center gap-1.5 px-2 xl:px-2.5 py-1.5 min-w-[118px] max-w-[165px] 2xl:max-w-[190px] bg-[#243B70]/55 rounded-[10px] border border-white/15 text-xs text-slate-200 hover:border-[#FF9D32]/50 transition-colors">
+              <div className="flex items-center gap-1.5 px-2 xl:px-2.5 py-1.5 min-w-[116px] max-w-[175px] 2xl:max-w-[195px] bg-[#243B70]/55 rounded-[10px] border border-white/15 text-xs text-slate-200 hover:border-[#FF9D32]/50 transition-colors">
                 <Module2DIcon moduleId="branches" size={16} />
                 {isDesktop && <span className="hidden 2xl:inline text-slate-300 text-[11px] shrink-0">Branch:</span>}
                 <select
@@ -325,7 +292,6 @@ export const Header: React.FC<HeaderProps> = ({
               </div>
             )}
 
-            {/* Active SaaS Plan Trigger (Desktop 1440px+ inline, smaller viewports in More menu) */}
             {activeSubscription && showDesktopFull && (
               <button
                 type="button"
@@ -337,36 +303,6 @@ export const Header: React.FC<HeaderProps> = ({
                 <span>{activeSubscription.plan?.name || activeSubscription.planCode}</span>
               </button>
             )}
-
-            {/* Role Selector (Desktop 1200px+ inline, Tablet/Mobile in More menu) */}
-            {isDesktop && (
-              isAuthenticatedAdmin ? (
-                <div className="flex items-center gap-1.5 px-2.5 py-1.5 min-w-[120px] max-w-[165px] bg-[#243B70]/55 rounded-[10px] border border-white/15 text-xs hover:border-[#FF9D32]/50 transition-colors">
-                  <Shield className="w-3.5 h-3.5 text-[#10B981] shrink-0" />
-                  <span className="hidden 2xl:inline text-slate-300 text-[11px] shrink-0">Role:</span>
-                  <select
-                    aria-label="Select User Role"
-                    value={normalizedRole}
-                    onChange={(e) => setCurrentUserRole(roleKeyToLegacyUserRole(e.target.value) as UserRole)}
-                    className="bg-transparent font-semibold text-white focus:outline-none cursor-pointer pr-1 min-w-0 w-full truncate [&>option]:bg-[#101B3F] [&>option]:text-white"
-                  >
-                    {roles.map(r => (
-                      <option key={r.id} value={r.roleKey}>
-                        {r.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              ) : (
-                <div
-                  className="flex items-center gap-1.5 px-2.5 py-1.5 bg-[#243B70]/55 rounded-[10px] border border-white/15 text-xs text-slate-200 shrink-0"
-                  title="Role is enforced by Store Administrator"
-                >
-                  <Lock className="w-3.5 h-3.5 text-[#FF9D32]" />
-                  <span className="font-semibold whitespace-nowrap">{displayRoleLabel}</span>
-                </div>
-              )
-            )}
           </>
         ) : (
           !isMobile && (
@@ -376,29 +312,10 @@ export const Header: React.FC<HeaderProps> = ({
             </div>
           )
         )}
-
-        {/* Language Selector — Always visible, readable & clickable at every viewport */}
-        <div
-          className={`flex items-center gap-1 ${
-            isMobile ? 'px-2 min-w-[74px] min-h-[38px]' : 'px-2.5 min-w-[96px] min-h-[36px]'
-          } py-1 text-xs font-medium rounded-[10px] text-slate-200 bg-[#243B70]/70 border border-white/20 hover:border-[#FF9D32]/60 transition-colors shrink-0`}
-        >
-          <Globe className="w-3.5 h-3.5 text-[#FF9D32] shrink-0" />
-          <select
-            aria-label="Select Language"
-            value={settings.language || 'en'}
-            onChange={(e) => handleLanguageChange(e.target.value as 'en' | 'bn')}
-            className="bg-transparent font-semibold text-white focus:outline-none cursor-pointer min-w-0 flex-1 [&>option]:bg-[#101B3F] [&>option]:text-white"
-          >
-            <option value="en">{isMobile ? 'EN' : 'English'}</option>
-            <option value="bn">বাংলা</option>
-          </select>
-        </div>
       </div>
 
-      {/* Zone 3: Connectivity Status, Refresh, PWA Install, Platform, Theme, Notifications, POS CTA, Profile, Logout & More Menu */}
+      {/* Zone 2: Connectivity Status, Refresh, PWA Install, Platform, Notifications, POS CTA, Single User Profile, Logout & More Menu */}
       <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-        {/* Persistent Connectivity & Offline Queue Indicator */}
         {!platformViewActive && (
           <button
             type="button"
@@ -430,7 +347,6 @@ export const Header: React.FC<HeaderProps> = ({
           </button>
         )}
 
-        {/* Smart Refresh Button (Desktop inline, Tablet/Mobile in More menu) */}
         {!platformViewActive && isDesktop && (
           <button
             type="button"
@@ -484,19 +400,6 @@ export const Header: React.FC<HeaderProps> = ({
               </button>
             )}
           </div>
-        )}
-
-        {/* Light / Dark Theme Switcher (Desktop & Wide Tablet inline, Mobile inside More) */}
-        {(isDesktop || showTabletWide) && (
-          <button
-            type="button"
-            onClick={handleThemeToggle}
-            aria-label={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
-            title={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
-            className="flex items-center justify-center min-w-[36px] min-h-[36px] p-2 rounded-[10px] bg-[#243B70]/55 hover:bg-[#243B70] active:scale-95 border border-white/15 hover:border-[#FF9D32]/50 text-[#FF9D32] transition-all cursor-pointer"
-          >
-            {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-          </button>
         )}
 
         {/* Notifications Bell (Real Database Alerts) */}
@@ -578,7 +481,7 @@ export const Header: React.FC<HeaderProps> = ({
           </div>
         )}
 
-        {/* Primary POS CTA (Desktop & Tablet top header; on Mobile POS lives in Bottom Nav + Drawer) */}
+        {/* Primary POS CTA */}
         {!platformViewActive && canOpenPOS && !isMobile && (
           activeTab !== 'pos' ? (
             <button
@@ -591,36 +494,37 @@ export const Header: React.FC<HeaderProps> = ({
               <span>{isTablet ? 'POS' : 'New Sale (POS)'}</span>
             </button>
           ) : (
-            <span className="inline-flex items-center gap-1.5 px-3 min-h-[36px] bg-[#243B70] text-[#FF9D32] border border-[#FF9D32]/50 rounded-[10px] text-xs font-semibold whitespace-nowrap">
+            <span className="inline-flex items-center gap-1.5 px-3 min-h-[36px] bg-emerald-600 text-white border border-emerald-500 rounded-[10px] text-xs font-semibold whitespace-nowrap">
               <Module2DIcon moduleId="pos" size={17} />
               <span>POS Active</span>
             </span>
           )
         )}
 
-        {/* User Profile (Desktop inline, Mobile/Tablet inside More menu) */}
-        {isDesktop && (
-          <div
-            className="flex items-center gap-2 px-2 py-1 min-h-[36px] rounded-[10px] bg-[#243B70]/55 border border-white/15"
-            title={`${displayName} (${normalizedRole === 'super_admin' ? 'Admin' : displayRoleLabel})`}
-          >
-            <div className="w-6 h-6 rounded-[7px] bg-[#FF9D32] text-[#101B3F] font-extrabold text-xs flex items-center justify-center shrink-0">
-              {displayName.slice(0, 1).toUpperCase()}
-            </div>
-            {showDesktopXL && (
-              <div className="flex flex-col min-w-0 text-left">
-                <span className="text-xs font-semibold text-white truncate max-w-[105px] leading-tight">
-                  {displayName}
-                </span>
-                <span className="text-[10px] text-[#FF9D32] truncate max-w-[105px] leading-tight">
-                  {normalizedRole === 'super_admin' ? 'Admin' : displayRoleLabel}
-                </span>
-              </div>
-            )}
+        {/* Single Primary User Profile (Top Bar — no duplicate card inside More menu) */}
+        <div
+          data-testid="header-user-profile"
+          className={`flex items-center gap-2 ${
+            isMobile ? 'px-1.5 py-1 min-h-[38px]' : 'px-2 py-1 min-h-[36px]'
+          } rounded-[10px] bg-[#243B70]/55 border border-white/15 shrink-0`}
+          title={`${displayName} (${displayRoleLabel})`}
+        >
+          <div className="w-6 h-6 rounded-[7px] bg-[#FF9D32] text-[#101B3F] font-extrabold text-xs flex items-center justify-center shrink-0">
+            {displayName.slice(0, 1).toUpperCase()}
           </div>
-        )}
+          {!isMobile && (showDesktopXL || showTabletWide) && (
+            <div className="flex flex-col min-w-0 text-left">
+              <span className="text-xs font-semibold text-white truncate max-w-[100px] leading-tight">
+                {displayName}
+              </span>
+              <span className="text-[10px] text-[#FF9D32] truncate max-w-[100px] leading-tight">
+                {displayRoleLabel}
+              </span>
+            </div>
+          )}
+        </div>
 
-        {/* Logout (Desktop inline, Tablet wide inline, Mobile/Narrow Tablet inside More menu) */}
+        {/* Logout (Desktop inline, Tablet wide inline) */}
         {(isDesktop || showTabletWide) && (
           <button
             type="button"
@@ -634,7 +538,7 @@ export const Header: React.FC<HeaderProps> = ({
           </button>
         )}
 
-        {/* Responsive Overflow "More" Menu (always available on Mobile/Tablet, or Desktop <1440px) */}
+        {/* Responsive Overflow "More" Menu (No duplicate profile, role, language, or theme) */}
         {!showDesktopFull && (
           <div className="relative" ref={moreRef}>
             <button
@@ -645,12 +549,12 @@ export const Header: React.FC<HeaderProps> = ({
               }}
               aria-label="More header controls"
               aria-expanded={moreMenuOpen}
-              title="More options (Branch, Role, Sync, Theme, Profile & Logout)"
+              title="More options (Branch, Sync, Plan & Logout)"
               className={`${
                 isMobile ? 'min-w-[38px] min-h-[38px] px-2' : 'min-w-[36px] min-h-[36px] px-2.5'
               } flex items-center justify-center gap-1 rounded-[10px] border text-xs font-semibold transition-all cursor-pointer ${
                 moreMenuOpen
-                  ? 'bg-[#FF9D32] text-[#101B3F] border-[#FF9D32]'
+                  ? 'bg-emerald-600 text-white border-emerald-600'
                   : 'bg-[#243B70]/70 hover:bg-[#243B70] text-white border-white/20 hover:border-[#FF9D32]/50'
               }`}
             >
@@ -659,97 +563,38 @@ export const Header: React.FC<HeaderProps> = ({
             </button>
 
             {moreMenuOpen && (
-              <div className="adp-dropdown-enter absolute right-0 mt-2 w-[calc(100vw-1rem)] max-w-[320px] max-h-[calc(100dvh-4.5rem)] overflow-y-auto bg-white dark:bg-[#101B3F] text-[#172033] dark:text-white rounded-[14px] border border-[#E2E8F0] dark:border-[#243B70] shadow-2xl z-50 p-3 space-y-3">
-                {/* User Profile Card inside More Menu */}
-                <div className="flex items-center gap-2.5 p-2.5 rounded-[10px] bg-slate-50 dark:bg-[#182954] border border-slate-200 dark:border-[#243B70]">
-                  <div className="w-8 h-8 rounded-[9px] bg-[#FF9D32] text-[#101B3F] font-extrabold text-sm flex items-center justify-center shrink-0">
-                    {displayName.slice(0, 1).toUpperCase()}
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="text-xs font-bold truncate">{displayName}</div>
-                    <div className="text-[11px] text-[#087F8C] dark:text-[#FF9D32] font-semibold truncate">
-                      {normalizedRole === 'super_admin' ? 'Admin' : displayRoleLabel}
-                    </div>
-                  </div>
-                  {activeSubscription && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onNavigateTab('billing');
-                        setMoreMenuOpen(false);
-                      }}
-                      className="px-2 py-1 rounded-[7px] bg-[#101B3F] text-[#FF9D32] border border-[#FF9D32]/40 text-[10px] font-bold shrink-0 cursor-pointer"
-                    >
-                      {activeSubscription.plan?.name || activeSubscription.planCode}
-                    </button>
-                  )}
-                </div>
-
-                {!platformViewActive && (
-                  <div className="space-y-2.5">
-                    {/* Branch Selector inside More Menu (Mobile & narrow Tablet) */}
-                    {!isDesktop && !showTabletWide && (
-                      <div className="space-y-1">
-                        <label className="block text-[10.5px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                          Active Branch
-                        </label>
-                        <div className="flex items-center gap-2 px-2.5 py-2 min-h-[42px] rounded-[10px] bg-slate-50 dark:bg-[#0D1736] border border-slate-200 dark:border-[#243B70] text-xs">
-                          <Module2DIcon moduleId="branches" size={18} />
-                          <select
-                            aria-label="Select Branch (Menu)"
-                            value={activeBranchId}
-                            onChange={(e) => handleBranchChange(e.target.value)}
-                            className="bg-transparent font-semibold w-full min-w-0 focus:outline-none cursor-pointer"
-                          >
-                            {branches.length === 0 ? (
-                              <option value="">No Branch</option>
-                            ) : (
-                              branches.map(b => (
-                                <option key={b.id} value={b.id}>
-                                  {b.name}
-                                </option>
-                              ))
-                            )}
-                          </select>
-                        </div>
-                      </div>
-                    )}
-
-                    {/* Role Selector inside More Menu (Mobile & Tablet) */}
-                    {!isDesktop && (
-                      <div className="space-y-1">
-                        <label className="block text-[10.5px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                          Access Role
-                        </label>
-                        {isAuthenticatedAdmin ? (
-                          <div className="flex items-center gap-2 px-2.5 py-2 min-h-[42px] rounded-[10px] bg-slate-50 dark:bg-[#0D1736] border border-slate-200 dark:border-[#243B70] text-xs">
-                            <Shield className="w-4 h-4 text-[#10B981] shrink-0" />
-                            <select
-                              aria-label="Select User Role (Menu)"
-                              value={normalizedRole}
-                              onChange={(e) => setCurrentUserRole(roleKeyToLegacyUserRole(e.target.value) as UserRole)}
-                              className="bg-transparent font-semibold w-full min-w-0 focus:outline-none cursor-pointer"
-                            >
-                              {roles.map(r => (
-                                <option key={r.id} value={r.roleKey}>
-                                  {r.name}
-                                </option>
-                              ))}
-                            </select>
-                          </div>
+              <div
+                data-testid="header-more-dropdown"
+                className="adp-dropdown-enter absolute right-0 mt-2 w-[calc(100vw-1rem)] max-w-[300px] max-h-[calc(100dvh-4.5rem)] overflow-y-auto bg-white dark:bg-[#101B3F] text-[#172033] dark:text-white rounded-[14px] border border-[#E2E8F0] dark:border-[#243B70] shadow-2xl z-50 p-3 space-y-2.5"
+              >
+                {!platformViewActive && !isDesktop && !showTabletWide && (
+                  <div className="space-y-1">
+                    <label className="block text-[10.5px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                      Active Branch
+                    </label>
+                    <div className="flex items-center gap-2 px-2.5 py-2 min-h-[42px] rounded-[10px] bg-slate-50 dark:bg-[#0D1736] border border-slate-200 dark:border-[#243B70] text-xs">
+                      <Module2DIcon moduleId="branches" size={18} />
+                      <select
+                        aria-label="Select Branch (Menu)"
+                        value={activeBranchId}
+                        onChange={(e) => handleBranchChange(e.target.value)}
+                        className="bg-transparent font-semibold w-full min-w-0 focus:outline-none cursor-pointer"
+                      >
+                        {branches.length === 0 ? (
+                          <option value="">No Branch</option>
                         ) : (
-                          <div className="flex items-center gap-2 px-2.5 py-2 min-h-[42px] rounded-[10px] bg-slate-50 dark:bg-[#0D1736] border border-slate-200 dark:border-[#243B70] text-xs">
-                            <Lock className="w-4 h-4 text-[#FF9D32]" />
-                            <span className="font-semibold">{displayRoleLabel}</span>
-                          </div>
+                          branches.map(b => (
+                            <option key={b.id} value={b.id}>
+                              {b.name}
+                            </option>
+                          ))
                         )}
-                      </div>
-                    )}
+                      </select>
+                    </div>
                   </div>
                 )}
 
-                {/* Quick Utility Grid inside More Menu */}
-                <div className="grid grid-cols-1 gap-1.5 pt-1 border-t border-slate-200 dark:border-[#243B70]">
+                <div className="grid grid-cols-1 gap-1.5">
                   {!platformViewActive && isMobile && (
                     <button
                       type="button"
@@ -788,22 +633,6 @@ export const Header: React.FC<HeaderProps> = ({
                     </button>
                   )}
 
-                  {!isDesktop && !showTabletWide && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        handleThemeToggle();
-                        setMoreMenuOpen(false);
-                      }}
-                      className="w-full min-h-[42px] flex items-center justify-between px-3 py-2 rounded-[10px] bg-slate-50 dark:bg-[#182954] hover:bg-slate-100 dark:hover:bg-[#1F3568] text-xs font-semibold cursor-pointer"
-                    >
-                      <span className="flex items-center gap-2">
-                        {theme === 'dark' ? <Sun className="w-4 h-4 text-[#FF9D32]" /> : <Moon className="w-4 h-4 text-[#243B70]" />}
-                        <span>{theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}</span>
-                      </span>
-                    </button>
-                  )}
-
                   {activeSubscription && (
                     <button
                       type="button"
@@ -817,7 +646,7 @@ export const Header: React.FC<HeaderProps> = ({
                         <Crown className="w-4 h-4 text-[#FF9D32]" />
                         <span>Plan &amp; Support</span>
                       </span>
-                      <span className="text-[11px] font-bold text-[#087F8C] dark:text-[#FF9D32]">
+                      <span className="text-[11px] font-bold text-emerald-600 dark:text-[#FF9D32]">
                         {activeSubscription.plan?.name || activeSubscription.planCode}
                       </span>
                     </button>

@@ -102,6 +102,8 @@ export const POSView: React.FC = () => {
     employees,
     addAuditLog,
     comboOffers,
+    posCart: cart,
+    setPosCart: setCart,
     pendingPosSelection,
     setPendingPosSelection,
     createInstallmentAgreement,
@@ -125,8 +127,7 @@ export const POSView: React.FC = () => {
   // Catalog view tab (Products vs Combo Offers)
   const [catalogViewTab, setCatalogViewTab] = useState<'products' | 'combos'>('products');
 
-  // Cart & Combo Package Cart
-  const [cart, setCart] = useState<SaleItem[]>([]);
+  // Cart (shared with ScannerView) & Combo Package Cart
   const cartRef = useRef<SaleItem[]>(cart);
   cartRef.current = cart;
   const [comboCart, setComboCart] = useState<{
@@ -216,11 +217,9 @@ export const POSView: React.FC = () => {
 
   const showPosNotice = (tone: 'success' | 'warning' | 'error', text: string) => {
     setPosNotice({ tone, text });
-    if (tone === 'success') {
-      feedback.showSuccess('POS', text, 'pos_inline_notice');
-    } else if (tone === 'warning') {
+    if (tone === 'warning') {
       feedback.showWarning('POS Notice', text, 'pos_inline_notice');
-    } else {
+    } else if (tone === 'error') {
       feedback.showError('POS Error', text, { id: 'pos_inline_notice' });
     }
     if (noticeTimerRef.current !== null) {
@@ -229,7 +228,7 @@ export const POSView: React.FC = () => {
     noticeTimerRef.current = window.setTimeout(() => {
       setPosNotice(null);
       noticeTimerRef.current = null;
-    }, 4500);
+    }, 3200);
   };
 
   useEffect(() => {
@@ -237,8 +236,10 @@ export const POSView: React.FC = () => {
       if (noticeTimerRef.current !== null) {
         window.clearTimeout(noticeTimerRef.current);
       }
+      feedback.dismiss('pos_checkout');
+      feedback.dismiss('pos_inline_notice');
     };
-  }, []);
+  }, [feedback]);
 
   // Categories extraction (unified from appCategories and active products)
   const allCategories = useMemo(() => {
@@ -921,7 +922,9 @@ export const POSView: React.FC = () => {
 
     inFlightSubmitRef.current = true;
     setIsSubmittingSale(true);
-    feedback.showLoading('Completing sale...', 'Saving invoice, stock & payment ledger', 'pos_checkout');
+    setPosNotice(null);
+    feedback.dismiss('pos_checkout');
+    feedback.dismiss('pos_inline_notice');
 
     try {
       // Build Payments array dynamically from user's configured accounts
@@ -1144,15 +1147,13 @@ export const POSView: React.FC = () => {
       setIsInstallmentPlan(false);
       setCreditDueDate(addDaysToIsoDate(getTodayIsoDate(), 7));
 
-      // Open Invoice & Close mobile drawer
+      // Open Invoice & Close mobile drawer (no intrusive Sale Completed popup)
       setCompletedInstallmentAgreement(createdAgreement);
       setCompletedSale(saleRecord);
       setIsMobileCartOpen(false);
-      feedback.showSuccess(
-        'Sale Completed!',
-        `Invoice ${saleRecord.invoiceNumber} created (${formatCurrency(saleRecord.total, lang)}).`,
-        'pos_checkout'
-      );
+      setPosNotice(null);
+      feedback.dismiss('pos_checkout');
+      feedback.dismiss('pos_inline_notice');
       speakVoiceEvent('sale_success', { followUpEvent: 'invoice_created' });
     } catch (err: any) {
       const errMsg = err?.message || 'Database transaction error';
@@ -1307,10 +1308,10 @@ export const POSView: React.FC = () => {
                 setCatalogViewTab('products');
                 setSelectedCategory('all');
               }}
-              className={`px-3 py-1.5 rounded-[9px] whitespace-nowrap transition-colors font-medium text-xs shrink-0 cursor-pointer ${
+              className={`px-3 py-1.5 min-h-[36px] rounded-[9px] whitespace-nowrap transition-colors font-semibold text-xs shrink-0 cursor-pointer border ${
                 catalogViewTab === 'products' && selectedCategory === 'all'
-                  ? 'bg-[#087F8C] text-white shadow-xs'
-                  : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'
+                  ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                  : 'bg-white text-slate-700 border-slate-200 hover:bg-emerald-50 hover:border-emerald-300 hover:text-emerald-700'
               }`}
             >
               {'All Items'} ({activeProducts.length})
@@ -1319,10 +1320,10 @@ export const POSView: React.FC = () => {
             <button
               type="button"
               onClick={() => setCatalogViewTab('combos')}
-              className={`group inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[9px] whitespace-nowrap transition-colors font-semibold text-xs shrink-0 cursor-pointer ${
+              className={`group inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] rounded-[9px] whitespace-nowrap transition-colors font-semibold text-xs shrink-0 cursor-pointer border ${
                 catalogViewTab === 'combos'
-                  ? 'bg-emerald-700 text-white shadow-xs'
-                  : 'bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-100'
+                  ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                  : 'bg-white text-slate-700 border-slate-200 hover:bg-emerald-50 hover:border-emerald-300 hover:text-emerald-700'
               }`}
             >
               <Module2DIcon moduleId="combos" size={18} />
@@ -1339,10 +1340,10 @@ export const POSView: React.FC = () => {
                     setCatalogViewTab('products');
                     setSelectedCategory(cat);
                   }}
-                  className={`px-3 py-1.5 rounded-[9px] whitespace-nowrap transition-colors font-medium text-xs shrink-0 cursor-pointer ${
+                  className={`px-3 py-1.5 min-h-[36px] rounded-[9px] whitespace-nowrap transition-colors font-semibold text-xs shrink-0 cursor-pointer border ${
                     catalogViewTab === 'products' && selectedCategory === cat
-                      ? 'bg-[#087F8C] text-white shadow-xs'
-                      : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'
+                      ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                      : 'bg-white text-slate-700 border-slate-200 hover:bg-emerald-50 hover:border-emerald-300 hover:text-emerald-700'
                   }`}
                 >
                   {cat} ({count})
@@ -3399,6 +3400,11 @@ export const POSView: React.FC = () => {
           onClose={() => {
             setCompletedSale(null);
             setCompletedInstallmentAgreement(null);
+            setPosNotice(null);
+            feedback.dismiss('pos_checkout');
+            feedback.dismiss('pos_inline_notice');
+            feedback.dismiss('invoice_print_dialog');
+            feedback.dismiss('invoice_preview');
           }}
           settings={settings}
           installmentAgreement={completedInstallmentAgreement}
