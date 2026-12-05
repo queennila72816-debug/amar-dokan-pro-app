@@ -4,6 +4,7 @@ import { useActionFeedback } from '../../context/ActionFeedbackContext';
 import { Branch } from '../../types';
 import { toBnNumber } from '../../utils/formatters';
 import { Module2DIcon } from '../icons/Protiva2DIcons';
+import { PageHeader, ActionButton } from '../ui';
 import {
   GitFork,
   Plus,
@@ -64,48 +65,45 @@ export const BranchesView: React.FC = () => {
 
   return (
     <div className="space-y-4">
-      {/* Header */}
-      <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <Module2DIcon moduleId="branches" size="header" />
-          <div>
-            <h2 className="text-lg font-bold text-slate-900 tracking-tight">
-              {'Multi-Branch & Warehouse Management'}
-            </h2>
-            <p className="text-xs text-slate-600 mt-0.5">
-              {'Centralized multi-outlet & warehouse management'}
-            </p>
-          </div>
-        </div>
-
-        <button
-          onClick={() => setIsModalOpen(true)}
-          className="flex items-center gap-2 px-3.5 py-2 text-xs md:text-sm font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg shadow-xs transition-colors self-start md:self-auto cursor-pointer"
-        >
-          <Plus className="w-4 h-4" />
-          <span>{'Add New Branch'}</span>
-        </button>
-      </div>
+      <PageHeader
+        moduleId="branches"
+        breadcrumbs={[
+          { label: 'Administration' },
+          { label: 'Branches & Warehouses' },
+        ]}
+        title="Multi-Branch & Warehouse Management"
+        subtitle="Centralized multi-outlet & warehouse management"
+        actions={
+          <ActionButton
+            variant="primary"
+            onClick={() => setIsModalOpen(true)}
+            icon={<Plus className="w-4 h-4" />}
+          >
+            Add New Branch
+          </ActionButton>
+        }
+      />
 
       {/* Branches Grid or Empty State */}
       {branches.length === 0 ? (
-        <div className="bg-white rounded-2xl border-2 border-dashed border-slate-200 p-8 text-center space-y-3">
+        <div className="ptv-card border-2 border-dashed p-8 text-center space-y-3">
           <div className="flex justify-center">
             <Module2DIcon moduleId="branches" size="empty" />
           </div>
           <div>
-            <h3 className="font-bold text-slate-900 text-sm">No Branches Configured</h3>
-            <p className="text-xs text-slate-500 max-w-sm mx-auto mt-0.5">
+            <h3 className="font-bold text-[#0F172A] dark:text-white text-sm">No Branches Configured</h3>
+            <p className="text-xs text-[#475569] dark:text-slate-400 max-w-sm mx-auto mt-0.5">
               Click "Add New Branch" to register your store location or warehouse.
             </p>
           </div>
-          <button
+          <ActionButton
+            variant="primary"
+            size="sm"
             onClick={() => setIsModalOpen(true)}
-            className="inline-flex items-center gap-1.5 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl shadow-sm transition-all cursor-pointer"
+            icon={<Plus className="w-4 h-4" />}
           >
-            <Plus className="w-4 h-4" />
-            <span>Add Store Branch</span>
-          </button>
+            Add Store Branch
+          </ActionButton>
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 min-[1200px]:grid-cols-3 gap-4">
@@ -116,8 +114,8 @@ export const BranchesView: React.FC = () => {
                 key={branch.id}
                 className={`p-5 rounded-2xl border transition-all ${
                   isActive
-                    ? 'bg-emerald-50/40 border-emerald-300 ring-1 ring-emerald-400'
-                    : 'bg-white border-slate-200 hover:border-slate-300'
+                    ? 'bg-[#EFF6FF]/65 dark:bg-[#172855] border-[#93C5FD] dark:border-[#1D4ED8] ring-1 ring-[#1D4ED8]'
+                    : 'ptv-card ptv-card-hover'
                 }`}
               >
                 <div className="flex items-start justify-between">

@@ -17,7 +17,7 @@ import {
   saveRecentScan,
   ScannedProductMatch,
 } from '../../utils/scannerLookup';
-import { formatCurrency } from '../../utils/formatters';
+import { useTranslation } from '../../i18n/LanguageContext';
 import { isSalesmanOrCashierRole } from '../../utils/rbacDefaults';
 import { inferColorHex, resolveProductImage } from '../../utils/productImageResolver';
 import {
@@ -62,7 +62,7 @@ export const ScannerView: React.FC<ScannerViewProps> = ({ onNavigateTab }) => {
     setPendingEditProductId,
   } = useApp();
 
-  const lang = settings.language || 'en';
+  const { bi, formatMoney, formatNum, formatTime } = useTranslation();
   const canCreatePos = hasPermission('pos_new_sale', 'create');
   const canCreateProduct = hasPermission('product_management', 'create');
   const canEditProduct = hasPermission('product_management', 'edit');
@@ -96,8 +96,8 @@ export const ScannerView: React.FC<ScannerViewProps> = ({ onNavigateTab }) => {
   }, [activeBusinessId, activeBranchId]);
 
   const activeBranchName = useMemo(() => {
-    return branches.find(b => b.id === activeBranchId)?.name || 'Main Branch';
-  }, [branches, activeBranchId]);
+    return branches.find(b => b.id === activeBranchId)?.name || bi('Main Branch', 'মূল শাখা');
+  }, [branches, activeBranchId, bi]);
 
   const handleScanDetected = (rawCode: string, source: 'camera' | 'hid' | 'manual' = 'camera') => {
     const clean = (rawCode || '').trim();
@@ -130,7 +130,10 @@ export const ScannerView: React.FC<ScannerViewProps> = ({ onNavigateTab }) => {
       } else if (match.found && match.product && match.requiresVariantSelection) {
         setPosScanStatus({
           tone: 'warning',
-          text: `Select a size/color variant for ${match.product.name} to add to POS Cart.`,
+          text: bi(
+            `Select a size/color variant for ${match.product.name} to add to POS Cart.`,
+            `POS কার্টে যোগ করতে ${match.product.name}-এর একটি সাইজ/রঙের ভ্যারিয়েন্ট নির্বাচন করুন।`
+          ),
         });
       } else {
         setPosScanStatus(null);
@@ -271,10 +274,10 @@ export const ScannerView: React.FC<ScannerViewProps> = ({ onNavigateTab }) => {
     icon: React.FC<{ className?: string }>;
     visible: boolean;
   }[] = [
-    { id: 'pos', label: 'Add to Sales', icon: ShoppingCart, visible: canCreatePos },
-    { id: 'lookup', label: 'Product Lookup', icon: Search, visible: true },
-    { id: 'stock_check', label: 'Check Stock', icon: Boxes, visible: true },
-    { id: 'label', label: 'Print Label', icon: Printer, visible: canPrintLabel },
+    { id: 'pos', label: bi('Add to Sales', 'বিক্রয়ে যোগ করুন'), icon: ShoppingCart, visible: canCreatePos },
+    { id: 'lookup', label: bi('Product Lookup', 'পণ্য অনুসন্ধান'), icon: Search, visible: true },
+    { id: 'stock_check', label: bi('Check Stock', 'স্টক যাচাই'), icon: Boxes, visible: true },
+    { id: 'label', label: bi('Print Label', 'লেবেল প্রিন্ট'), icon: Printer, visible: canPrintLabel },
   ];
 
   return (
@@ -286,10 +289,10 @@ export const ScannerView: React.FC<ScannerViewProps> = ({ onNavigateTab }) => {
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-lg sm:text-xl font-bold text-[#172033] dark:text-white tracking-tight">
-                Barcode &amp; QR Code Scanner
+                {bi('Barcode & QR Code Scanner', 'বারকোড ও QR কোড স্ক্যানার')}
               </h1>
               <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-[#162344] border border-slate-200 dark:border-[#1F3158] text-[11px] font-semibold text-slate-700 dark:text-slate-300">
-                Branch: {activeBranchName}
+                {bi('Branch:', 'শাখা:')} {activeBranchName}
               </span>
               {canCreatePos && totalPosCartUnits > 0 && (
                 <button
@@ -298,12 +301,15 @@ export const ScannerView: React.FC<ScannerViewProps> = ({ onNavigateTab }) => {
                   className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold cursor-pointer transition-colors"
                 >
                   <ShoppingCart className="w-3 h-3" />
-                  <span>POS Cart ({totalPosCartUnits})</span>
+                  <span>{bi('POS Cart', 'POS কার্ট')} ({formatNum(totalPosCartUnits)})</span>
                 </button>
               )}
             </div>
             <p className="text-xs text-[#64748B] dark:text-slate-400 mt-1">
-              Scan EAN-13, Code 128, UPC, or QR labels via mobile camera or USB/Bluetooth HID scanner.
+              {bi(
+                'Scan EAN-13, Code 128, UPC, or QR labels via mobile camera or USB/Bluetooth HID scanner.',
+                'মোবাইল ক্যামেরা বা USB/ব্লুটুথ HID স্ক্যানারের মাধ্যমে EAN-13, Code 128, UPC বা QR লেবেল স্ক্যান করুন।'
+              )}
             </p>
           </div>
         </div>
@@ -351,7 +357,7 @@ export const ScannerView: React.FC<ScannerViewProps> = ({ onNavigateTab }) => {
                   }`}
                 >
                   <Camera className="w-3.5 h-3.5" />
-                  <span>Camera Scan</span>
+                  <span>{bi('Camera Scan', 'ক্যামেরা স্ক্যান')}</span>
                 </button>
                 <button
                   type="button"
@@ -363,18 +369,18 @@ export const ScannerView: React.FC<ScannerViewProps> = ({ onNavigateTab }) => {
                   }`}
                 >
                   <Usb className="w-3.5 h-3.5" />
-                  <span>USB / Bluetooth HID</span>
+                  <span>{bi('USB / Bluetooth HID', 'USB / ব্লুটুথ HID')}</span>
                 </button>
               </div>
 
               <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
                 {scanMode === 'pos'
-                  ? 'Mode: Add to Sales'
+                  ? bi('Mode: Add to Sales', 'মোড: বিক্রয়ে যোগ')
                   : scanMode === 'stock_check'
-                  ? 'Mode: Read-Only Stock Check'
+                  ? bi('Mode: Read-Only Stock Check', 'মোড: শুধুমাত্র স্টক যাচাই')
                   : scanMode === 'label'
-                  ? 'Mode: Print Tag'
-                  : 'Mode: Product Lookup'}
+                  ? bi('Mode: Print Tag', 'মোড: ট্যাগ প্রিন্ট')
+                  : bi('Mode: Product Lookup', 'মোড: পণ্য অনুসন্ধান')}
               </span>
             </div>
 
@@ -389,7 +395,7 @@ export const ScannerView: React.FC<ScannerViewProps> = ({ onNavigateTab }) => {
               <HardwareScannerInput
                 autoFocus={true}
                 onScan={(code, src) => handleScanDetected(code, src)}
-                label="USB / Bluetooth HID Keyboard-Wedge Input"
+                label={bi('USB / Bluetooth HID Keyboard-Wedge Input', 'USB / ব্লুটুথ HID স্ক্যানার ইনপুট')}
               />
             )}
 
@@ -401,8 +407,8 @@ export const ScannerView: React.FC<ScannerViewProps> = ({ onNavigateTab }) => {
                   type="text"
                   value={manualQuery}
                   onChange={e => setManualQuery(e.target.value)}
-                  placeholder="Type barcode, SKU, or PROTIVA QR payload..."
-                  aria-label="Manual barcode or SKU lookup"
+                  placeholder={bi('Type barcode, SKU, or PROTIVA QR payload...', 'বারকোড, SKU বা PROTIVA QR কোড লিখুন...')}
+                  aria-label={bi('Manual barcode or SKU lookup', 'ম্যানুয়াল বারকোড বা SKU অনুসন্ধান')}
                   className="w-full pl-9 pr-3 py-2 text-xs font-mono rounded-[10px] border border-slate-200 dark:border-[#1F3158] bg-slate-50 dark:bg-[#0E182E] text-slate-900 dark:text-white focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#087F8C]/20 focus:border-[#087F8C]"
                 />
               </div>
@@ -410,7 +416,7 @@ export const ScannerView: React.FC<ScannerViewProps> = ({ onNavigateTab }) => {
                 type="submit"
                 className="px-4 py-2 rounded-[10px] bg-[#101B3F] hover:bg-[#1C2E63] text-white text-xs font-bold cursor-pointer shrink-0"
               >
-                Lookup
+                {bi('Lookup', 'খুঁজুন')}
               </button>
             </form>
           </div>
@@ -420,7 +426,7 @@ export const ScannerView: React.FC<ScannerViewProps> = ({ onNavigateTab }) => {
             <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100 dark:border-[#1F3158]">
               <h2 className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
                 <History className="w-3.5 h-3.5 text-[#087F8C]" />
-                <span>Recent Scans ({recentScans.length})</span>
+                <span>{bi('Recent Scans', 'সাম্প্রতিক স্ক্যান')} ({formatNum(recentScans.length)})</span>
               </h2>
               {recentScans.length > 0 && (
                 <button
@@ -429,14 +435,17 @@ export const ScannerView: React.FC<ScannerViewProps> = ({ onNavigateTab }) => {
                   className="inline-flex items-center gap-1 text-[11px] font-semibold text-rose-600 hover:text-rose-700 cursor-pointer"
                 >
                   <Trash2 className="w-3 h-3" />
-                  <span>Clear History</span>
+                  <span>{bi('Clear History', 'ইতিহাস মুছুন')}</span>
                 </button>
               )}
             </div>
 
             {recentScans.length === 0 ? (
               <p className="text-xs text-slate-500 dark:text-slate-400 py-4 text-center">
-                No recent scans yet in {activeBranchName}. Scan any barcode or QR tag to start.
+                {bi(
+                  `No recent scans yet in ${activeBranchName}. Scan any barcode or QR tag to start.`,
+                  `${activeBranchName}-এ এখনও কোনো স্ক্যান নেই। শুরু করতে যেকোনো বারকোড বা QR ট্যাগ স্ক্যান করুন।`
+                )}
               </p>
             ) : (
               <div className="divide-y divide-slate-100 dark:divide-[#1F3158] max-h-64 overflow-y-auto">
@@ -455,7 +464,7 @@ export const ScannerView: React.FC<ScannerViewProps> = ({ onNavigateTab }) => {
                           <AlertTriangle className="w-3.5 h-3.5 text-amber-500 shrink-0" />
                         )}
                         <span className="text-xs font-bold text-slate-900 dark:text-white truncate">
-                          {item.productName || 'Unknown Barcode'}
+                          {item.productName || bi('Unknown Barcode', 'অজানা বারকোড')}
                         </span>
                         {item.variantLabel && (
                           <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-100 dark:bg-[#162344] text-slate-600 dark:text-slate-300 shrink-0">
@@ -468,10 +477,7 @@ export const ScannerView: React.FC<ScannerViewProps> = ({ onNavigateTab }) => {
                       </div>
                     </div>
                     <span className="text-[10px] font-mono text-slate-400 shrink-0">
-                      {new Date(item.scannedAt).toLocaleTimeString([], {
-                        hour: '2-digit',
-                        minute: '2-digit',
-                      })}
+                      {formatTime(item.scannedAt)}
                     </span>
                   </button>
                 ))}
@@ -488,10 +494,13 @@ export const ScannerView: React.FC<ScannerViewProps> = ({ onNavigateTab }) => {
                 <ScanLine className="w-7 h-7" />
               </div>
               <h2 className="text-base font-bold text-[#172033] dark:text-white">
-                Ready to Scan Product
+                {bi('Ready to Scan Product', 'পণ্য স্ক্যান করার জন্য প্রস্তুত')}
               </h2>
               <p className="text-xs text-[#64748B] dark:text-slate-400 max-w-sm mt-1.5 leading-relaxed">
-                Start the mobile camera, scan with a USB/Bluetooth barcode reader, or type a code on the left to inspect product details, check stock, add to POS invoice, or print tags.
+                {bi(
+                  'Start the mobile camera, scan with a USB/Bluetooth barcode reader, or type a code on the left to inspect product details, check stock, add to POS invoice, or print tags.',
+                  'মোবাইল ক্যামেরা চালু করুন, USB/ব্লুটুথ স্ক্যানার দিয়ে স্ক্যান করুন, অথবা বাম পাশে কোড লিখে পণ্যের বিবরণ, স্টক যাচাই, POS ইনভয়েসে যোগ ও ট্যাগ প্রিন্ট করুন।'
+                )}
               </p>
             </div>
           ) : !lastMatch.found || !matchedProduct ? (
@@ -503,10 +512,13 @@ export const ScannerView: React.FC<ScannerViewProps> = ({ onNavigateTab }) => {
                   </div>
                   <div>
                     <h2 className="text-base font-bold text-slate-900 dark:text-white">
-                      Product Not Found
+                      {bi('Product Not Found', 'পণ্য পাওয়া যায়নি')}
                     </h2>
                     <p className="text-xs text-slate-600 dark:text-slate-300 mt-1">
-                      No active product or variant in <strong>{activeBranchName}</strong> matched scanned code:
+                      {bi(
+                        `No active product or variant in ${activeBranchName} matched scanned code:`,
+                        `${activeBranchName}-এ স্ক্যান করা কোডের সাথে মিল রয়েছে এমন কোনো সক্রিয় পণ্য বা ভ্যারিয়েন্ট পাওয়া যায়নি:`
+                      )}
                     </p>
                     <p className="mt-2 inline-block px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-[#0E182E] border border-slate-200 dark:border-[#1F3158] font-mono text-xs font-bold text-slate-900 dark:text-white break-all">
                       {lastMatch.rawCode}
@@ -516,7 +528,7 @@ export const ScannerView: React.FC<ScannerViewProps> = ({ onNavigateTab }) => {
                 <button
                   type="button"
                   onClick={handleClearResult}
-                  aria-label="Clear scan result"
+                  aria-label={bi('Clear scan result', 'স্ক্যান ফলাফল মুছুন')}
                   className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 dark:hover:bg-[#162344] cursor-pointer"
                 >
                   <X className="w-4 h-4" />
@@ -531,11 +543,14 @@ export const ScannerView: React.FC<ScannerViewProps> = ({ onNavigateTab }) => {
                     className="inline-flex items-center gap-1.5 px-4 py-2 rounded-[10px] bg-[#087F8C] hover:bg-[#066974] text-white text-xs font-bold cursor-pointer"
                   >
                     <PackagePlus className="w-4 h-4" />
-                    <span>Add New Product with This Barcode</span>
+                    <span>{bi('Add New Product with This Barcode', 'এই বারকোড দিয়ে নতুন পণ্য যোগ করুন')}</span>
                   </button>
                 ) : (
                   <span className="text-xs text-slate-500 dark:text-slate-400">
-                    Ask a store manager or inventory admin to register this barcode.
+                    {bi(
+                      'Ask a store manager or inventory admin to register this barcode.',
+                      'এই বারকোডটি নিবন্ধন করতে স্টোর ম্যানেজার বা ইনভেন্টরি অ্যাডমিনের সাথে যোগাযোগ করুন।'
+                    )}
                   </span>
                 )}
                 <button
@@ -543,7 +558,7 @@ export const ScannerView: React.FC<ScannerViewProps> = ({ onNavigateTab }) => {
                   onClick={handleClearResult}
                   className="px-3.5 py-2 rounded-[10px] border border-slate-200 dark:border-[#1F3158] bg-slate-50 dark:bg-[#0E182E] text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer"
                 >
-                  Clear
+                  {bi('Clear', 'মুছুন')}
                 </button>
               </div>
             </div>
@@ -570,7 +585,7 @@ export const ScannerView: React.FC<ScannerViewProps> = ({ onNavigateTab }) => {
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span className="px-2 py-0.5 rounded bg-emerald-100 dark:bg-emerald-500/20 text-emerald-800 dark:text-emerald-300 text-[10px] font-bold uppercase tracking-wider">
-                        Matched ({lastMatch.matchType.replace('_', ' ')})
+                        {bi('Matched', 'মিলেছে')} ({lastMatch.matchType.replace('_', ' ')})
                       </span>
                       <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
                         {matchedProduct.category}
@@ -580,10 +595,10 @@ export const ScannerView: React.FC<ScannerViewProps> = ({ onNavigateTab }) => {
                       {matchedProduct.name}
                     </h2>
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600 dark:text-slate-300 mt-1">
-                      {matchedProduct.brand && <span>Brand: <strong>{matchedProduct.brand}</strong></span>}
-                      <span className="font-mono">SKU: <strong>{activeSku}</strong></span>
+                      {matchedProduct.brand && <span>{bi('Brand:', 'ব্র্যান্ড:')} <strong>{matchedProduct.brand}</strong></span>}
+                      <span className="font-mono">{bi('SKU:', 'SKU:')} <strong>{activeSku}</strong></span>
                       {activeBarcode && (
-                        <span className="font-mono">Barcode: <strong>{activeBarcode}</strong></span>
+                        <span className="font-mono">{bi('Barcode:', 'বারকোড:')} <strong>{activeBarcode}</strong></span>
                       )}
                     </div>
                   </div>
@@ -593,7 +608,7 @@ export const ScannerView: React.FC<ScannerViewProps> = ({ onNavigateTab }) => {
                   <button
                     type="button"
                     onClick={handleClearResult}
-                    aria-label="Clear scan result"
+                    aria-label={bi('Clear scan result', 'স্ক্যান ফলাফল মুছুন')}
                     className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 dark:hover:bg-[#162344] cursor-pointer"
                   >
                     <X className="w-4 h-4" />
@@ -621,12 +636,12 @@ export const ScannerView: React.FC<ScannerViewProps> = ({ onNavigateTab }) => {
                         <Layers className="w-3.5 h-3.5 text-[#087F8C]" />
                         <span>
                           {lastMatch.requiresVariantSelection && !activeVariant
-                            ? 'Select Variant (Size / Color):'
-                            : 'Selected Variant & Stock:'}
+                            ? bi('Select Variant (Size / Color):', 'ভ্যারিয়েন্ট নির্বাচন করুন (সাইজ / রঙ):')
+                            : bi('Selected Variant & Stock:', 'নির্বাচিত ভ্যারিয়েন্ট ও স্টক:')}
                         </span>
                       </span>
                       <span className="text-[11px] text-slate-500">
-                        Total All Variants: {matchedProduct.currentStock} {matchedProduct.unit}
+                        {bi('Total All Variants:', 'সব ভ্যারিয়েন্ট মিলিয়ে:')} {formatNum(matchedProduct.currentStock)} {matchedProduct.unit}
                       </span>
                     </div>
                     <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 max-h-40 overflow-y-auto pr-0.5">
@@ -646,14 +661,11 @@ export const ScannerView: React.FC<ScannerViewProps> = ({ onNavigateTab }) => {
                               }`}
                             >
                               <div className="text-xs font-bold text-slate-900 dark:text-white truncate">
-                                {[v.color, v.size].filter(Boolean).join(' / ') || 'Standard'}
+                                {[v.color, v.size].filter(Boolean).join(' / ') || bi('Standard', 'সাধারণ')}
                               </div>
                               <div className="flex items-center justify-between mt-1 text-[11px] font-mono-num">
                                 <span className="text-slate-600 dark:text-slate-300">
-                                  {formatCurrency(
-                                    v.salePrice !== undefined ? v.salePrice : matchedProduct.salePrice,
-                                    lang
-                                  )}
+                                  {formatMoney(v.salePrice !== undefined ? v.salePrice : matchedProduct.salePrice)}
                                 </span>
                                 <span
                                   className={`font-bold ${
@@ -664,7 +676,7 @@ export const ScannerView: React.FC<ScannerViewProps> = ({ onNavigateTab }) => {
                                       : 'text-emerald-600'
                                   }`}
                                 >
-                                  {v.stock} {matchedProduct.unit}
+                                  {formatNum(v.stock)} {matchedProduct.unit}
                                 </span>
                               </div>
                             </button>
@@ -678,21 +690,21 @@ export const ScannerView: React.FC<ScannerViewProps> = ({ onNavigateTab }) => {
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
                 <div className="p-3 rounded-xl bg-slate-50 dark:bg-[#0E182E] border border-slate-200 dark:border-[#1F3158]">
                   <span className="text-[11px] text-slate-500 dark:text-slate-400 block">
-                    Retail Sale Price
+                    {bi('Retail Sale Price', 'খুচরা বিক্রয়মূল্য')}
                   </span>
                   <span className="text-lg font-extrabold font-mono-num text-[#172033] dark:text-white mt-0.5 block">
-                    {formatCurrency(activePrice, lang)}
+                    {formatMoney(activePrice)}
                   </span>
                   {matchedProduct.wholesalePrice !== undefined && (
                     <span className="text-[10px] text-slate-500 font-mono-num">
-                      Wholesale: {formatCurrency(matchedProduct.wholesalePrice, lang)}
+                      {bi('Wholesale:', 'পাইকারি:')} {formatMoney(matchedProduct.wholesalePrice)}
                     </span>
                   )}
                 </div>
 
                 <div className="p-3 rounded-xl bg-slate-50 dark:bg-[#0E182E] border border-slate-200 dark:border-[#1F3158]">
                   <span className="text-[11px] text-slate-500 dark:text-slate-400 block">
-                    Current Stock ({activeBranchName})
+                    {bi('Current Stock', 'বর্তমান স্টক')} ({activeBranchName})
                   </span>
                   <span
                     className={`text-lg font-extrabold font-mono-num mt-0.5 block ${
@@ -703,28 +715,28 @@ export const ScannerView: React.FC<ScannerViewProps> = ({ onNavigateTab }) => {
                         : 'text-emerald-700 dark:text-emerald-400'
                     }`}
                   >
-                    {activeStock} {matchedProduct.unit}
+                    {formatNum(activeStock)} {matchedProduct.unit}
                   </span>
                   <span className="text-[10px] font-semibold text-slate-500">
                     {isOutOfStock
-                      ? 'Out of stock'
+                      ? bi('Out of stock', 'স্টক শেষ')
                       : isLowStock
-                      ? `Low stock (Alert ≤ ${activeMinAlert})`
-                      : 'In stock & ready'}
+                      ? bi(`Low stock (Alert ≤ ${activeMinAlert})`, `স্টক কম (সতর্কতা ≤ ${formatNum(activeMinAlert)})`)
+                      : bi('In stock & ready', 'স্টকে পর্যাপ্ত আছে')}
                   </span>
                 </div>
 
                 {canViewCost && (
                   <div className="p-3 rounded-xl bg-slate-50 dark:bg-[#0E182E] border border-slate-200 dark:border-[#1F3158] col-span-2 sm:col-span-1">
                     <span className="text-[11px] text-slate-500 dark:text-slate-400 block">
-                      Cost &amp; Min Safe Price
+                      {bi('Cost & Min Safe Price', 'ক্রয়মূল্য ও সর্বনিম্ন বিক্রয়সীমা')}
                     </span>
                     <span className="text-sm font-bold font-mono-num text-slate-800 dark:text-slate-200 mt-1 block">
-                      Cost: {formatCurrency(activeCost, lang)}
+                      {bi('Cost:', 'ক্রয়:')} {formatMoney(activeCost)}
                     </span>
                     {matchedProduct.minSalePrice !== undefined && (
                       <span className="text-[10px] text-rose-600 dark:text-rose-400 font-mono-num font-semibold">
-                        Floor: {formatCurrency(matchedProduct.minSalePrice, lang)}
+                        {bi('Floor:', 'সর্বনিম্ন:')} {formatMoney(matchedProduct.minSalePrice)}
                       </span>
                     )}
                   </div>
@@ -754,7 +766,7 @@ export const ScannerView: React.FC<ScannerViewProps> = ({ onNavigateTab }) => {
                       onClick={() => onNavigateTab('pos')}
                       className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold cursor-pointer shrink-0"
                     >
-                      Open POS ({totalPosCartUnits})
+                      {bi('Open POS', 'POS খুলুন')} ({formatNum(totalPosCartUnits)})
                     </button>
                   )}
                 </div>
@@ -772,10 +784,10 @@ export const ScannerView: React.FC<ScannerViewProps> = ({ onNavigateTab }) => {
                     <ShoppingCart className="w-3.5 h-3.5" />
                     <span>
                       {isOutOfStock
-                        ? 'Out of Stock'
+                        ? bi('Out of Stock', 'স্টক শেষ')
                         : inCartQtyForMatched > 0
-                        ? `Add +1 to POS Cart (${inCartQtyForMatched} in cart)`
-                        : 'Add to POS Cart'}
+                        ? bi(`Add +1 to POS Cart (${inCartQtyForMatched} in cart)`, `POS কার্টে +১ যোগ (${formatNum(inCartQtyForMatched)}টি কার্টে)`)
+                        : bi('Add to POS Cart', 'POS কার্টে যোগ করুন')}
                     </span>
                   </button>
                 )}
@@ -786,7 +798,7 @@ export const ScannerView: React.FC<ScannerViewProps> = ({ onNavigateTab }) => {
                     onClick={() => onNavigateTab('pos')}
                     className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-[10px] border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-bold cursor-pointer"
                   >
-                    <span>Checkout POS ({totalPosCartUnits})</span>
+                    <span>{bi('Checkout POS', 'POS চেকআউট')} ({formatNum(totalPosCartUnits)})</span>
                   </button>
                 )}
 
@@ -797,7 +809,7 @@ export const ScannerView: React.FC<ScannerViewProps> = ({ onNavigateTab }) => {
                     className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-[10px] bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold cursor-pointer"
                   >
                     <Tag className="w-3.5 h-3.5" />
-                    <span>Print Label</span>
+                    <span>{bi('Print Label', 'লেবেল প্রিন্ট')}</span>
                   </button>
                 )}
 
@@ -807,7 +819,7 @@ export const ScannerView: React.FC<ScannerViewProps> = ({ onNavigateTab }) => {
                   className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-[10px] border border-slate-200 dark:border-[#1F3158] bg-slate-50 dark:bg-[#0E182E] hover:bg-slate-100 text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer"
                 >
                   <Boxes className="w-3.5 h-3.5 text-emerald-600" />
-                  <span>Check Stock</span>
+                  <span>{bi('Check Stock', 'স্টক যাচাই')}</span>
                 </button>
 
                 <button
@@ -816,7 +828,7 @@ export const ScannerView: React.FC<ScannerViewProps> = ({ onNavigateTab }) => {
                   className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-[10px] border border-slate-200 dark:border-[#1F3158] bg-white dark:bg-[#162344] hover:bg-slate-50 text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer"
                 >
                   <ExternalLink className="w-3.5 h-3.5" />
-                  <span>Open Product</span>
+                  <span>{bi('Open Product', 'পণ্য দেখুন')}</span>
                 </button>
 
                 <button
@@ -824,7 +836,7 @@ export const ScannerView: React.FC<ScannerViewProps> = ({ onNavigateTab }) => {
                   onClick={handleClearResult}
                   className="ml-auto px-3 py-2 min-h-[40px] rounded-[10px] text-xs font-semibold text-slate-500 hover:text-slate-800 dark:hover:text-white cursor-pointer"
                 >
-                  Clear Scan Result
+                  {bi('Clear Scan Result', 'ফলাফল মুছুন')}
                 </button>
               </div>
             </div>

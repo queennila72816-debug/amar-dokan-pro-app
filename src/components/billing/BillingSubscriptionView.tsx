@@ -16,6 +16,7 @@ import { useApp } from '../../context/AppContext';
 import { subscriptionService } from '../../services/subscriptionService';
 import { PlatformPayment, SubscriptionPlan, SupportTicket } from '../../types';
 import { Module2DIcon } from '../icons/Protiva2DIcons';
+import { appQueryCache, buildScopedCacheKey } from '../../utils/queryCache';
 
 export const BillingSubscriptionView: React.FC = () => {
   const {
@@ -53,29 +54,71 @@ export const BillingSubscriptionView: React.FC = () => {
   const [ticketPriority, setTicketPriority] = useState<SupportTicket['priority']>('medium');
   const [ticketMessage, setTicketMessage] = useState('');
 
-  const loadBillingData = useCallback(async () => {
+  const loadBillingData = useCallback(async (forceRefresh = false) => {
     if (!activeBusinessId) {
       setLoading(false);
       return;
     }
-    setLoading(true);
+
+    const billingKey = buildScopedCacheKey({ businessId: activeBusinessId, domain: 'subscription_billing' });
+    const ticketsKey = buildScopedCacheKey({ businessId: activeBusinessId, domain: 'support_tickets' });
+    const hasCachedBilling = Boolean(appQueryCache.get(billingKey));
+    const hasCachedTickets = Boolean(appQueryCache.get(ticketsKey));
+
+    if (!hasCachedBilling || !hasCachedTickets) {
+      setLoading(true);
+    }
+
     try {
-      const [snap, tktList] = await Promise.all([
-        subscriptionService.fetchBusinessBilling(activeBusinessId),
-        subscriptionService.fetchTickets(activeBusinessId),
+      await Promise.all([
+        appQueryCache.swr({
+          key: billingKey,
+          tags: [`billing:${activeBusinessId}`, `biz:${activeBusinessId}`],
+          businessId: activeBusinessId,
+          staleTimeMs: 30_000,
+          forceRefresh,
+          fetcher: () => subscriptionService.fetchBusinessBilling(activeBusinessId),
+          onCached: snap => {
+            setPayments(snap.payments);
+            setLoading(false);
+          },
+          onFresh: snap => {
+            setPayments(snap.payments);
+            setLoading(false);
+          },
+          onError: (err: any, hadCached) => {
+            if (!hadCached) {
+              setErrorMsg(err?.message || 'Unable to load subscription billing history.');
+            }
+            setLoading(false);
+          },
+        }),
+        appQueryCache.swr({
+          key: ticketsKey,
+          tags: [`tickets:${activeBusinessId}`, `biz:${activeBusinessId}`],
+          businessId: activeBusinessId,
+          staleTimeMs: 30_000,
+          forceRefresh,
+          fetcher: () => subscriptionService.fetchTickets(activeBusinessId),
+          onCached: tktList => {
+            setTickets(tktList);
+          },
+          onFresh: tktList => {
+            setTickets(tktList);
+          },
+          onError: () => {},
+        }),
       ]);
-      setPayments(snap.payments);
-      setTickets(tktList);
-      await refreshSubscription();
-    } catch (err: any) {
-      setErrorMsg(err?.message || 'Unable to load subscription billing history.');
+      if (forceRefresh) {
+        await refreshSubscription(true);
+      }
     } finally {
       setLoading(false);
     }
   }, [activeBusinessId, refreshSubscription]);
 
   useEffect(() => {
-    loadBillingData();
+    void loadBillingData(false);
   }, [loadBillingData]);
 
   const currentUsersCount = Math.max(
@@ -110,7 +153,8 @@ export const BillingSubscriptionView: React.FC = () => {
       setPayModalPlan(null);
       setTransactionId('');
       setSenderNumber('');
-      await loadBillingData();
+      appQueryCache.invalidateTag(`billing:${activeBusinessId}`);
+      await loadBillingData(true);
     } catch (err: any) {
       setErrorMsg(err?.message || 'Failed to submit payment verification.');
     } finally {
@@ -134,7 +178,8 @@ export const BillingSubscriptionView: React.FC = () => {
       setNotice('Support ticket submitted. Our platform support team will respond shortly.');
       setTicketSubject('');
       setTicketMessage('');
-      await loadBillingData();
+      appQueryCache.invalidateTag(`tickets:${activeBusinessId}`);
+      await loadBillingData(true);
     } catch (err: any) {
       setErrorMsg(err?.message || 'Failed to create support ticket.');
     } finally {

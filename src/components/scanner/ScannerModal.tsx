@@ -8,7 +8,8 @@ import {
   playScanBeep,
   ScannedProductMatch,
 } from '../../utils/scannerLookup';
-import { formatCurrency } from '../../utils/formatters';
+import { useTranslation } from '../../i18n/LanguageContext';
+import type { AppLanguage } from '../../i18n/types';
 import { ProductThumbnail } from '../common/ProductThumbnail';
 import { inferColorHex, resolveProductImage } from '../../utils/productImageResolver';
 import {
@@ -27,7 +28,7 @@ interface ScannerModalProps {
   mode: 'pos' | 'stock_check';
   products: Product[];
   activeBranchId?: string;
-  currencyLanguage?: 'en' | 'bn';
+  currencyLanguage?: AppLanguage;
   onClose: () => void;
   onResultForPos?: (match: ScannedProductMatch) => { ok: boolean; message: string };
   onOpenProductDetails?: (product: Product) => void;
@@ -43,6 +44,7 @@ export const ScannerModal: React.FC<ScannerModalProps> = ({
   onResultForPos,
   onOpenProductDetails,
 }) => {
+  const { bi, formatMoney, formatNum } = useTranslation();
   const [inputMode, setInputMode] = useState<'camera' | 'hid'>('camera');
   const [lastMatch, setLastMatch] = useState<ScannedProductMatch | null>(null);
   const [feedback, setFeedback] = useState<{ tone: 'success' | 'warning' | 'error'; text: string } | null>(null);
@@ -65,7 +67,10 @@ export const ScannerModal: React.FC<ScannerModalProps> = ({
       if (prefs.beepOnScan) playScanBeep('error');
       setFeedback({
         tone: 'error',
-        text: `Product Not Found: No active product matched "${rawCode}".`,
+        text: bi(
+          `Product Not Found: No active product matched "${rawCode}".`,
+          `পণ্য পাওয়া যায়নি: "${rawCode}"-এর সাথে কোনো সক্রিয় পণ্য মেলেনি।`
+        ),
       });
       return;
     }
@@ -85,7 +90,10 @@ export const ScannerModal: React.FC<ScannerModalProps> = ({
     const stockCount = match.variant ? match.variant.stock : match.product.currentStock;
     setFeedback({
       tone: stockCount > 0 ? 'success' : 'warning',
-      text: `${match.product.name}${match.variant ? ` (${[match.variant.color, match.variant.size].filter(Boolean).join(' / ')})` : ''} — ${stockCount} ${match.product.unit} in stock`,
+      text: bi(
+        `${match.product.name}${match.variant ? ` (${[match.variant.color, match.variant.size].filter(Boolean).join(' / ')})` : ''} — ${stockCount} ${match.product.unit} in stock`,
+        `${match.product.name}${match.variant ? ` (${[match.variant.color, match.variant.size].filter(Boolean).join(' / ')})` : ''} — স্টকে ${formatNum(stockCount)} ${match.product.unit} আছে`
+      ),
     });
   };
 
@@ -116,19 +124,21 @@ export const ScannerModal: React.FC<ScannerModalProps> = ({
             </span>
             <div className="min-w-0">
               <h3 className="text-sm font-bold text-[#172033] dark:text-white truncate">
-                {mode === 'pos' ? 'Scan Product to Add to Invoice' : 'Scan Product to Check Stock'}
+                {mode === 'pos'
+                  ? bi('Scan Product to Add to Invoice', 'ইনভয়েসে যোগ করতে পণ্য স্ক্যান করুন')
+                  : bi('Scan Product to Check Stock', 'স্টক যাচাই করতে পণ্য স্ক্যান করুন')}
               </h3>
               <p className="text-[11px] text-slate-500 dark:text-slate-400">
                 {mode === 'pos'
-                  ? 'Supports mobile camera, USB/Bluetooth HID scanner, and QR labels'
-                  : 'Instant read-only stock verification without modifying inventory'}
+                  ? bi('Supports mobile camera, USB/Bluetooth HID scanner, and QR labels', 'মোবাইল ক্যামেরা, USB/ব্লুটুথ HID স্ক্যানার এবং QR লেবেল সমর্থিত')
+                  : bi('Instant read-only stock verification without modifying inventory', 'ইনভেন্টরি পরিবর্তন না করে তাৎক্ষণিক স্টক যাচাই')}
               </p>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close scanner modal"
+            aria-label={bi('Close scanner modal', 'স্ক্যানার বন্ধ করুন')}
             className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#162344] cursor-pointer"
           >
             <X className="w-5 h-5" />
@@ -148,7 +158,7 @@ export const ScannerModal: React.FC<ScannerModalProps> = ({
               }`}
             >
               <Camera className="w-3.5 h-3.5" />
-              <span>Camera Scanner</span>
+              <span>{bi('Camera Scanner', 'ক্যামেরা স্ক্যানার')}</span>
             </button>
             <button
               type="button"
@@ -160,7 +170,7 @@ export const ScannerModal: React.FC<ScannerModalProps> = ({
               }`}
             >
               <Usb className="w-3.5 h-3.5" />
-              <span>USB / Bluetooth HID</span>
+              <span>{bi('USB / Bluetooth HID', 'USB / ব্লুটুথ HID')}</span>
             </button>
           </div>
 
@@ -175,7 +185,7 @@ export const ScannerModal: React.FC<ScannerModalProps> = ({
             <HardwareScannerInput
               autoFocus={true}
               onScan={code => handleDetectedCode(code)}
-              label="USB / Bluetooth Barcode Scanner"
+              label={bi('USB / Bluetooth Barcode Scanner', 'USB / ব্লুটুথ বারকোড স্ক্যানার')}
             />
           )}
 
@@ -224,10 +234,10 @@ export const ScannerModal: React.FC<ScannerModalProps> = ({
                   </div>
                   <div className="text-[11px] text-slate-500 dark:text-slate-400 flex flex-wrap gap-x-2.5 gap-y-0.5 mt-0.5">
                     <span>{matchedProduct.category}</span>
-                    <span className="font-mono">SKU: {matchedVariant?.sku || matchedProduct.code}</span>
+                    <span className="font-mono">{bi('SKU:', 'SKU:')} {matchedVariant?.sku || matchedProduct.code}</span>
                     {(matchedVariant?.barcode || matchedProduct.barcode) && (
                       <span className="font-mono">
-                        Barcode: {matchedVariant?.barcode || matchedProduct.barcode}
+                        {bi('Barcode:', 'বারকোড:')} {matchedVariant?.barcode || matchedProduct.barcode}
                       </span>
                     )}
                     {matchedVariant && (matchedVariant.color || matchedVariant.size) && (
@@ -242,7 +252,7 @@ export const ScannerModal: React.FC<ScannerModalProps> = ({
               <div className="flex items-center justify-between sm:justify-end gap-3 shrink-0">
                 <div className="text-right">
                   <div className="text-xs font-extrabold font-mono-num text-slate-900 dark:text-white">
-                    {formatCurrency(displayPrice, currencyLanguage)}
+                    {formatMoney(displayPrice)}
                   </div>
                   <div
                     className={`text-[11px] font-bold font-mono-num ${
@@ -253,7 +263,7 @@ export const ScannerModal: React.FC<ScannerModalProps> = ({
                         : 'text-emerald-600 dark:text-emerald-400'
                     }`}
                   >
-                    Stock: {displayStock} {matchedProduct.unit}
+                    {bi('Stock:', 'স্টক:')} {formatNum(displayStock)} {matchedProduct.unit}
                   </div>
                 </div>
 
@@ -267,7 +277,7 @@ export const ScannerModal: React.FC<ScannerModalProps> = ({
                     className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-[#1F3158] bg-white dark:bg-[#162344] text-xs font-bold text-slate-700 dark:text-white hover:bg-slate-100 cursor-pointer"
                   >
                     <ExternalLink className="w-3.5 h-3.5" />
-                    <span>Open</span>
+                    <span>{bi('Open', 'খুলুন')}</span>
                   </button>
                 )}
               </div>

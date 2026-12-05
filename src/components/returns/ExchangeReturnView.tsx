@@ -12,7 +12,7 @@ import {
   ReplacementItem,
   ItemCondition,
 } from '../../types';
-import { formatCurrency, formatDate } from '../../utils/formatters';
+import { useTranslation } from '../../i18n/LanguageContext';
 import { getShopLogo, printDocument } from '../../utils/printEngine';
 import { Module2DIcon } from '../icons/Protiva2DIcons';
 import {
@@ -54,6 +54,7 @@ export const ExchangeReturnView: React.FC = () => {
     recordExchangeEffects,
   } = useApp();
 
+  const { bi, formatMoney, formatNum, formatDate, paymentLabel, statusLabel } = useTranslation();
   const activeBranch = branches.find(b => b.id === activeBranchId) || branches[0];
   const biz = resolveBusinessProfile(settings, activeBranch);
   const shopLogo = getShopLogo(settings, activeBusinessId);
@@ -183,7 +184,12 @@ export const ExchangeReturnView: React.FC = () => {
 
     if (matched) {
       if (matched.status === 'voided' || matched.status === 'returned') {
-        setDeskError(`Invoice ${matched.invoiceNumber} is already ${matched.status} and cannot be returned again.`);
+        setDeskError(
+          bi(
+            `Invoice ${matched.invoiceNumber} is already ${matched.status} and cannot be returned again.`,
+            `ইনভয়েস ${matched.invoiceNumber} ইতিমধ্যেই ${statusLabel(matched.status)} অবস্থায় রয়েছে এবং পুনরায় ফেরত নেওয়া যাবে না।`
+          )
+        );
         return;
       }
       setSelectedSale(matched);
@@ -202,7 +208,12 @@ export const ExchangeReturnView: React.FC = () => {
       setReturnConditions(initialConds);
       setReplacementItems([]);
     } else {
-      setDeskError(`No invoice found matching '${searchInvoiceQuery}'.`);
+      setDeskError(
+        bi(
+          `No invoice found matching '${searchInvoiceQuery}'.`,
+          `'${searchInvoiceQuery}'-এর সাথে মিলে এমন কোনো ইনভয়েস পাওয়া যায়নি।`
+        )
+      );
     }
   };
 
@@ -258,14 +269,19 @@ export const ExchangeReturnView: React.FC = () => {
     setDeskError(null);
     if (!repSelectedProduct) return;
     if (repSelectedProduct.hasVariants && repSelectedProduct.variants && repSelectedProduct.variants.length > 0 && !repSelectedVariant) {
-      setDeskError('Please select a Size / Color variant for this replacement item.');
+      setDeskError(bi('Please select a Size / Color variant for this replacement item.', 'এই পরিবর্তনশীল পণ্যের জন্য একটি সাইজ / রঙ নির্বাচন করুন।'));
       return;
     }
 
     const qty = Math.max(1, Number(repQty) || 1);
     const available = repSelectedVariant ? repSelectedVariant.stock : repSelectedProduct.currentStock;
     if (qty > available) {
-      setDeskError(`Only ${available} pcs available in stock for replacement item "${repSelectedProduct.name}".`);
+      setDeskError(
+        bi(
+          `Only ${available} pcs available in stock for replacement item "${repSelectedProduct.name}".`,
+          `পরিবর্তনের পণ্য "${repSelectedProduct.name}"-এর স্টকে মাত্র ${formatNum(available)} পিস রয়েছে।`
+        )
+      );
       return;
     }
 
@@ -301,12 +317,17 @@ export const ExchangeReturnView: React.FC = () => {
     if (!selectedSale || isProcessing || inFlightExchangeRef.current) return;
     setDeskError(null);
     if (returnedItemsList.length === 0) {
-      setDeskError('Please select at least one item and quantity to return.');
+      setDeskError(bi('Please select at least one item and quantity to return.', 'ফেরত দেওয়ার জন্য অনুগ্রহ করে অন্তত একটি পণ্য ও পরিমাণ নির্বাচন করুন।'));
       return;
     }
 
     if (actionMode === 'exchange' && replacementItems.length === 0) {
-      setDeskError('Please select at least one replacement item for the exchange, or switch mode to Return for Refund.');
+      setDeskError(
+        bi(
+          'Please select at least one replacement item for the exchange, or switch mode to Return for Refund.',
+          'এক্সচেঞ্জের জন্য অন্তত একটি পরিবর্তিত পণ্য নির্বাচন করুন, অথবা রিফান্ডের জন্য ফেরত মোডে যান।'
+        )
+      );
       return;
     }
 
@@ -377,7 +398,7 @@ export const ExchangeReturnView: React.FC = () => {
         for (const rep of replacementItems) {
           const prod = products.find(p => p.id === rep.productId);
           if (!prod) {
-            setDeskError(`Replacement product "${rep.productName}" not found.`);
+            setDeskError(bi(`Replacement product "${rep.productName}" not found.`, `পরিবর্তিত পণ্য "${rep.productName}" পাওয়া যায়নি।`));
             inFlightExchangeRef.current = false;
             setIsProcessing(false);
             return;
@@ -390,7 +411,10 @@ export const ExchangeReturnView: React.FC = () => {
             : prod.currentStock;
           if (nextDemand > avail) {
             setDeskError(
-              `Insufficient stock for replacement "${rep.productName}"${rep.variantDetails ? ` (${rep.variantDetails})` : ''}. Available: ${avail}`
+              bi(
+                `Insufficient stock for replacement "${rep.productName}"${rep.variantDetails ? ` (${rep.variantDetails})` : ''}. Available: ${avail}`,
+                `"${rep.productName}"${rep.variantDetails ? ` (${rep.variantDetails})` : ''}-এর স্টক পর্যাপ্ত নয়। মজুদ আছে: ${formatNum(avail)}`
+              )
             );
             inFlightExchangeRef.current = false;
             setIsProcessing(false);
@@ -503,8 +527,8 @@ export const ExchangeReturnView: React.FC = () => {
       // Show completed voucher
       setCompletedExchange(transaction);
       setSelectedSale(null);
-    } catch (err: any) {
-      setDeskError(err?.message || 'Failed to save return/exchange to database. Please try again.');
+      } catch (err: any) {
+      setDeskError(err?.message || bi('Failed to save return/exchange to database. Please try again.', 'রিটার্ন/এক্সচেঞ্জ ডাটাবেসে সংরক্ষণ করা যায়নি। আবার চেষ্টা করুন।'));
     } finally {
       inFlightExchangeRef.current = false;
       setIsProcessing(false);
@@ -518,9 +542,12 @@ export const ExchangeReturnView: React.FC = () => {
         <div className="flex items-center gap-3">
           <Module2DIcon moduleId="returns" size="header" />
           <div>
-            <h1 className="text-xl font-bold text-slate-900">Exchange, Return &amp; Refund Desk</h1>
+            <h1 className="text-xl font-bold text-slate-900">{bi('Exchange, Return & Refund Desk', 'এক্সচেঞ্জ, রিটার্ন ও রিফান্ড ডেস্ক')}</h1>
             <p className="text-xs text-slate-500 mt-0.5">
-              Process apparel size/color exchanges, defective returns, and price difference settlements.
+              {bi(
+                'Process apparel size/color exchanges, defective returns, and price difference settlements.',
+                'পোশাকের সাইজ/রঙ পরিবর্তন, ত্রুটিপূর্ণ পণ্য ফেরত এবং মূল্যের পার্থক্য সমন্বয় করুন।'
+              )}
             </p>
           </div>
         </div>
@@ -535,7 +562,7 @@ export const ExchangeReturnView: React.FC = () => {
                 : 'border-transparent text-slate-600 hover:bg-emerald-50 hover:text-emerald-700'
             }`}
           >
-            Process New Exchange
+            {bi('Process New Exchange', 'নতুন এক্সচেঞ্জ / রিটার্ন')}
           </button>
           <button
             onClick={() => setActiveTab('history')}
@@ -545,7 +572,7 @@ export const ExchangeReturnView: React.FC = () => {
                 : 'border-transparent text-slate-600 hover:bg-emerald-50 hover:text-emerald-700'
             }`}
           >
-            Exchange History ({exchangeHistory.length})
+            {bi('Exchange History', 'এক্সচেঞ্জ ইতিহাস')} ({formatNum(exchangeHistory.length)})
           </button>
         </div>
       </div>
@@ -572,7 +599,7 @@ export const ExchangeReturnView: React.FC = () => {
           <div className="bg-white rounded-2xl p-5 border border-slate-200 shadow-xs space-y-4">
             <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
               <Search className="w-4 h-4 text-amber-600" />
-              <span>Step 1: Look Up Original Sale Invoice</span>
+              <span>{bi('Step 1: Look Up Original Sale Invoice', 'ধাপ ১: মূল বিক্রয় ইনভয়েস খুঁজুন')}</span>
             </h2>
 
             <form onSubmit={handleSearchInvoice} className="flex flex-col sm:flex-row gap-3">
@@ -581,7 +608,7 @@ export const ExchangeReturnView: React.FC = () => {
                   type="text"
                   value={searchInvoiceQuery}
                   onChange={e => setSearchInvoiceQuery(e.target.value)}
-                  placeholder="Enter Invoice Number (e.g. INV-2026-0001) or customer phone..."
+                  placeholder={bi('Enter Invoice Number (e.g. INV-2026-0001) or customer phone...', 'ইনভয়েস নম্বর (যেমন INV-2026-0001) বা ক্রেতার মোবাইল লিখুন...')}
                   className="w-full pl-9 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-amber-500/20"
                 />
                 <Receipt className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
@@ -590,7 +617,7 @@ export const ExchangeReturnView: React.FC = () => {
                 type="submit"
                 className="px-6 py-2.5 bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold rounded-xl shadow-xs transition-colors cursor-pointer"
               >
-                Find Invoice
+                {bi('Find Invoice', 'ইনভয়েস খুঁজুন')}
               </button>
             </form>
           </div>
@@ -605,12 +632,12 @@ export const ExchangeReturnView: React.FC = () => {
                       {selectedSale.invoiceNumber}
                     </span>
                     <span className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-bold">
-                      {selectedSale.status.toUpperCase()}
+                      {statusLabel(selectedSale.status)}
                     </span>
                   </div>
                   <div className="text-xs text-slate-500 mt-0.5">
-                    Date: {formatDate(selectedSale.date, 'en')} | Customer: {selectedSale.customerName} (
-                    {selectedSale.customerMobile || 'No phone'})
+                    {bi('Date:', 'তারিখ:')} {formatDate(selectedSale.date)} | {bi('Customer:', 'ক্রেতা:')} {selectedSale.customerName} (
+                    {selectedSale.customerMobile || bi('No phone', 'ফোন নেই')})
                   </div>
                 </div>
 
@@ -625,7 +652,7 @@ export const ExchangeReturnView: React.FC = () => {
                         : 'text-slate-600 hover:text-slate-900'
                     }`}
                   >
-                    Size / Garment Exchange
+                    {bi('Size / Garment Exchange', 'সাইজ / পোশাক পরিবর্তন')}
                   </button>
                   <button
                     type="button"
@@ -636,7 +663,7 @@ export const ExchangeReturnView: React.FC = () => {
                         : 'text-slate-600 hover:text-slate-900'
                     }`}
                   >
-                    Return for Refund
+                    {bi('Return for Refund', 'ফেরত ও রিফান্ড')}
                   </button>
                 </div>
               </div>
@@ -645,7 +672,7 @@ export const ExchangeReturnView: React.FC = () => {
               <div className="space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <label className="text-xs font-bold text-slate-800 block">
-                    Select Item(s) Being Returned by Customer:
+                    {bi('Select Item(s) Being Returned by Customer:', 'ক্রেতার ফেরত দেওয়া পণ্যসমূহ নির্বাচন করুন:')}
                   </label>
                   {saleComboGroups.length > 0 && (
                     <div className="flex flex-wrap items-center gap-1.5">
@@ -656,7 +683,7 @@ export const ExchangeReturnView: React.FC = () => {
                           onClick={() => handleSelectEntireCombo(group.instanceId)}
                           className="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-[11px] font-semibold cursor-pointer"
                         >
-                          Select Entire Combo: {group.offerName}
+                          {bi('Select Entire Combo:', 'সম্পূর্ণ কম্বো নির্বাচন:')} {group.offerName}
                         </button>
                       ))}
                     </div>
@@ -692,22 +719,22 @@ export const ExchangeReturnView: React.FC = () => {
                               )}
                               {item.comboOfferName && (
                                 <span className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-semibold">
-                                  Combo: {item.comboOfferName}
+                                  {bi('Combo:', 'কম্বো:')} {item.comboOfferName}
                                 </span>
                               )}
                             </div>
                           </div>
                           <div className="text-right shrink-0">
-                            <div className="font-mono-num font-bold text-slate-900">{formatCurrency(rowRefund, 'en')}</div>
+                            <div className="font-mono-num font-bold text-slate-900">{formatMoney(rowRefund)}</div>
                             <div className="text-[10px] text-slate-500">
-                              Sold: {item.quantity} × {formatCurrency(effectiveUnit, 'en')}
+                              {bi('Sold:', 'বিক্রিত:')} {formatNum(item.quantity)} × {formatMoney(effectiveUnit)}
                             </div>
                           </div>
                         </div>
 
                         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                           <div>
-                            <label className="text-[10px] font-semibold text-slate-600 block mb-0.5">Return Qty</label>
+                            <label className="text-[10px] font-semibold text-slate-600 block mb-0.5">{bi('Return Qty', 'ফেরত পরিমাণ')}</label>
                             <select
                               value={returnQty}
                               onChange={e =>
@@ -720,7 +747,7 @@ export const ExchangeReturnView: React.FC = () => {
                             >
                               {Array.from({ length: item.quantity + 1 }, (_, i) => (
                                 <option key={i} value={i}>
-                                  {i === 0 ? '0 (None)' : `${i} pcs`}
+                                  {i === 0 ? bi('0 (None)', '০ (কোনোটি নয়)') : `${formatNum(i)} ${bi('pcs', 'টি')}`}
                                 </option>
                               ))}
                             </select>
@@ -728,7 +755,7 @@ export const ExchangeReturnView: React.FC = () => {
                           {returnQty > 0 && (
                             <>
                               <div>
-                                <label className="text-[10px] font-semibold text-slate-600 block mb-0.5">Reason</label>
+                                <label className="text-[10px] font-semibold text-slate-600 block mb-0.5">{bi('Reason', 'কারণ')}</label>
                                 <select
                                   value={returnReasons[key] || 'wrong_size'}
                                   onChange={e =>
@@ -739,15 +766,15 @@ export const ExchangeReturnView: React.FC = () => {
                                   }
                                   className="w-full px-2.5 py-2 bg-white border border-slate-300 rounded-lg text-xs"
                                 >
-                                  <option value="wrong_size">Wrong Size</option>
-                                  <option value="color_mismatch">Color Mismatch</option>
-                                  <option value="defective_damaged">Defective / Damaged</option>
-                                  <option value="customer_dislike">Customer Dislike</option>
-                                  <option value="other">Other Reason</option>
+                                  <option value="wrong_size">{bi('Wrong Size', 'ভুল সাইজ')}</option>
+                                  <option value="color_mismatch">{bi('Color Mismatch', 'রঙ অমিল')}</option>
+                                  <option value="defective_damaged">{bi('Defective / Damaged', 'ত্রুটিপূর্ণ / ক্ষতিগ্রস্ত')}</option>
+                                  <option value="customer_dislike">{bi('Customer Dislike', 'ক্রেতার পছন্দ হয়নি')}</option>
+                                  <option value="other">{bi('Other Reason', 'অন্যান্য কারণ')}</option>
                                 </select>
                               </div>
                               <div>
-                                <label className="text-[10px] font-semibold text-slate-600 block mb-0.5">Condition</label>
+                                <label className="text-[10px] font-semibold text-slate-600 block mb-0.5">{bi('Condition', 'অবস্থা')}</label>
                                 <select
                                   value={returnConditions[key] || 'sellable'}
                                   onChange={e =>
@@ -762,8 +789,8 @@ export const ExchangeReturnView: React.FC = () => {
                                       : 'border-emerald-300 bg-emerald-50 text-emerald-800'
                                   }`}
                                 >
-                                  <option value="sellable">Sellable (Restock)</option>
-                                  <option value="damaged">Damaged (Quarantine)</option>
+                                  <option value="sellable">{bi('Sellable (Restock)', 'বিক্রয়যোগ্য (পুনরায় স্টক)')}</option>
+                                  <option value="damaged">{bi('Damaged (Quarantine)', 'ক্ষতিগ্রস্ত (পৃথক সংরক্ষণ)')}</option>
                                 </select>
                               </div>
                             </>
@@ -779,13 +806,13 @@ export const ExchangeReturnView: React.FC = () => {
                   <table className="w-full text-left text-xs border-collapse">
                     <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
                       <tr>
-                        <th className="py-2.5 px-3">Item / Variant</th>
-                        <th className="py-2.5 px-3">Sold Qty</th>
-                        <th className="py-2.5 px-3">Net Unit Price</th>
-                        <th className="py-2.5 px-3 w-28">Return Qty</th>
-                        <th className="py-2.5 px-3">Return Reason</th>
-                        <th className="py-2.5 px-3">Item Condition</th>
-                        <th className="py-2.5 px-3 text-right">Return Value</th>
+                        <th className="py-2.5 px-3">{bi('Item / Variant', 'পণ্য / ভ্যারিয়েন্ট')}</th>
+                        <th className="py-2.5 px-3">{bi('Sold Qty', 'বিক্রিত পরিমাণ')}</th>
+                        <th className="py-2.5 px-3">{bi('Net Unit Price', 'নিট একক মূল্য')}</th>
+                        <th className="py-2.5 px-3 w-28">{bi('Return Qty', 'ফেরত পরিমাণ')}</th>
+                        <th className="py-2.5 px-3">{bi('Return Reason', 'ফেরতের কারণ')}</th>
+                        <th className="py-2.5 px-3">{bi('Item Condition', 'পণ্যের অবস্থা')}</th>
+                        <th className="py-2.5 px-3 text-right">{bi('Return Value', 'ফেরত মূল্য')}</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
@@ -810,17 +837,17 @@ export const ExchangeReturnView: React.FC = () => {
                                 )}
                                 {item.comboOfferName && (
                                   <span className="inline-block px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-semibold">
-                                    Combo: {item.comboOfferName}
+                                    {bi('Combo:', 'কম্বো:')} {item.comboOfferName}
                                   </span>
                                 )}
                               </div>
                             </td>
-                            <td className="py-2.5 px-3 font-mono">{item.quantity} pcs</td>
+                            <td className="py-2.5 px-3 font-mono">{formatNum(item.quantity)} {bi('pcs', 'টি')}</td>
                             <td className="py-2.5 px-3 font-mono-num font-semibold">
-                              <div>{formatCurrency(effectiveUnit, 'en')}</div>
+                              <div>{formatMoney(effectiveUnit)}</div>
                               {item.regularUnitPrice && item.regularUnitPrice > effectiveUnit && (
                                 <span className="text-[10px] text-slate-400 line-through">
-                                  {formatCurrency(item.regularUnitPrice, 'en')}
+                                  {formatMoney(item.regularUnitPrice)}
                                 </span>
                               )}
                             </td>
@@ -837,7 +864,7 @@ export const ExchangeReturnView: React.FC = () => {
                               >
                                 {Array.from({ length: item.quantity + 1 }, (_, i) => (
                                   <option key={i} value={i}>
-                                    {i === 0 ? '0 (None)' : `${i} pcs`}
+                                    {i === 0 ? bi('0 (None)', '০ (কোনোটি নয়)') : `${formatNum(i)} ${bi('pcs', 'টি')}`}
                                   </option>
                                 ))}
                               </select>
@@ -854,11 +881,11 @@ export const ExchangeReturnView: React.FC = () => {
                                   }
                                   className="w-full px-2 py-1 bg-white border border-slate-300 rounded-lg text-xs"
                                 >
-                                  <option value="wrong_size">Wrong Size</option>
-                                  <option value="color_mismatch">Color Mismatch</option>
-                                  <option value="defective_damaged">Defective / Damaged</option>
-                                  <option value="customer_dislike">Customer Dislike</option>
-                                  <option value="other">Other Reason</option>
+                                  <option value="wrong_size">{bi('Wrong Size', 'ভুল সাইজ')}</option>
+                                  <option value="color_mismatch">{bi('Color Mismatch', 'রঙ অমিল')}</option>
+                                  <option value="defective_damaged">{bi('Defective / Damaged', 'ত্রুটিপূর্ণ / ক্ষতিগ্রস্ত')}</option>
+                                  <option value="customer_dislike">{bi('Customer Dislike', 'ক্রেতার পছন্দ হয়নি')}</option>
+                                  <option value="other">{bi('Other Reason', 'অন্যান্য কারণ')}</option>
                                 </select>
                               )}
                             </td>
@@ -878,13 +905,13 @@ export const ExchangeReturnView: React.FC = () => {
                                       : 'border-emerald-300 bg-emerald-50 text-emerald-800'
                                   }`}
                                 >
-                                  <option value="sellable">Sellable (Restock)</option>
-                                  <option value="damaged">Damaged (Quarantine)</option>
+                                  <option value="sellable">{bi('Sellable (Restock)', 'বিক্রয়যোগ্য (পুনরায় স্টক)')}</option>
+                                  <option value="damaged">{bi('Damaged (Quarantine)', 'ক্ষতিগ্রস্ত (পৃথক সংরক্ষণ)')}</option>
                                 </select>
                               )}
                             </td>
                             <td className="py-2.5 px-3 text-right font-bold text-slate-900 font-mono-num">
-                              {formatCurrency(rowRefund, 'en')}
+                              {formatMoney(rowRefund)}
                             </td>
                           </tr>
                         );
@@ -896,9 +923,9 @@ export const ExchangeReturnView: React.FC = () => {
                 {/* Subtotal of returns */}
                 <div className="flex justify-end pt-2">
                   <div className="text-right">
-                    <span className="text-xs text-slate-500 mr-2">Total Returned Credit:</span>
+                    <span className="text-xs text-slate-500 mr-2">{bi('Total Returned Credit:', 'মোট ফেরতযোগ্য মূল্য:')}</span>
                     <span className="text-base font-extrabold text-rose-700 font-mono-num">
-                      {formatCurrency(totalReturnValue, 'en')}
+                      {formatMoney(totalReturnValue)}
                     </span>
                   </div>
                 </div>
@@ -911,10 +938,13 @@ export const ExchangeReturnView: React.FC = () => {
                     <div>
                       <h3 className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
                         <RefreshCw className="w-4 h-4 text-indigo-600" />
-                        <span>Step 3: Select Replacement Apparel (New Size / Color / Garment)</span>
+                        <span>{bi('Step 3: Select Replacement Apparel (New Size / Color / Garment)', 'ধাপ ৩: পরিবর্তিত পণ্য নির্বাচন করুন (নতুন সাইজ / রঙ / পোশাক)')}</span>
                       </h3>
                       <p className="text-[11px] text-slate-500 mt-0.5">
-                        Customer can take a different size of the same shirt or pick any alternative clothing item.
+                        {bi(
+                          'Customer can take a different size of the same shirt or pick any alternative clothing item.',
+                          'ক্রেতা একই পণ্যের ভিন্ন সাইজ বা অন্য যেকোনো বিকল্প পণ্য নিতে পারেন।'
+                        )}
                       </p>
                     </div>
 
@@ -923,7 +953,7 @@ export const ExchangeReturnView: React.FC = () => {
                       onClick={() => setIsAddingReplacement(true)}
                       className="px-3 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-xs font-bold rounded-lg cursor-pointer"
                     >
-                      + Add Replacement Garment
+                      {bi('+ Add Replacement Garment', '+ পরিবর্তিত পণ্য যোগ করুন')}
                     </button>
                   </div>
 
@@ -936,11 +966,11 @@ export const ExchangeReturnView: React.FC = () => {
                             <div className="min-w-0">
                               <div className="font-bold text-slate-900 truncate">{item.productName}</div>
                               <div className="text-[11px] text-indigo-700 font-mono">
-                                {item.variantDetails || item.sku} · {item.quantity} × {formatCurrency(item.unitPrice, 'en')}
+                                {item.variantDetails || item.sku} · {formatNum(item.quantity)} × {formatMoney(item.unitPrice)}
                               </div>
                             </div>
                             <div className="flex items-center gap-2 shrink-0">
-                              <span className="font-mono-num font-bold text-slate-900">{formatCurrency(item.total, 'en')}</span>
+                              <span className="font-mono-num font-bold text-slate-900">{formatMoney(item.total)}</span>
                               <button
                                 type="button"
                                 onClick={() => setReplacementItems(prev => prev.filter((_, i) => i !== idx))}
@@ -956,11 +986,11 @@ export const ExchangeReturnView: React.FC = () => {
                         <table className="w-full text-left text-xs border-collapse">
                         <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
                           <tr>
-                            <th className="py-2 px-3">Garment &amp; Variant</th>
-                            <th className="py-2 px-3">SKU</th>
-                            <th className="py-2 px-3">Unit Price</th>
-                            <th className="py-2 px-3 w-24">Qty</th>
-                            <th className="py-2 px-3 text-right">Subtotal</th>
+                            <th className="py-2 px-3">{bi('Garment & Variant', 'পণ্য ও ভ্যারিয়েন্ট')}</th>
+                            <th className="py-2 px-3">{bi('SKU', 'SKU')}</th>
+                            <th className="py-2 px-3">{bi('Unit Price', 'একক মূল্য')}</th>
+                            <th className="py-2 px-3 w-24">{bi('Qty', 'পরিমাণ')}</th>
+                            <th className="py-2 px-3 text-right">{bi('Subtotal', 'উপমোট')}</th>
                             <th className="py-2 px-3 w-10"></th>
                           </tr>
                         </thead>
@@ -976,10 +1006,10 @@ export const ExchangeReturnView: React.FC = () => {
                                 )}
                               </td>
                               <td className="py-2 px-3 font-mono text-slate-500">{item.sku}</td>
-                              <td className="py-2 px-3 font-mono-num">{formatCurrency(item.unitPrice, 'en')}</td>
-                              <td className="py-2 px-3 font-mono font-bold">{item.quantity} pcs</td>
+                              <td className="py-2 px-3 font-mono-num">{formatMoney(item.unitPrice)}</td>
+                              <td className="py-2 px-3 font-mono font-bold">{formatNum(item.quantity)} {bi('pcs', 'টি')}</td>
                               <td className="py-2 px-3 text-right font-bold font-mono-num">
-                                {formatCurrency(item.total, 'en')}
+                                {formatMoney(item.total)}
                               </td>
                               <td className="py-2 px-3 text-center">
                                 <button
@@ -1000,7 +1030,10 @@ export const ExchangeReturnView: React.FC = () => {
                     </>
                   ) : (
                     <div className="p-4 bg-slate-50 border border-dashed border-slate-300 rounded-xl text-center text-xs text-slate-500">
-                      No replacement garments selected yet. Click '+ Add Replacement Garment' above.
+                      {bi(
+                        "No replacement garments selected yet. Click '+ Add Replacement Garment' above.",
+                        "এখনও কোনো পরিবর্তিত পণ্য নির্বাচন করা হয়নি। উপরের '+ পরিবর্তিত পণ্য যোগ করুন' বাটনে ক্লিক করুন।"
+                      )}
                     </div>
                   )}
 
@@ -1008,7 +1041,7 @@ export const ExchangeReturnView: React.FC = () => {
                   {isAddingReplacement && (
                     <div className="p-4 bg-indigo-50/50 border border-indigo-200 rounded-2xl space-y-3">
                       <div className="flex items-center justify-between">
-                        <h4 className="text-xs font-bold text-indigo-900">Choose Replacement Garment</h4>
+                        <h4 className="text-xs font-bold text-indigo-900">{bi('Choose Replacement Garment', 'পরিবর্তিত পণ্য বাছাই করুন')}</h4>
                         <button
                           type="button"
                           onClick={() => setIsAddingReplacement(false)}
@@ -1021,7 +1054,7 @@ export const ExchangeReturnView: React.FC = () => {
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         {/* Select Product */}
                         <div>
-                          <label className="text-[11px] font-semibold text-slate-700">Select Product</label>
+                          <label className="text-[11px] font-semibold text-slate-700">{bi('Select Product', 'পণ্য নির্বাচন করুন')}</label>
                           <select
                             value={repSelectedProduct?.id || ''}
                             onChange={e => {
@@ -1031,12 +1064,12 @@ export const ExchangeReturnView: React.FC = () => {
                             }}
                             className="w-full mt-1 px-3 py-1.5 text-xs bg-white border border-slate-300 rounded-lg"
                           >
-                            <option value="">-- Choose Product --</option>
+                            <option value="">{bi('-- Choose Product --', '-- পণ্য নির্বাচন করুন --')}</option>
                             {products
                               .filter(p => p.isActive !== false)
                               .map(p => (
                                 <option key={p.id} value={p.id}>
-                                  {p.name} (৳{p.salePrice}) - Stock: {p.currentStock}
+                                  {p.name} ({formatMoney(p.salePrice)}) - {bi('Stock:', 'স্টক:')} {formatNum(p.currentStock)}
                                 </option>
                               ))}
                           </select>
@@ -1046,7 +1079,7 @@ export const ExchangeReturnView: React.FC = () => {
                         {repSelectedProduct?.hasVariants && repSelectedProduct.variants && (
                           <div>
                             <label className="text-[11px] font-semibold text-slate-700">
-                              Select Size / Color
+                              {bi('Select Size / Color', 'সাইজ / রঙ নির্বাচন করুন')}
                             </label>
                             <select
                               value={repSelectedVariant?.id || ''}
@@ -1058,11 +1091,10 @@ export const ExchangeReturnView: React.FC = () => {
                               }}
                               className="w-full mt-1 px-3 py-1.5 text-xs bg-white border border-slate-300 rounded-lg"
                             >
-                              <option value="">-- Choose Size &amp; Color --</option>
+                              <option value="">{bi('-- Choose Size & Color --', '-- সাইজ ও রঙ নির্বাচন --')}</option>
                               {repSelectedProduct.variants.map(v => (
                                 <option key={v.id} value={v.id}>
-                                  {[v.color, v.size].filter(Boolean).join(' / ')} - Stock: {v.stock} pcs (৳
-                                  {v.salePrice || repSelectedProduct.salePrice})
+                                  {[v.color, v.size].filter(Boolean).join(' / ')} - {bi('Stock:', 'স্টক:')} {formatNum(v.stock)} {bi('pcs', 'টি')} ({formatMoney(v.salePrice || repSelectedProduct.salePrice)})
                                 </option>
                               ))}
                             </select>
@@ -1072,7 +1104,7 @@ export const ExchangeReturnView: React.FC = () => {
 
                       <div className="flex items-center justify-between pt-2">
                         <div className="flex items-center gap-2">
-                          <label className="text-[11px] font-semibold text-slate-700">Qty:</label>
+                          <label className="text-[11px] font-semibold text-slate-700">{bi('Qty:', 'পরিমাণ:')}</label>
                           <input
                             type="number"
                             min="1"
@@ -1089,7 +1121,7 @@ export const ExchangeReturnView: React.FC = () => {
                           disabled={!repSelectedProduct}
                           className="px-4 py-1.5 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-bold rounded-lg shadow-xs"
                         >
-                          Confirm Replacement Item
+                          {bi('Confirm Replacement Item', 'পরিবর্তিত পণ্য নিশ্চিত করুন')}
                         </button>
                       </div>
                     </div>
@@ -1099,24 +1131,24 @@ export const ExchangeReturnView: React.FC = () => {
 
               {/* Settlement Summary */}
               <div className="pt-4 border-t bg-slate-50 p-4 rounded-2xl border border-slate-200 space-y-4">
-                <h3 className="text-xs font-bold text-slate-900">Exchange / Return Settlement</h3>
+                <h3 className="text-xs font-bold text-slate-900">{bi('Exchange / Return Settlement', 'এক্সচেঞ্জ / রিটার্ন নিষ্পত্তি')}</h3>
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-center">
                   <div className="p-3 bg-white rounded-xl border border-slate-200">
                     <span className="text-[10px] text-slate-500 uppercase font-semibold block">
-                      Total Returned Value
+                      {bi('Total Returned Value', 'মোট ফেরত পণ্যের মূল্য')}
                     </span>
                     <span className="text-base font-bold text-rose-600 font-mono-num">
-                      {formatCurrency(totalReturnValue, 'en')}
+                      {formatMoney(totalReturnValue)}
                     </span>
                   </div>
 
                   <div className="p-3 bg-white rounded-xl border border-slate-200">
                     <span className="text-[10px] text-slate-500 uppercase font-semibold block">
-                      Total Replacement Value
+                      {bi('Total Replacement Value', 'মোট পরিবর্তিত পণ্যের মূল্য')}
                     </span>
                     <span className="text-base font-bold text-indigo-700 font-mono-num">
-                      {formatCurrency(actionMode === 'exchange' ? totalReplacementValue : 0, 'en')}
+                      {formatMoney(actionMode === 'exchange' ? totalReplacementValue : 0)}
                     </span>
                   </div>
 
@@ -1131,13 +1163,13 @@ export const ExchangeReturnView: React.FC = () => {
                   >
                     <span className="text-[10px] uppercase font-semibold block">
                       {differenceAmount > 0
-                        ? 'Customer Pays Extra'
+                        ? bi('Customer Pays Extra', 'ক্রেতা অতিরিক্ত দেবেন')
                         : differenceAmount < 0
-                        ? 'Shop Refunds Customer'
-                        : 'Even Exchange (No balance)'}
+                        ? bi('Shop Refunds Customer', 'দোকান ক্রেতাকে ফেরত দেবে')
+                        : bi('Even Exchange (No balance)', 'সমান বদল (কোনো বকেয়া নেই)')}
                     </span>
                     <span className="text-lg font-black font-mono-num">
-                      {formatCurrency(Math.abs(differenceAmount), 'en')}
+                      {formatMoney(Math.abs(differenceAmount))}
                     </span>
                   </div>
                 </div>
@@ -1147,22 +1179,24 @@ export const ExchangeReturnView: React.FC = () => {
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
                     <div>
                       <label className="text-[11px] font-semibold text-slate-700">
-                        {differenceAmount > 0 ? 'Customer Payment Method' : 'Refund Payout Method'}
+                        {differenceAmount > 0
+                          ? bi('Customer Payment Method', 'ক্রেতার পেমেন্ট মাধ্যম')
+                          : bi('Refund Payout Method', 'রিফান্ড প্রদানের মাধ্যম')}
                       </label>
                       <select
                         value={settlementMethod}
                         onChange={e => setSettlementMethod(e.target.value as PaymentMethod)}
                         className="w-full mt-1 px-3 py-1.5 text-xs bg-white border border-slate-300 rounded-lg"
                       >
-                        <option value="cash">Cash in Hand</option>
-                        <option value="bkash">bKash Merchant</option>
-                        <option value="nagad">Nagad</option>
-                        <option value="bank">Bank Card / Transfer</option>
+                        <option value="cash">{paymentLabel('cash')}</option>
+                        <option value="bkash">{paymentLabel('bkash')}</option>
+                        <option value="nagad">{paymentLabel('nagad')}</option>
+                        <option value="bank">{paymentLabel('bank')}</option>
                       </select>
                     </div>
 
                     <div>
-                      <label className="text-[11px] font-semibold text-slate-700">Financial Account</label>
+                      <label className="text-[11px] font-semibold text-slate-700">{bi('Financial Account', 'অর্থের অ্যাকাউন্ট')}</label>
                       <select
                         value={settlementAccountId}
                         onChange={e => setSettlementAccountId(e.target.value)}
@@ -1170,7 +1204,7 @@ export const ExchangeReturnView: React.FC = () => {
                       >
                         {accounts.map(acc => (
                           <option key={acc.id} value={acc.id}>
-                            {acc.name} (Balance: ৳{acc.balance})
+                            {acc.name} ({bi('Balance:', 'ব্যালেন্স:')} {formatMoney(acc.balance)})
                           </option>
                         ))}
                       </select>
@@ -1184,7 +1218,7 @@ export const ExchangeReturnView: React.FC = () => {
                     type="text"
                     value={notes}
                     onChange={e => setNotes(e.target.value)}
-                    placeholder="Optional notes or reason description..."
+                    placeholder={bi('Optional notes or reason description...', 'ঐচ্ছিক নোট বা কারণের বিবরণ...')}
                     className="w-full px-3 py-1.5 text-xs bg-white border border-slate-300 rounded-lg"
                   />
                 </div>
@@ -1196,7 +1230,7 @@ export const ExchangeReturnView: React.FC = () => {
                     onClick={() => setSelectedSale(null)}
                     className="px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-200 rounded-lg"
                   >
-                    Cancel
+                    {bi('Cancel', 'বাতিল')}
                   </button>
                   <button
                     type="button"
@@ -1205,10 +1239,10 @@ export const ExchangeReturnView: React.FC = () => {
                     className="px-6 py-2.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-bold rounded-xl shadow-xs transition-colors cursor-pointer"
                   >
                     {isProcessing
-                      ? 'Saving...'
+                      ? bi('Saving...', 'সংরক্ষণ হচ্ছে...')
                       : actionMode === 'exchange'
-                      ? 'Complete Apparel Exchange & Print Slip'
-                      : 'Process Return & Issue Refund'}
+                      ? bi('Complete Apparel Exchange & Print Slip', 'পোশাক পরিবর্তন সম্পন্ন ও স্লিপ প্রিন্ট')
+                      : bi('Process Return & Issue Refund', 'রিটার্ন সম্পন্ন ও রিফান্ড প্রদান')}
                   </button>
                 </div>
               </div>
@@ -1219,8 +1253,8 @@ export const ExchangeReturnView: React.FC = () => {
         /* History Tab */
         <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-xs">
           <div className="p-4 border-b border-slate-200 flex items-center justify-between">
-            <h2 className="text-sm font-bold text-slate-900">Exchange &amp; Return Vouchers</h2>
-            <span className="text-xs text-slate-500">{exchangeHistory.length} recorded</span>
+            <h2 className="text-sm font-bold text-slate-900">{bi('Exchange & Return Vouchers', 'এক্সচেঞ্জ ও রিটার্ন ভাউচার')}</h2>
+            <span className="text-xs text-slate-500">{formatNum(exchangeHistory.length)} {bi('recorded', 'টি সংরক্ষিত')}</span>
           </div>
 
           {/* Mobile History Cards (<768px) */}
@@ -1236,22 +1270,22 @@ export const ExchangeReturnView: React.FC = () => {
                           exc.actionType === 'exchange' ? 'bg-amber-100 text-amber-800' : 'bg-rose-100 text-rose-800'
                         }`}
                       >
-                        {exc.actionType === 'exchange' ? 'Exchange' : 'Return'}
+                        {exc.actionType === 'exchange' ? bi('Exchange', 'এক্সচেঞ্জ') : bi('Return', 'রিটার্ন')}
                       </span>
                     </div>
                     <div className="text-[11px] text-slate-500 font-mono mt-0.5">
-                      {exc.invoiceNumber} · {formatDate(exc.date, 'en')}
+                      {exc.invoiceNumber} · {formatDate(exc.date)}
                     </div>
                     <div className="text-[11px] font-semibold text-slate-800 mt-0.5">{exc.customerName}</div>
                   </div>
                   <div className="text-right shrink-0">
                     <div className="font-mono-num font-bold text-sm">
                       {exc.differenceAmount > 0 ? (
-                        <span className="text-emerald-700">+৳{exc.differenceAmount}</span>
+                        <span className="text-emerald-700">+{formatMoney(exc.differenceAmount)}</span>
                       ) : exc.differenceAmount < 0 ? (
-                        <span className="text-rose-700">-৳{Math.abs(exc.differenceAmount)}</span>
+                        <span className="text-rose-700">-{formatMoney(Math.abs(exc.differenceAmount))}</span>
                       ) : (
-                        <span className="text-slate-500">৳0</span>
+                        <span className="text-slate-500">{formatMoney(0)}</span>
                       )}
                     </div>
                     <button
@@ -1259,19 +1293,19 @@ export const ExchangeReturnView: React.FC = () => {
                       className="mt-1 inline-flex items-center gap-1 px-2.5 py-1 bg-slate-100 hover:bg-slate-200 rounded-lg text-[11px] font-semibold text-slate-700"
                     >
                       <Printer className="w-3.5 h-3.5" />
-                      <span>Voucher</span>
+                      <span>{bi('Voucher', 'ভাউচার')}</span>
                     </button>
                   </div>
                 </div>
                 <div className="p-2 rounded-lg bg-slate-50 border border-slate-100 text-[11px] space-y-0.5">
                   {exc.returnedItems.map((r, i) => (
                     <div key={i} className="text-rose-700">
-                      Returned: {r.quantity}x {r.productName} ({r.variantDetails || 'Std'})
+                      {bi('Returned:', 'ফেরত:')} {formatNum(r.quantity)}× {r.productName} ({r.variantDetails || bi('Std', 'সাধারণ')})
                     </div>
                   ))}
                   {exc.replacementItems.map((rep, i) => (
                     <div key={i} className="text-indigo-700">
-                      Replaced: {rep.quantity}x {rep.productName} ({rep.variantDetails || 'Std'})
+                      {bi('Replaced:', 'পরিবর্তিত:')} {formatNum(rep.quantity)}× {rep.productName} ({rep.variantDetails || bi('Std', 'সাধারণ')})
                     </div>
                   ))}
                 </div>
@@ -1279,7 +1313,7 @@ export const ExchangeReturnView: React.FC = () => {
             ))}
             {exchangeHistory.length === 0 && (
               <div className="p-8 text-center text-xs text-slate-400">
-                No exchange or return vouchers recorded yet.
+                {bi('No exchange or return vouchers recorded yet.', 'এখনও কোনো এক্সচেঞ্জ বা রিটার্ন ভাউচার সংরক্ষিত হয়নি।')}
               </div>
             )}
           </div>
@@ -1288,15 +1322,15 @@ export const ExchangeReturnView: React.FC = () => {
             <table className="w-full text-left text-xs border-collapse">
               <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
                 <tr>
-                  <th className="py-2.5 px-3">Voucher No</th>
-                  <th className="py-2.5 px-3">Original Invoice</th>
-                  <th className="py-2.5 px-3">Date</th>
-                  <th className="py-2.5 px-3">Customer</th>
-                  <th className="py-2.5 px-3">Type</th>
-                  <th className="py-2.5 px-3">Returned Items</th>
-                  <th className="py-2.5 px-3">Replacements</th>
-                  <th className="py-2.5 px-3 text-right">Settlement</th>
-                  <th className="py-2.5 px-3 text-center">Action</th>
+                  <th className="py-2.5 px-3">{bi('Voucher No', 'ভাউচার নং')}</th>
+                  <th className="py-2.5 px-3">{bi('Original Invoice', 'মূল ইনভয়েস')}</th>
+                  <th className="py-2.5 px-3">{bi('Date', 'তারিখ')}</th>
+                  <th className="py-2.5 px-3">{bi('Customer', 'ক্রেতা')}</th>
+                  <th className="py-2.5 px-3">{bi('Type', 'ধরন')}</th>
+                  <th className="py-2.5 px-3">{bi('Returned Items', 'ফেরত পণ্য')}</th>
+                  <th className="py-2.5 px-3">{bi('Replacements', 'পরিবর্তিত পণ্য')}</th>
+                  <th className="py-2.5 px-3 text-right">{bi('Settlement', 'নিষ্পত্তি')}</th>
+                  <th className="py-2.5 px-3 text-center">{bi('Action', 'কার্যক্রম')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -1306,7 +1340,7 @@ export const ExchangeReturnView: React.FC = () => {
                       {exc.exchangeNumber}
                     </td>
                     <td className="py-2.5 px-3 font-mono text-slate-600">{exc.invoiceNumber}</td>
-                    <td className="py-2.5 px-3 text-slate-500">{formatDate(exc.date, 'en')}</td>
+                    <td className="py-2.5 px-3 text-slate-500">{formatDate(exc.date)}</td>
                     <td className="py-2.5 px-3 font-semibold text-slate-800">{exc.customerName}</td>
                     <td className="py-2.5 px-3">
                       <span
@@ -1316,13 +1350,13 @@ export const ExchangeReturnView: React.FC = () => {
                             : 'bg-rose-100 text-rose-800'
                         }`}
                       >
-                        {exc.actionType === 'exchange' ? 'Exchange' : 'Return'}
+                        {exc.actionType === 'exchange' ? bi('Exchange', 'এক্সচেঞ্জ') : bi('Return', 'রিটার্ন')}
                       </span>
                     </td>
                     <td className="py-2.5 px-3">
                       {exc.returnedItems.map((r, i) => (
                         <div key={i} className="text-[11px] text-slate-700">
-                          {r.quantity}x {r.productName} ({r.variantDetails || 'Std'})
+                          {formatNum(r.quantity)}× {r.productName} ({r.variantDetails || bi('Std', 'সাধারণ')})
                         </div>
                       ))}
                     </td>
@@ -1330,7 +1364,7 @@ export const ExchangeReturnView: React.FC = () => {
                       {exc.replacementItems.length > 0 ? (
                         exc.replacementItems.map((rep, i) => (
                           <div key={i} className="text-[11px] text-indigo-700">
-                            {rep.quantity}x {rep.productName} ({rep.variantDetails || 'Std'})
+                            {formatNum(rep.quantity)}× {rep.productName} ({rep.variantDetails || bi('Std', 'সাধারণ')})
                           </div>
                         ))
                       ) : (
@@ -1339,18 +1373,18 @@ export const ExchangeReturnView: React.FC = () => {
                     </td>
                     <td className="py-2.5 px-3 text-right font-mono-num font-bold">
                       {exc.differenceAmount > 0 ? (
-                        <span className="text-emerald-700">+৳{exc.differenceAmount}</span>
+                        <span className="text-emerald-700">+{formatMoney(exc.differenceAmount)}</span>
                       ) : exc.differenceAmount < 0 ? (
-                        <span className="text-rose-700">-৳{Math.abs(exc.differenceAmount)}</span>
+                        <span className="text-rose-700">-{formatMoney(Math.abs(exc.differenceAmount))}</span>
                       ) : (
-                        <span className="text-slate-500">৳0 (Even)</span>
+                        <span className="text-slate-500">{formatMoney(0)} ({bi('Even', 'সমান')})</span>
                       )}
                     </td>
                     <td className="py-2.5 px-3 text-center">
                       <button
                         onClick={() => setCompletedExchange(exc)}
                         className="p-1 hover:bg-slate-200 rounded text-slate-600"
-                        title="Print Voucher Slip"
+                        title={bi('Print Voucher Slip', 'ভাউচার স্লিপ প্রিন্ট করুন')}
                       >
                         <Printer className="w-4 h-4" />
                       </button>
@@ -1362,7 +1396,7 @@ export const ExchangeReturnView: React.FC = () => {
 
             {exchangeHistory.length === 0 && (
               <div className="p-8 text-center text-xs text-slate-400">
-                No exchange or return vouchers recorded yet.
+                {bi('No exchange or return vouchers recorded yet.', 'এখনও কোনো এক্সচেঞ্জ বা রিটার্ন ভাউচার সংরক্ষিত হয়নি।')}
               </div>
             )}
           </div>
@@ -1376,7 +1410,7 @@ export const ExchangeReturnView: React.FC = () => {
             <div className="flex items-center justify-between pb-3 border-b">
               <div className="flex items-center gap-2">
                 <CheckCircle2 className="w-5 h-5 text-emerald-600" />
-                <h3 className="font-bold text-sm text-slate-900">Exchange / Return Voucher</h3>
+                <h3 className="font-bold text-sm text-slate-900">{bi('Exchange / Return Voucher', 'এক্সচেঞ্জ / রিটার্ন ভাউচার')}</h3>
               </div>
               <button
                 onClick={() => setCompletedExchange(null)}
@@ -1394,36 +1428,36 @@ export const ExchangeReturnView: React.FC = () => {
                 )}
                 <div className="font-black text-sm uppercase">{biz.shopName}</div>
                 {biz.branchName && (
-                  <div className="text-[10px] text-slate-600 font-semibold">Branch: {biz.branchName}</div>
+                  <div className="text-[10px] text-slate-600 font-semibold">{bi('Branch:', 'শাখা:')} {biz.branchName}</div>
                 )}
                 {biz.address && <div className="text-[10px] text-slate-500">{biz.address}</div>}
-                {biz.mobile && <div className="text-[10px] text-slate-500">Mobile: {biz.mobile}</div>}
-                {biz.vatRegistrationNo && <div className="text-[10px] text-slate-500">VAT/BIN: {biz.vatRegistrationNo}</div>}
-                <div className="text-[10px] text-slate-500">Voucher: {completedExchange.exchangeNumber}</div>
-                <div className="text-[10px] text-slate-500">Orig Inv: {completedExchange.invoiceNumber}</div>
+                {biz.mobile && <div className="text-[10px] text-slate-500">{bi('Mobile:', 'মোবাইল:')} {biz.mobile}</div>}
+                {biz.vatRegistrationNo && <div className="text-[10px] text-slate-500">{bi('VAT/BIN:', 'ভ্যাট/BIN:')} {biz.vatRegistrationNo}</div>}
+                <div className="text-[10px] text-slate-500">{bi('Voucher:', 'ভাউচার:')} {completedExchange.exchangeNumber}</div>
+                <div className="text-[10px] text-slate-500">{bi('Orig Inv:', 'মূল ইনভয়েস:')} {completedExchange.invoiceNumber}</div>
               </div>
 
               <div>
-                <span className="font-bold text-slate-700 block">Returned Item(s):</span>
+                <span className="font-bold text-slate-700 block">{bi('Returned Item(s):', 'ফেরতকৃত পণ্য:')}</span>
                 {completedExchange.returnedItems.map((r, i) => (
                   <div key={i} className="flex justify-between text-[11px] text-rose-700">
                     <span>
-                      {r.quantity}x {r.productName} ({r.variantDetails || 'Std'})
+                      {formatNum(r.quantity)}× {r.productName} ({r.variantDetails || bi('Std', 'সাধারণ')})
                     </span>
-                    <span>৳{r.totalRefund}</span>
+                    <span>{formatMoney(r.totalRefund)}</span>
                   </div>
                 ))}
               </div>
 
               {completedExchange.replacementItems.length > 0 && (
                 <div>
-                  <span className="font-bold text-slate-700 block">Replacement Item(s):</span>
+                  <span className="font-bold text-slate-700 block">{bi('Replacement Item(s):', 'পরিবর্তিত পণ্য:')}</span>
                   {completedExchange.replacementItems.map((rep, i) => (
                     <div key={i} className="flex justify-between text-[11px] text-indigo-700">
                       <span>
-                        {rep.quantity}x {rep.productName} ({rep.variantDetails || 'Std'})
+                        {formatNum(rep.quantity)}× {rep.productName} ({rep.variantDetails || bi('Std', 'সাধারণ')})
                       </span>
-                      <span>৳{rep.total}</span>
+                      <span>{formatMoney(rep.total)}</span>
                     </div>
                   ))}
                 </div>
@@ -1431,29 +1465,29 @@ export const ExchangeReturnView: React.FC = () => {
 
               <div className="pt-2 border-t border-dashed border-slate-300 space-y-1">
                 <div className="flex justify-between text-slate-600">
-                  <span>Return Credit:</span>
-                  <span>৳{completedExchange.totalReturnValue}</span>
+                  <span>{bi('Return Credit:', 'ফেরতকৃত মূল্য:')}</span>
+                  <span>{formatMoney(completedExchange.totalReturnValue)}</span>
                 </div>
                 {completedExchange.replacementItems.length > 0 && (
                   <div className="flex justify-between text-slate-600">
-                    <span>Replacement Total:</span>
-                    <span>৳{completedExchange.totalReplacementValue}</span>
+                    <span>{bi('Replacement Total:', 'পরিবর্তিত মোট:')}</span>
+                    <span>{formatMoney(completedExchange.totalReplacementValue)}</span>
                   </div>
                 )}
                 <div className="flex justify-between font-bold text-slate-900 text-sm pt-1 border-t">
-                  <span>Settlement Balance:</span>
+                  <span>{bi('Settlement Balance:', 'নিষ্পত্তি হিসাব:')}</span>
                   <span>
                     {completedExchange.differenceAmount > 0
-                      ? `+৳${completedExchange.differenceAmount} (Paid)`
+                      ? `+${formatMoney(completedExchange.differenceAmount)} (${bi('Paid', 'পরিশোধিত')})`
                       : completedExchange.differenceAmount < 0
-                      ? `-৳${Math.abs(completedExchange.differenceAmount)} (Refunded)`
-                      : '৳0 (Even Exchange)'}
+                      ? `-${formatMoney(Math.abs(completedExchange.differenceAmount))} (${bi('Refunded', 'রিফান্ডকৃত')})`
+                      : `${formatMoney(0)} (${bi('Even Exchange', 'সমান বদল')})`}
                   </span>
                 </div>
               </div>
 
               <div className="text-center pt-2 text-[9px] text-slate-400">
-                Served by: {completedExchange.servedBy} | {formatDate(completedExchange.date, 'en')}
+                {bi('Served by:', 'পরিবেশনকারী:')} {completedExchange.servedBy} | {formatDate(completedExchange.date)}
               </div>
             </div>
 
@@ -1464,7 +1498,7 @@ export const ExchangeReturnView: React.FC = () => {
                 onClick={() => setCompletedExchange(null)}
                 className="px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-lg"
               >
-                Close
+                {bi('Close', 'বন্ধ করুন')}
               </button>
               <button
                 type="button"
@@ -1472,8 +1506,8 @@ export const ExchangeReturnView: React.FC = () => {
                   const exc = completedExchange;
                   const slipEl = document.getElementById('exchange-slip-print');
                   const innerHtml = slipEl ? slipEl.innerHTML : '';
-                  const docHtml = `<!DOCTYPE html><html class="exchange-voucher-doc"><head><title>Voucher ${exc.exchangeNumber}</title><style>@page{size:80mm auto;margin:4mm;}html.exchange-voucher-doc,html.exchange-voucher-doc body{margin:0;padding:0;background:#fff;}.exchange-voucher-doc-body{font-family:monospace;font-size:11px;color:#000;margin:0;padding:8px;}</style></head><body><div class="exchange-voucher-doc-body">${innerHtml}</div></body></html>`;
-                  const res = printDocument(docHtml, `Voucher ${exc.exchangeNumber}`);
+                  const docHtml = `<!DOCTYPE html><html class="exchange-voucher-doc"><head><title>${bi('Voucher', 'ভাউচার')} ${exc.exchangeNumber}</title><style>@page{size:80mm auto;margin:4mm;}html.exchange-voucher-doc,html.exchange-voucher-doc body{margin:0;padding:0;background:#fff;}.exchange-voucher-doc-body{font-family:monospace;font-size:11px;color:#000;margin:0;padding:8px;}</style></head><body><div class="exchange-voucher-doc-body">${innerHtml}</div></body></html>`;
+                  const res = printDocument(docHtml, `${bi('Voucher', 'ভাউচার')} ${exc.exchangeNumber}`);
                   if (!res.opened && res.error) {
                     setDeskError(res.error);
                   }
@@ -1481,7 +1515,7 @@ export const ExchangeReturnView: React.FC = () => {
                 className="flex items-center gap-1.5 px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded-lg cursor-pointer"
               >
                 <Printer className="w-4 h-4" />
-                <span>Print Slip</span>
+                <span>{bi('Print Slip', 'স্লিপ প্রিন্ট করুন')}</span>
               </button>
             </div>
           </div>

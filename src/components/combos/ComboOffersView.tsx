@@ -13,7 +13,7 @@ import {
 } from '../../types';
 import { comboOfferService } from '../../services/comboOfferService';
 import { normalizeRoleKey } from '../../utils/rbacDefaults';
-import { formatCurrency, formatDate } from '../../utils/formatters';
+import { useTranslation } from '../../i18n';
 import { ProductThumbnail } from '../common/ProductThumbnail';
 import { ScannerModal } from '../scanner/ScannerModal';
 import { useHardwareScanner } from '../../hooks/useHardwareScanner';
@@ -155,6 +155,15 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
     sales,
   } = useApp();
   const feedback = useActionFeedback();
+  const {
+    language,
+    bi,
+    formatMoney,
+    formatNum,
+    formatDate,
+    paymentLabel,
+    statusLabel,
+  } = useTranslation();
 
   const roleKey = normalizeRoleKey(currentUserRole);
   const isAdmin = isAuthenticatedAdmin || roleKey === 'super_admin';
@@ -170,7 +179,6 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
     hasPermission('pos_new_sale', 'create') ||
     hasPermission('product_management', 'edit');
   const canViewCosts = isAdmin || roleKey === 'manager' || roleKey === 'accountant';
-  const lang = settings.language || 'en';
   const currency = settings.currency || '৳';
 
   const [activeTab, setActiveTab] = useState<'offers' | 'create' | 'analytics' | 'orders'>('offers');
@@ -462,11 +470,11 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
       records.push({
         id: log.id,
         offerId: log.offerId,
-        offerName: log.offerName || comboOffers.find(o => o.id === log.offerId)?.name || 'Combo Offer',
+        offerName: log.offerName || comboOffers.find(o => o.id === log.offerId)?.name || bi('Combo Offer', 'কম্বো অফার'),
         saleId: log.saleId,
         invoiceNumber: log.invoiceNumber,
         comboQuantity: log.comboQuantity || 1,
-        customerName: log.customerName || 'Walk-in Customer',
+        customerName: log.customerName || bi('Walk-in Customer', 'ওয়াক-ইন ক্রেতা'),
         revenue: log.revenue,
         discountGiven: log.discountGiven,
         costOfGoods: log.costOfGoods,
@@ -704,7 +712,13 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
   ): { ok: boolean; message: string } => {
     const safeQty = Math.max(1, Math.floor(qtyToAdd));
     if (prod.hasVariants && prod.variants && prod.variants.length > 0 && !variant) {
-      return { ok: false, message: `Please select a Size/Color variant for "${prod.name}".` };
+      return {
+        ok: false,
+        message: bi(
+          `Please select a Size/Color variant for "${prod.name}".`,
+          `"${prod.name}" এর জন্য অনুগ্রহ করে সাইজ/রঙ ভ্যারিয়েন্ট নির্বাচন করুন।`
+        ),
+      };
     }
 
     const variantDetails = variant
@@ -752,20 +766,32 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
 
     return {
       ok: true,
-      message: `Added ${safeQty}x ${prod.name}${variantDetails ? ` (${variantDetails})` : ''} to combo.`,
+      message: bi(
+        `Added ${safeQty}x ${prod.name}${variantDetails ? ` (${variantDetails})` : ''} to combo.`,
+        `কম্বোতে ${formatNum(safeQty)}x ${prod.name}${variantDetails ? ` (${variantDetails})` : ''} যোগ হয়েছে।`
+      ),
     };
   };
 
   // Barcode / QR Scan handler for Custom Combo Builder
   const handleBuilderScannedMatch = (match: ScannedProductMatch): { ok: boolean; message: string } => {
     if (!match.found || !match.product) {
-      return { ok: false, message: `No product found for code "${match.rawCode}".` };
+      return {
+        ok: false,
+        message: bi(
+          `No product found for code "${match.rawCode}".`,
+          `"${match.rawCode}" কোডের কোনো পণ্য পাওয়া যায়নি।`
+        ),
+      };
     }
     if (match.requiresVariantSelection && match.product.variants?.length) {
       setBuilderSearch(match.product.name);
       return {
         ok: false,
-        message: `"${match.product.name}" has multiple variants. Select Size/Color from the list.`,
+        message: bi(
+          `"${match.product.name}" has multiple variants. Select Size/Color from the list.`,
+          `"${match.product.name}" এর একাধিক ভ্যারিয়েন্ট রয়েছে। তালিকা থেকে সাইজ/রঙ নির্বাচন করুন।`
+        ),
       };
     }
     const res = addProductVariantToCombo(match.product, match.variant, 1);
@@ -824,7 +850,7 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
     if (!file) return;
     const validation = validateImageFile(file);
     if (!validation.valid) {
-      setBannerMessage({ tone: 'error', text: validation.error || 'Invalid cover image.' });
+      setBannerMessage({ tone: 'error', text: validation.error || bi('Invalid cover image.', 'অবৈধ কভার ছবি।') });
       return;
     }
     try {
@@ -832,7 +858,7 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
       setFormImage(dataUrl);
       setBannerMessage(null);
     } catch (err: any) {
-      setBannerMessage({ tone: 'error', text: err?.message || 'Could not process image.' });
+      setBannerMessage({ tone: 'error', text: err?.message || bi('Could not process image.', 'ছবি প্রক্রিয়া করা যায়নি।') });
     }
   };
 
@@ -913,7 +939,10 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
     );
     setAllowBelowFloor(false);
     setOverrideReason('');
-    setBannerMessage({ tone: 'success', text: `Loaded copy of "${offer.name}" into Builder.` });
+    setBannerMessage({
+      tone: 'success',
+      text: bi(`Loaded copy of "${offer.name}" into Builder.`, `বিল্ডারে "${offer.name}"-এর কপি লোড করা হয়েছে।`),
+    });
     setActiveTab('create');
   };
 
@@ -922,7 +951,7 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
     const now = new Date().toISOString();
     return {
       id: existing?.id || `preview-${Date.now()}`,
-      name: formName.trim() || 'Untitled Custom Combo',
+      name: formName.trim() || bi('Untitled Custom Combo', 'নামবিহীন কাস্টম কম্বো'),
       description: formDescription.trim() || undefined,
       comboCategory: formComboCategory.trim() || undefined,
       image: formImage.trim() || undefined,
@@ -962,25 +991,37 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
     if (!canManageCombos) {
       setBannerMessage({
         tone: 'error',
-        text: 'Unauthorized: Only Admin or Store Manager can create or edit combo offers.',
+        text: bi(
+          'Unauthorized: Only Admin or Store Manager can create or edit combo offers.',
+          'অননুমোদিত: শুধুমাত্র অ্যাডমিন বা স্টোর ম্যানেজার কম্বো অফার তৈরি বা সম্পাদনা করতে পারবেন।'
+        ),
       });
       return;
     }
     if (!formName.trim()) {
-      setBannerMessage({ tone: 'error', text: 'Please enter a Combo Offer Name.' });
+      setBannerMessage({
+        tone: 'error',
+        text: bi('Please enter a Combo Offer Name.', 'অনুগ্রহ করে কম্বো অফারের নাম লিখুন।'),
+      });
       return;
     }
     if (formType !== 'spend_and_save' && formItems.length === 0) {
       setBannerMessage({
         tone: 'error',
-        text: 'Please select at least one product or variant from the inventory panel.',
+        text: bi(
+          'Please select at least one product or variant from the inventory panel.',
+          'অনুগ্রহ করে ইনভেন্টরি প্যানেল থেকে অন্তত একটি পণ্য বা ভ্যারিয়েন্ট নির্বাচন করুন।'
+        ),
       });
       return;
     }
     if (formEndDate && formStartDate && formEndDate < formStartDate) {
       setBannerMessage({
         tone: 'error',
-        text: 'Expiry Date cannot be earlier than Start Date.',
+        text: bi(
+          'Expiry Date cannot be earlier than Start Date.',
+          'মেয়াদ শেষের তারিখ শুরুর তারিখের আগে হতে পারবে না।'
+        ),
       });
       return;
     }
@@ -988,14 +1029,20 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
       if (!isAdmin) {
         setBannerMessage({
           tone: 'error',
-          text: `Offer price (${formatCurrency(livePnL.finalComboPrice, lang)}) is below Safe Floor Price (${formatCurrency(livePnL.minSafeSellingPrice, lang)}). Only Admin can authorize a below-floor combo.`,
+          text: bi(
+            `Offer price (${formatMoney(livePnL.finalComboPrice)}) is below Safe Floor Price (${formatMoney(livePnL.minSafeSellingPrice)}). Only Admin can authorize a below-floor combo.`,
+            `অফার মূল্য (${formatMoney(livePnL.finalComboPrice)}) নিরাপদ ফ্লোর মূল্যের (${formatMoney(livePnL.minSafeSellingPrice)}) নিচে। শুধুমাত্র অ্যাডমিন এটি অনুমোদন করতে পারবেন।`
+          ),
         });
         return;
       }
       if (!allowBelowFloor || !overrideReason.trim()) {
         setBannerMessage({
           tone: 'error',
-          text: 'Below Safe Floor pricing requires checking Admin Override AND providing a justification reason.',
+          text: bi(
+            'Below Safe Floor pricing requires checking Admin Override AND providing a justification reason.',
+            'ফ্লোর মূল্যের নিচে অফারের জন্য অ্যাডমিন ওভাররাইড টিক চিহ্ন এবং কারণ উল্লেখ করা বাধ্যতামূলক।'
+          ),
         });
         return;
       }
@@ -1036,27 +1083,33 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
     setIsSavingOffer(true);
     setBannerMessage(null);
     const loadingId = feedback.showLoading(
-      editingOfferId ? 'Updating combo offer...' : 'Saving combo offer...',
+      editingOfferId ? bi('Updating combo offer...', 'কম্বো অফার আপডেট হচ্ছে...') : bi('Saving combo offer...', 'কম্বো অফার সংরক্ষণ হচ্ছে...'),
       payload.name
     );
     try {
       if (editingOfferId) {
         await updateComboOffer(editingOfferId, payload);
-        const msg = `Updated combo "${payload.name}" without affecting inventory stock.`;
+        const msg = bi(
+          `Updated combo "${payload.name}" without affecting inventory stock.`,
+          `স্টক পরিবর্তন ছাড়াই কম্বো "${payload.name}" আপডেট হয়েছে।`
+        );
         setBannerMessage({ tone: 'success', text: msg });
-        feedback.showSuccess('Combo Updated', msg, loadingId);
+        feedback.showSuccess(bi('Combo Updated', 'কম্বো আপডেট হয়েছে'), msg, loadingId);
       } else {
         await addComboOffer(payload);
-        const msg = `Saved combo "${payload.name}" cleanly (zero stock deducted until sold).`;
+        const msg = bi(
+          `Saved combo "${payload.name}" cleanly (zero stock deducted until sold).`,
+          `কম্বো "${payload.name}" সংরক্ষিত হয়েছে (বিক্রি না হওয়া পর্যন্ত কোনো স্টক কাটা হবে না)।`
+        );
         setBannerMessage({ tone: 'success', text: msg });
-        feedback.showSuccess('Combo Saved', msg, loadingId);
+        feedback.showSuccess(bi('Combo Saved', 'কম্বো সংরক্ষিত হয়েছে'), msg, loadingId);
       }
       resetForm();
       setActiveTab('offers');
     } catch (err: any) {
-      const msg = err?.message || 'Failed to save combo offer.';
+      const msg = err?.message || bi('Failed to save combo offer.', 'কম্বো অফার সংরক্ষণ ব্যর্থ হয়েছে।');
       setBannerMessage({ tone: 'error', text: msg });
-      feedback.showError('Failed to save combo', msg, { id: loadingId });
+      feedback.showError(bi('Failed to save combo', 'কম্বো সংরক্ষণ ব্যর্থ'), msg, { id: loadingId });
     } finally {
       setIsSavingOffer(false);
     }
@@ -1069,17 +1122,17 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
     try {
       const res = await feedback.runAction({
         actionKey: `combo:delete:${deleteTargetOffer.id}`,
-        loadingTitle: 'Deleting combo offer...',
-        successTitle: 'Combo Deleted',
-        successMessage: `Deleted combo offer "${targetName}".`,
-        errorTitle: 'Failed to delete combo offer',
+        loadingTitle: bi('Deleting combo offer...', 'কম্বো অফার মুছে ফেলা হচ্ছে...'),
+        successTitle: bi('Combo Deleted', 'কম্বো মুছে ফেলা হয়েছে'),
+        successMessage: bi(`Deleted combo offer "${targetName}".`, `কম্বো অফার "${targetName}" মুছে ফেলা হয়েছে।`),
+        errorTitle: bi('Failed to delete combo offer', 'কম্বো অফার মুছতে ব্যর্থ'),
         onRetry: handleConfirmDeleteOffer,
         action: () => deleteComboOffer(deleteTargetOffer.id),
       });
       if (res.ok) {
         setBannerMessage({
           tone: 'success',
-          text: `Deleted combo offer "${targetName}".`,
+          text: bi(`Deleted combo offer "${targetName}".`, `কম্বো অফার "${targetName}" মুছে ফেলা হয়েছে।`),
         });
         setDeleteTargetOffer(null);
       }
@@ -1090,7 +1143,10 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
 
   const exportAnalyticsCSV = () => {
     if (analyticsData.bestSellingCombos.length === 0) {
-      feedback.showWarning('No data to export', 'No combo analytics records found in the selected date window.');
+      feedback.showWarning(
+        bi('No data to export', 'এক্সপোর্টের কোনো ডেটা নেই'),
+        bi('No combo analytics records found in the selected date window.', 'নির্বাচিত তারিখের মধ্যে কোনো কম্বো বিশ্লেষণ তথ্য পাওয়া যায়নি।')
+      );
       return;
     }
     const headers = [
@@ -1120,7 +1176,10 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
     link.click();
     document.body.removeChild(link);
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-    feedback.showSuccess('Combo Analytics Exported', `${analyticsData.bestSellingCombos.length} rows exported to CSV.`);
+    feedback.showSuccess(
+      bi('Combo Analytics Exported', 'কম্বো বিশ্লেষণ এক্সপোর্ট হয়েছে'),
+      bi(`${analyticsData.bestSellingCombos.length} rows exported to CSV.`, `${formatNum(analyticsData.bestSellingCombos.length)}টি সারি CSV হিসেবে এক্সপোর্ট হয়েছে।`)
+    );
   };
 
   return (
@@ -1131,10 +1190,13 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
           <Module2DIcon moduleId="combos" size={40} />
           <div>
             <h1 className="text-lg sm:text-xl font-bold text-slate-900 tracking-tight">
-              Custom Combo Offers &amp; Bundle Engine
+              {bi('Custom Combo Offers & Bundle Engine', 'কাস্টম কম্বো অফার ও বান্ডেল ইঞ্জিন')}
             </h1>
             <p className="text-xs text-slate-500 mt-0.5">
-              Build multi-product &amp; multi-variant bundles with live margin protection and atomic POS inventory sync.
+              {bi(
+                'Build multi-product & multi-variant bundles with live margin protection and atomic POS inventory sync.',
+                'লাইভ মার্জিন সুরক্ষা ও অটোমেটিক POS ইনভেন্টরি সিঙ্কসহ একাধিক পণ্য ও ভ্যারিয়েন্টের বান্ডেল তৈরি করুন।'
+              )}
             </p>
           </div>
         </div>
@@ -1150,7 +1212,7 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
             }`}
           >
             <Tag className="w-3.5 h-3.5" />
-            <span>Combos ({comboOffers.length})</span>
+            <span>{bi(`Combos (${comboOffers.length})`, `কম্বো (${formatNum(comboOffers.length)})`)}</span>
           </button>
 
           <button
@@ -1164,8 +1226,10 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
           >
             <Globe className="w-3.5 h-3.5" />
             <span>
-              Online Orders ({marketplaceOrders.length})
-              {pendingOnlineOrdersCount > 0 ? ` · ${pendingOnlineOrdersCount} Pending` : ''}
+              {bi(`Online Orders (${marketplaceOrders.length})`, `অনলাইন অর্ডার (${formatNum(marketplaceOrders.length)})`)}
+              {pendingOnlineOrdersCount > 0
+                ? bi(` · ${pendingOnlineOrdersCount} Pending`, ` · ${formatNum(pendingOnlineOrdersCount)}টি অপেক্ষমাণ`)
+                : ''}
             </span>
           </button>
 
@@ -1179,7 +1243,7 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
             }`}
           >
             <BarChart3 className="w-3.5 h-3.5" />
-            <span>Combo Analytics</span>
+            <span>{bi('Combo Analytics', 'কম্বো বিশ্লেষণ')}</span>
           </button>
 
           {canManageCombos && (
@@ -1196,7 +1260,11 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
               }`}
             >
               <Plus className="w-4 h-4" />
-              <span>{editingOfferId ? 'Editing Combo' : 'Custom Combo Builder'}</span>
+              <span>
+                {editingOfferId
+                  ? bi('Editing Combo', 'কম্বো সম্পাদনা')
+                  : bi('Custom Combo Builder', 'কাস্টম কম্বো বিল্ডার')}
+              </span>
             </button>
           )}
         </div>
@@ -1238,58 +1306,63 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
           <div className="grid grid-cols-2 min-[1200px]:grid-cols-4 gap-3">
             <div className="bg-white rounded-xl p-4 border border-slate-200">
               <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider block">
-                Total Active Combos
+                {bi('Total Active Combos', 'মোট সক্রিয় কম্বো')}
               </span>
               <span className="text-2xl font-bold font-mono-num text-slate-900 mt-1 block">
-                {analyticsData.activeCombos}
+                {formatNum(analyticsData.activeCombos)}
               </span>
               <span className="text-[11px] text-slate-500 mt-0.5 block">
-                {analyticsData.totalCombos} non-archived · {analyticsData.expiredCombos} expired
+                {bi(
+                  `${analyticsData.totalCombos} non-archived · ${analyticsData.expiredCombos} expired`,
+                  `${formatNum(analyticsData.totalCombos)}টি সচল · ${formatNum(analyticsData.expiredCombos)}টি মেয়াদোত্তীর্ণ`
+                )}
               </span>
             </div>
 
             <div className="bg-white rounded-xl p-4 border border-slate-200">
               <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider block">
-                Combo Packages Sold
+                {bi('Combo Packages Sold', 'বিক্রিত কম্বো প্যাকেজ')}
               </span>
               <span className="text-2xl font-bold font-mono-num text-teal-700 mt-1 block">
-                {analyticsData.totalComboSalesCount}
+                {formatNum(analyticsData.totalComboSalesCount)}
               </span>
-              <span className="text-[11px] text-slate-500 mt-0.5 block">In selected analytics window</span>
+              <span className="text-[11px] text-slate-500 mt-0.5 block">
+                {bi('In selected analytics window', 'নির্বাচিত সময়কালের মধ্যে')}
+              </span>
             </div>
 
             <div className="bg-white rounded-xl p-4 border border-slate-200">
               <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider block">
-                Combo Revenue
+                {bi('Combo Revenue', 'কম্বো বিক্রয় আয়')}
               </span>
               <span className="text-2xl font-bold font-mono-num text-slate-900 mt-1 block">
-                {formatCurrency(analyticsData.totalComboRevenue, lang)}
+                {formatMoney(analyticsData.totalComboRevenue)}
               </span>
               <span className="text-[11px] text-amber-700 mt-0.5 block font-mono-num">
-                Discounts: -{formatCurrency(analyticsData.totalComboDiscount, lang)}
+                {bi('Discounts:', 'ছাড়:')} -{formatMoney(analyticsData.totalComboDiscount)}
               </span>
             </div>
 
             <div className="bg-white rounded-xl p-4 border border-slate-200">
               <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider block">
-                {canViewCosts ? 'Gross Combo Profit' : 'Active Branch Scope'}
+                {canViewCosts ? bi('Gross Combo Profit', 'মোট কম্বো মুনাফা') : bi('Active Branch Scope', 'সক্রিয় শাখার আওতা')}
               </span>
               {canViewCosts ? (
                 <>
                   <span className="text-2xl font-bold font-mono-num text-emerald-700 mt-1 block">
-                    {formatCurrency(analyticsData.totalComboProfit, lang)}
+                    {formatMoney(analyticsData.totalComboProfit)}
                   </span>
                   <span className="text-[11px] text-slate-500 mt-0.5 block">
-                    After exact component COGS
+                    {bi('After exact component COGS', 'পণ্য ক্রয়মূল্য বাদে')}
                   </span>
                 </>
               ) : (
                 <>
                   <span className="text-base font-bold text-slate-900 mt-1 block truncate">
-                    {branches.find(b => b.id === activeBranchId)?.name || 'All Branches'}
+                    {branches.find(b => b.id === activeBranchId)?.name || bi('All Branches', 'সব শাখা')}
                   </span>
                   <span className="text-[11px] text-slate-500 mt-0.5 block">
-                    Ready for POS checkout
+                    {bi('Ready for POS checkout', 'POS চেকআউটের জন্য প্রস্তুত')}
                   </span>
                 </>
               )}
@@ -1304,7 +1377,7 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
                 type="text"
                 value={searchQuery}
                 onChange={e => setSearchQuery(e.target.value)}
-                placeholder="Search combo name, product, SKU, or category..."
+                placeholder={bi('Search combo name, product, SKU, or category...', 'কম্বোর নাম, পণ্য, SKU বা ক্যাটাগরি খুঁজুন...')}
                 className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs focus:bg-white focus:outline-none focus:ring-2 focus:ring-teal-500/20"
               />
             </div>
@@ -1315,12 +1388,12 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
                 onChange={e => setSelectedStatusFilter(e.target.value)}
                 className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium text-slate-700"
               >
-                <option value="all">All Statuses</option>
-                <option value="active">Active</option>
-                <option value="paused">Paused</option>
-                <option value="draft">Draft</option>
-                <option value="expired">Expired</option>
-                <option value="archived">Archived</option>
+                <option value="all">{bi('All Statuses', 'সব অবস্থা')}</option>
+                <option value="active">{statusLabel('active')}</option>
+                <option value="paused">{statusLabel('paused')}</option>
+                <option value="draft">{statusLabel('draft')}</option>
+                <option value="expired">{statusLabel('expired')}</option>
+                <option value="archived">{statusLabel('archived')}</option>
               </select>
             )}
 
@@ -1329,7 +1402,7 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
               onChange={e => setSelectedComboCategoryFilter(e.target.value)}
               className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium text-slate-700"
             >
-              <option value="all">All Combo Categories</option>
+              <option value="all">{bi('All Combo Categories', 'সব কম্বো ক্যাটাগরি')}</option>
               {comboCategories.map(c => (
                 <option key={c} value={c}>
                   {c}
@@ -1342,7 +1415,7 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
               onChange={e => setSelectedBranchFilter(e.target.value)}
               className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium text-slate-700"
             >
-              <option value="all">All Branches</option>
+              <option value="all">{bi('All Branches', 'সব শাখা')}</option>
               {branches.map(b => (
                 <option key={b.id} value={b.id}>
                   {b.name}
@@ -1357,11 +1430,17 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
               <div className="w-12 h-12 rounded-2xl bg-slate-100 mx-auto flex items-center justify-center text-slate-400">
                 <Sparkles className="w-6 h-6" />
               </div>
-              <h3 className="text-sm font-bold text-slate-900">No Combo Offers Found</h3>
+              <h3 className="text-sm font-bold text-slate-900">{bi('No Combo Offers Found', 'কোনো কম্বো অফার পাওয়া যায়নি')}</h3>
               <p className="text-xs text-slate-500 max-w-md mx-auto">
                 {canManageCombos
-                  ? 'Create a custom combo pack in the 2-panel Combo Builder by picking any products and variants from your inventory.'
-                  : 'No active combo offers are currently scheduled for this branch.'}
+                  ? bi(
+                      'Create a custom combo pack in the 2-panel Combo Builder by picking any products and variants from your inventory.',
+                      'আপনার ইনভেন্টরি থেকে যেকোনো পণ্য ও ভ্যারিয়েন্ট বেছে ২-প্যানেল কম্বো বিল্ডারে কাস্টম কম্বো প্যাক তৈরি করুন।'
+                    )
+                  : bi(
+                      'No active combo offers are currently scheduled for this branch.',
+                      'এই শাখার জন্য বর্তমানে কোনো সক্রিয় কম্বো অফার নির্ধারিত নেই।'
+                    )}
               </p>
               {canManageCombos && (
                 <button
@@ -1373,7 +1452,7 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
                   className="px-4 py-2 bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold rounded-xl inline-flex items-center gap-1.5 cursor-pointer"
                 >
                   <Plus className="w-4 h-4" />
-                  <span>Open Custom Combo Builder</span>
+                  <span>{bi('Open Custom Combo Builder', 'কাস্টম কম্বো বিল্ডার খুলুন')}</span>
                 </button>
               )}
             </div>
@@ -1395,8 +1474,8 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
                 );
                 const branchName =
                   offer.branchId && offer.branchId !== 'all'
-                    ? branches.find(b => b.id === offer.branchId)?.name || 'Branch Scoped'
-                    : 'All Branches';
+                    ? branches.find(b => b.id === offer.branchId)?.name || bi('Branch Scoped', 'নির্দিষ্ট শাখা')
+                    : bi('All Branches', 'সব শাখা');
 
                 return (
                   <div
@@ -1435,11 +1514,13 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
                                   : 'bg-slate-100 text-slate-600 border border-slate-200'
                               }`}
                             >
-                              {validity.reason === 'expired' ? 'expired' : offer.status}
+                              {validity.reason === 'expired' ? statusLabel('expired') : statusLabel(offer.status)}
                             </span>
 
                             <span className="px-2 py-0.5 rounded bg-teal-50 text-teal-700 text-[10px] font-bold font-mono-num">
-                              {discPct > 0 ? `${discPct}% OFF` : 'Bundle'}
+                              {discPct > 0
+                                ? bi(`${discPct}% OFF`, `${formatNum(discPct)}% ছাড়`)
+                                : bi('Bundle', 'বান্ডেল')}
                             </span>
                           </div>
 
@@ -1459,15 +1540,15 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
                       {/* Included Products */}
                       <div className="bg-slate-50 rounded-xl p-2.5 border border-slate-100 space-y-1">
                         <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                          <span>Included Products ({offer.items.length})</span>
+                          <span>{bi(`Included Products (${offer.items.length})`, `অন্তর্ভুক্ত পণ্য (${formatNum(offer.items.length)})`)}</span>
                           <span
                             className={`font-mono-num ${
                               fulfillment.canFulfill ? 'text-emerald-700' : 'text-rose-600'
                             }`}
                           >
                             {fulfillment.canFulfill
-                              ? `Stock OK · Max ${fulfillment.maxCombos}`
-                              : 'Insufficient Stock'}
+                              ? bi(`Stock OK · Max ${fulfillment.maxCombos}`, `স্টক আছে · সর্বোচ্চ ${formatNum(fulfillment.maxCombos)}`)
+                              : bi('Insufficient Stock', 'অপর্যাপ্ত স্টক')}
                           </span>
                         </div>
                         <div className="space-y-1 max-h-28 overflow-y-auto">
@@ -1478,7 +1559,7 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
                             >
                               <span className="truncate">
                                 <strong className="font-mono-num text-slate-900">
-                                  {item.quantity}×
+                                  {formatNum(item.quantity)}×
                                 </strong>{' '}
                                 {item.productName}
                                 {item.variantDetails && (
@@ -1490,7 +1571,7 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
                               </span>
                               {item.isFree && (
                                 <span className="px-1.5 py-0.5 bg-emerald-100 text-emerald-800 rounded text-[9px] font-bold shrink-0">
-                                  FREE
+                                  {bi('FREE', 'ফ্রি')}
                                 </span>
                               )}
                             </div>
@@ -1501,14 +1582,16 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
                       {/* Pricing Summary */}
                       <div className="grid grid-cols-2 gap-2 text-xs">
                         <div className="p-2 rounded-lg bg-slate-50 border border-slate-200/80">
-                          <span className="text-[10px] text-slate-500 block">Regular / Combo Price</span>
+                          <span className="text-[10px] text-slate-500 block">
+                            {bi('Regular / Combo Price', 'নিয়মিত / কম্বো মূল্য')}
+                          </span>
                           <div className="flex items-baseline gap-1.5 mt-0.5">
                             <span className="font-extrabold font-mono-num text-slate-900 text-sm">
-                              {formatCurrency(offer.finalComboPrice, lang)}
+                              {formatMoney(offer.finalComboPrice)}
                             </span>
                             {offer.regularTotalPrice > offer.finalComboPrice && (
                               <span className="text-[11px] font-mono-num text-slate-400 line-through">
-                                {formatCurrency(offer.regularTotalPrice, lang)}
+                                {formatMoney(offer.regularTotalPrice)}
                               </span>
                             )}
                           </div>
@@ -1516,7 +1599,7 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
 
                         <div className="p-2 rounded-lg bg-slate-50 border border-slate-200/80">
                           <span className="text-[10px] text-slate-500 block">
-                            {canViewCosts ? 'Est. Net Profit' : 'Sold Redemptions'}
+                            {canViewCosts ? bi('Est. Net Profit', 'আনুমানিক নিট মুনাফা') : bi('Sold Redemptions', 'বিক্রি সংখ্যা')}
                           </span>
                           {canViewCosts ? (
                             <div className="flex items-baseline gap-1.5 mt-0.5">
@@ -1527,15 +1610,15 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
                                     : 'text-rose-700'
                                 }`}
                               >
-                                {formatCurrency(offer.estimatedNetProfit, lang)}
+                                {formatMoney(offer.estimatedNetProfit)}
                               </span>
                               <span className="text-[10px] font-mono-num text-slate-500">
-                                ({offer.profitMarginPercent}%)
+                                ({formatNum(offer.profitMarginPercent)}%)
                               </span>
                             </div>
                           ) : (
                             <span className="font-extrabold font-mono-num text-sm text-slate-900 mt-0.5 block">
-                              {offer.usageCount} sold
+                              {bi(`${offer.usageCount} sold`, `${formatNum(offer.usageCount)}টি বিক্রি`)}
                             </span>
                           )}
                         </div>
@@ -1545,8 +1628,8 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
                         <div className="p-2 rounded-lg bg-rose-50 border border-rose-200 text-[10px] font-semibold text-rose-700 flex items-center gap-1.5">
                           <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
                           <span>
-                            Below Safe Floor ({formatCurrency(offer.minSafeSellingPrice, lang)})
-                            {offer.lossApprovedBy ? ` · Approved` : ''}
+                            {bi('Below Safe Floor', 'নিরাপদ ফ্লোর মূল্যের নিচে')} ({formatMoney(offer.minSafeSellingPrice)})
+                            {offer.lossApprovedBy ? bi(' · Approved', ' · অনুমোদিত') : ''}
                           </span>
                         </div>
                       )}
@@ -1560,7 +1643,7 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
                         className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#101B3F] hover:bg-[#19295c] text-white text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap"
                       >
                         <Wand2 className="w-3.5 h-3.5 text-[#D6AD60]" />
-                        <span>CREATE POSTER</span>
+                        <span>{bi('CREATE POSTER', 'পোস্টার তৈরি')}</span>
                       </button>
 
                       <button
@@ -1569,7 +1652,7 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
                         className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-[11px] font-semibold cursor-pointer whitespace-nowrap"
                       >
                         <Globe className="w-3.5 h-3.5 text-teal-600" />
-                        <span>Online Preview</span>
+                        <span>{bi('Online Preview', 'অনলাইন প্রিভিউ')}</span>
                       </button>
 
                       <button
@@ -1584,14 +1667,20 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
                           try {
                             await navigator.clipboard.writeText(link);
                             setCopiedOfferId(offer.id);
-                            feedback.showSuccess('Link Copied', `Shareable link for "${offer.name}" copied.`);
+                            feedback.showSuccess(
+                              bi('Link Copied', 'লিংক কপি হয়েছে'),
+                              bi(`Shareable link for "${offer.name}" copied.`, `"${offer.name}"-এর শেয়ারযোগ্য লিংক কপি হয়েছে।`)
+                            );
                             setTimeout(() => setCopiedOfferId(prev => (prev === offer.id ? null : prev)), 2000);
                           } catch {
-                            setBannerMessage({ tone: 'warning', text: `Combo Link: ${link}` });
-                            feedback.showWarning('Clipboard restricted', `Combo Link: ${link}`);
+                            setBannerMessage({ tone: 'warning', text: `${bi('Combo Link:', 'কম্বো লিংক:')} ${link}` });
+                            feedback.showWarning(
+                              bi('Clipboard restricted', 'ক্লিপবোর্ড সীমাবদ্ধ'),
+                              `${bi('Combo Link:', 'কম্বো লিংক:')} ${link}`
+                            );
                           }
                         }}
-                        title="Copy Marketplace Offer Link"
+                        title={bi('Copy Marketplace Offer Link', 'মার্কেটপ্লেস অফার লিংক কপি করুন')}
                         className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-semibold active:scale-95 transition-all cursor-pointer whitespace-nowrap"
                       >
                         {copiedOfferId === offer.id ? (
@@ -1599,7 +1688,7 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
                         ) : (
                           <Link2 className="w-3.5 h-3.5" />
                         )}
-                        <span>{copiedOfferId === offer.id ? 'Copied' : 'Copy Link'}</span>
+                        <span>{copiedOfferId === offer.id ? bi('Copied', 'কপি হয়েছে') : bi('Copy Link', 'লিংক কপি')}</span>
                       </button>
 
                       {canManageCombos && (
@@ -1609,12 +1698,16 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
                             const nextPub = !offer.isPublishedOnline;
                             const res = await feedback.runAction({
                               actionKey: `combo:publish:${offer.id}`,
-                              loadingTitle: nextPub ? 'Publishing combo online...' : 'Unpublishing combo...',
-                              successTitle: nextPub ? 'Published Online' : 'Unpublished Online',
+                              loadingTitle: nextPub
+                                ? bi('Publishing combo online...', 'অনলাইনে কম্বো প্রকাশ হচ্ছে...')
+                                : bi('Unpublishing combo...', 'অনলাইন প্রকাশনা বাতিল হচ্ছে...'),
+                              successTitle: nextPub
+                                ? bi('Published Online', 'অনলাইনে প্রকাশিত')
+                                : bi('Unpublished Online', 'অনলাইন থেকে সরানো হয়েছে'),
                               successMessage: nextPub
-                                ? `"${offer.name}" published for Online Marketplace orders.`
-                                : `"${offer.name}" unpublished from Online Marketplace.`,
-                              errorTitle: 'Failed to update publish state',
+                                ? bi(`"${offer.name}" published for Online Marketplace orders.`, `অনলাইন মার্কেটপ্লেস অর্ডারের জন্য "${offer.name}" প্রকাশিত হয়েছে।`)
+                                : bi(`"${offer.name}" unpublished from Online Marketplace.`, `অনলাইন মার্কেটপ্লেস থেকে "${offer.name}" সরানো হয়েছে।`),
+                              errorTitle: bi('Failed to update publish state', 'প্রকাশের অবস্থা আপডেট ব্যর্থ'),
                               action: () =>
                                 updateComboOffer(offer.id, {
                                   isPublishedOnline: nextPub,
@@ -1625,19 +1718,23 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
                               setBannerMessage({
                                 tone: 'success',
                                 text: nextPub
-                                  ? `"${offer.name}" published for Online Marketplace orders.`
-                                  : `"${offer.name}" unpublished from Online Marketplace.`,
+                                  ? bi(`"${offer.name}" published for Online Marketplace orders.`, `অনলাইন মার্কেটপ্লেস অর্ডারের জন্য "${offer.name}" প্রকাশিত হয়েছে।`)
+                                  : bi(`"${offer.name}" unpublished from Online Marketplace.`, `অনলাইন মার্কেটপ্লেস থেকে "${offer.name}" সরানো হয়েছে।`),
                               });
                             }
                           }}
-                          title={offer.isPublishedOnline ? 'Unpublish from online marketplace' : 'Publish to online marketplace'}
+                          title={
+                            offer.isPublishedOnline
+                              ? bi('Unpublish from online marketplace', 'অনলাইন মার্কেটপ্লেস থেকে সরান')
+                              : bi('Publish to online marketplace', 'অনলাইন মার্কেটপ্লেসে প্রকাশ করুন')
+                          }
                           className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-bold active:scale-95 transition-all cursor-pointer whitespace-nowrap ${
                             offer.isPublishedOnline
                               ? 'bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100'
                               : 'bg-teal-50 text-teal-700 border border-teal-200 hover:bg-teal-100'
                           }`}
                         >
-                          <span>{offer.isPublishedOnline ? 'Unpublish' : 'Publish Online'}</span>
+                          <span>{offer.isPublishedOnline ? bi('Unpublish', 'প্রকাশনা বন্ধ') : bi('Publish Online', 'অনলাইনে প্রকাশ')}</span>
                         </button>
                       )}
                     </div>
@@ -1646,12 +1743,12 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
                     <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2 text-[11px] font-mono-num text-slate-500">
                         <span>
-                          Sold: <strong className="text-slate-800">{offer.usageCount}</strong>
-                          {offer.maxUsageLimit ? ` / ${offer.maxUsageLimit}` : ''}
+                          {bi('Sold:', 'বিক্রি:')} <strong className="text-slate-800">{formatNum(offer.usageCount)}</strong>
+                          {offer.maxUsageLimit ? ` / ${formatNum(offer.maxUsageLimit)}` : ''}
                         </span>
                         {offer.posterImageUrl && (
                           <span className="text-[10px] font-sans font-semibold text-teal-700">
-                            · Poster Ready
+                            {bi('· Poster Ready', '· পোস্টার প্রস্তুত')}
                           </span>
                         )}
                       </div>
@@ -1660,7 +1757,7 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
                         <button
                           type="button"
                           onClick={() => setPreviewOffer(offer)}
-                          title="Preview Customer Bundle Card"
+                          title={bi('Preview Customer Bundle Card', 'ক্রেতা বান্ডেল কার্ড প্রিভিউ')}
                           aria-label={`Preview ${offer.name}`}
                           className="p-1.5 text-slate-600 hover:text-teal-700 hover:bg-teal-50 rounded-lg active:scale-95 transition-all cursor-pointer"
                         >
@@ -1670,7 +1767,7 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
                         <button
                           type="button"
                           onClick={() => setDetailsOffer(offer)}
-                          title="View Details & Sales History"
+                          title={bi('View Details & Sales History', 'বিস্তারিত ও বিক্রয় ইতিহাস দেখুন')}
                           aria-label={`View history for ${offer.name}`}
                           className="p-1.5 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg active:scale-95 transition-all cursor-pointer"
                         >
@@ -1682,7 +1779,7 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
                             <button
                               type="button"
                               onClick={() => handleOpenEdit(offer)}
-                              title="Edit Combo"
+                              title={bi('Edit Combo', 'কম্বো সম্পাদনা')}
                               aria-label={`Edit ${offer.name}`}
                               className="p-1.5 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg active:scale-95 transition-all cursor-pointer"
                             >
@@ -1692,7 +1789,7 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
                             <button
                               type="button"
                               onClick={() => handleDuplicate(offer)}
-                              title="Duplicate Combo"
+                              title={bi('Duplicate Combo', 'কম্বো কপি করুন')}
                               aria-label={`Duplicate ${offer.name}`}
                               className="p-1.5 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg active:scale-95 transition-all cursor-pointer"
                             >
@@ -1705,14 +1802,14 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
                                 onClick={() =>
                                   feedback.runAction({
                                     actionKey: `combo:status:${offer.id}`,
-                                    loadingTitle: 'Pausing combo...',
-                                    successTitle: 'Combo Paused',
-                                    successMessage: `"${offer.name}" paused.`,
-                                    errorTitle: 'Failed to pause combo',
+                                    loadingTitle: bi('Pausing combo...', 'কম্বো সাময়িক বন্ধ হচ্ছে...'),
+                                    successTitle: bi('Combo Paused', 'কম্বো সাময়িক বন্ধ'),
+                                    successMessage: bi(`"${offer.name}" paused.`, `"${offer.name}" সাময়িক বন্ধ করা হয়েছে।`),
+                                    errorTitle: bi('Failed to pause combo', 'কম্বো বন্ধ করতে ব্যর্থ'),
                                     action: () => toggleOfferStatus(offer.id, 'paused'),
                                   })
                                 }
-                                title="Pause Combo"
+                                title={bi('Pause Combo', 'কম্বো সাময়িক বন্ধ করুন')}
                                 aria-label={`Pause ${offer.name}`}
                                 className="p-1.5 text-amber-600 hover:bg-amber-50 rounded-lg active:scale-95 transition-all cursor-pointer"
                               >
@@ -1724,14 +1821,14 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
                                 onClick={() =>
                                   feedback.runAction({
                                     actionKey: `combo:status:${offer.id}`,
-                                    loadingTitle: 'Activating combo...',
-                                    successTitle: 'Combo Activated',
-                                    successMessage: `"${offer.name}" is now active.`,
-                                    errorTitle: 'Failed to activate combo',
+                                    loadingTitle: bi('Activating combo...', 'কম্বো সক্রিয় হচ্ছে...'),
+                                    successTitle: bi('Combo Activated', 'কম্বো সক্রিয় হয়েছে'),
+                                    successMessage: bi(`"${offer.name}" is now active.`, `"${offer.name}" এখন সক্রিয়।`),
+                                    errorTitle: bi('Failed to activate combo', 'কম্বো সক্রিয় করতে ব্যর্থ'),
                                     action: () => toggleOfferStatus(offer.id, 'active'),
                                   })
                                 }
-                                title="Activate Combo"
+                                title={bi('Activate Combo', 'কম্বো সক্রিয় করুন')}
                                 aria-label={`Activate ${offer.name}`}
                                 className="p-1.5 text-emerald-600 hover:bg-emerald-50 rounded-lg active:scale-95 transition-all cursor-pointer"
                               >
@@ -1745,14 +1842,14 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
                                 onClick={() =>
                                   feedback.runAction({
                                     actionKey: `combo:archive:${offer.id}`,
-                                    loadingTitle: 'Archiving combo...',
-                                    successTitle: 'Combo Archived',
-                                    successMessage: `"${offer.name}" moved to archive.`,
-                                    errorTitle: 'Failed to archive combo',
+                                    loadingTitle: bi('Archiving combo...', 'কম্বো আর্কাইভ হচ্ছে...'),
+                                    successTitle: bi('Combo Archived', 'কম্বো আর্কাইভ হয়েছে'),
+                                    successMessage: bi(`"${offer.name}" moved to archive.`, `"${offer.name}" আর্কাইভে সরানো হয়েছে।`),
+                                    errorTitle: bi('Failed to archive combo', 'কম্বো আর্কাইভ ব্যর্থ'),
                                     action: () => archiveComboOffer(offer.id),
                                   })
                                 }
-                                title="Archive Combo"
+                                title={bi('Archive Combo', 'কম্বো আর্কাইভ করুন')}
                                 aria-label={`Archive ${offer.name}`}
                                 className="p-1.5 text-slate-500 hover:text-slate-800 hover:bg-slate-100 rounded-lg active:scale-95 transition-all cursor-pointer"
                               >
@@ -1764,7 +1861,7 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
                               <button
                                 type="button"
                                 onClick={() => setDeleteTargetOffer(offer)}
-                                title="Delete Combo (Admin Only)"
+                                title={bi('Delete Combo (Admin Only)', 'কম্বো মুছুন (শুধুমাত্র অ্যাডমিন)')}
                                 aria-label={`Delete ${offer.name}`}
                                 className="p-1.5 text-rose-500 hover:text-rose-700 hover:bg-rose-50 rounded-lg active:scale-95 transition-all cursor-pointer"
                               >
@@ -1791,10 +1888,13 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-100">
               <div>
                 <h2 className="text-sm font-bold text-slate-900">
-                  1. Select Products &amp; Variants from Inventory
+                  {bi('1. Select Products & Variants from Inventory', '১. ইনভেন্টরি থেকে পণ্য ও ভ্যারিয়েন্ট নির্বাচন করুন')}
                 </h2>
                 <p className="text-[11px] text-slate-500">
-                  Combine any products across categories or distinct variants. Saving creates zero stock deduction.
+                  {bi(
+                    'Combine any products across categories or distinct variants. Saving creates zero stock deduction.',
+                    'যেকোনো ক্যাটাগরির পণ্য বা ভ্যারিয়েন্ট একত্রে যোগ করুন। সংরক্ষণে স্টক থেকে কিছু কাটা হবে না।'
+                  )}
                 </p>
               </div>
               <button
@@ -1803,7 +1903,7 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-xs font-bold shrink-0 cursor-pointer"
               >
                 <ScanBarcode className="w-3.5 h-3.5" />
-                <span>Scan Barcode / QR</span>
+                <span>{bi('Scan Barcode / QR', 'বারকোড / কিউআর স্ক্যান')}</span>
               </button>
             </div>
 
@@ -1815,19 +1915,24 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
                   type="text"
                   value={builderSearch}
                   onChange={e => setBuilderSearch(e.target.value)}
-                  placeholder="Search product name, SKU, barcode, size or color..."
+                  placeholder={bi('Search product name, SKU, barcode, size or color...', 'পণ্যের নাম, SKU, বারকোড, সাইজ বা রঙ খুঁজুন...')}
                   className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:bg-white focus:outline-none focus:ring-2 focus:ring-teal-500/20"
                 />
               </div>
 
               <div className="sm:col-span-5">
                 <select
-                  aria-label="Filter inventory by category"
+                  aria-label={bi('Filter inventory by category', 'ক্যাটাগরি অনুযায়ী ইনভেন্টরি ফিল্টার')}
                   value={builderCategory}
                   onChange={e => setBuilderCategory(e.target.value)}
                   className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-700"
                 >
-                  <option value="all">All Categories ({products.filter(p => p.isActive !== false).length})</option>
+                  <option value="all">
+                    {bi(
+                      `All Categories (${products.filter(p => p.isActive !== false).length})`,
+                      `সব ক্যাটাগরি (${formatNum(products.filter(p => p.isActive !== false).length)})`
+                    )}
+                  </option>
                   {productCategories.map(cat => (
                     <option key={cat} value={cat}>
                       {cat}
@@ -1841,7 +1946,10 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
             <div className="space-y-2.5 max-h-[680px] overflow-y-auto pr-1">
               {builderProducts.length === 0 ? (
                 <div className="py-12 text-center border border-dashed border-slate-200 rounded-xl text-xs text-slate-400">
-                  No matching active products found in the selected branch/category.
+                  {bi(
+                    'No matching active products found in the selected branch/category.',
+                    'নির্বাচিত শাখা/ক্যাটাগরিতে কোনো সক্রিয় পণ্য পাওয়া যায়নি।'
+                  )}
                 </div>
               ) : (
                 builderProducts.map(prod => {
@@ -1922,14 +2030,14 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
                                     : 'text-emerald-700'
                                 }`}
                               >
-                                Stock: {liveStock} {prod.unit}
+                                {bi('Stock:', 'স্টক:')} {formatNum(liveStock)} {prod.unit}
                               </span>
                               <span className="font-mono-num font-bold text-slate-900">
-                                Sale: {formatCurrency(unitSale, lang)}
+                                {bi('Sale:', 'বিক্রয়:')} {formatMoney(unitSale)}
                               </span>
                               {canViewCosts && (
                                 <span className="font-mono-num text-slate-500">
-                                  Cost: {formatCurrency(unitCost, lang)}
+                                  {bi('Cost:', 'ক্রয়:')} {formatMoney(unitCost)}
                                 </span>
                               )}
                             </div>
@@ -1949,8 +2057,8 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
                                 >
                                   {prod.variants!.map(v => (
                                     <option key={v.id} value={v.id}>
-                                      {[v.color, v.size].filter(Boolean).join(' / ') || 'Variant'} —
-                                      SKU: {v.sku} (Stock: {v.stock})
+                                      {[v.color, v.size].filter(Boolean).join(' / ') || bi('Variant', 'ভ্যারিয়েন্ট')} —
+                                      SKU: {v.sku} ({bi('Stock:', 'স্টক:')} {formatNum(v.stock)})
                                     </option>
                                   ))}
                                 </select>
@@ -1962,7 +2070,7 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
                         {/* Qty + Add/Remove Action */}
                         <div className="flex items-center gap-2 shrink-0 justify-end">
                           <div className="flex items-center border border-slate-200 rounded-lg bg-slate-50">
-                            <span className="text-[10px] text-slate-500 px-2">Qty</span>
+                            <span className="text-[10px] text-slate-500 px-2">{bi('Qty', 'পরিমাণ')}</span>
                             <input
                               type="number"
                               min={1}
@@ -1993,14 +2101,18 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
                             className="px-3 py-1.5 bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold rounded-lg flex items-center gap-1 cursor-pointer"
                           >
                             <Plus className="w-3.5 h-3.5" />
-                            <span>{inComboEntry ? `Add (+${inComboEntry.quantity})` : 'Add'}</span>
+                            <span>
+                              {inComboEntry
+                                ? bi(`Add (+${inComboEntry.quantity})`, `যোগ (+${formatNum(inComboEntry.quantity)})`)
+                                : bi('Add', 'যোগ করুন')}
+                            </span>
                           </button>
 
                           {inComboEntry && (
                             <button
                               type="button"
                               onClick={() => handleRemoveItem(inComboEntry.id)}
-                              title="Remove from combo"
+                              title={bi('Remove from combo', 'কম্বো থেকে সরান')}
                               className="p-1.5 text-rose-600 hover:bg-rose-50 rounded-lg border border-rose-200 cursor-pointer"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
@@ -2020,10 +2132,13 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <div>
                 <h2 className="text-sm font-bold text-slate-900">
-                  2. Combo Summary &amp; Pricing
+                  {bi('2. Combo Summary & Pricing', '২. কম্বো সারাংশ ও মূল্য নির্ধারণ')}
                 </h2>
                 <p className="text-[11px] text-slate-500">
-                  Configure offer pricing, schedule, cover photo &amp; safety checks.
+                  {bi(
+                    'Configure offer pricing, schedule, cover photo & safety checks.',
+                    'অফার মূল্য, সময়সূচি, কভার ছবি ও সুরক্ষা যাচাই নির্ধারণ করুন।'
+                  )}
                 </p>
               </div>
               {editingOfferId && (
@@ -2032,7 +2147,7 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
                   onClick={resetForm}
                   className="text-xs font-semibold text-slate-600 hover:text-slate-900 underline cursor-pointer"
                 >
-                  New Blank
+                  {bi('New Blank', 'নতুন খালি ফর্ম')}
                 </button>
               )}
             </div>
@@ -2040,15 +2155,26 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
             {/* Selected Products List */}
             <div className="space-y-2">
               <div className="flex items-center justify-between text-xs font-bold text-slate-800">
-                <span>Selected Combo Products ({formItems.length})</span>
+                <span>
+                  {bi(
+                    `Selected Combo Products (${formItems.length})`,
+                    `নির্বাচিত কম্বো পণ্য (${formatNum(formItems.length)})`
+                  )}
+                </span>
                 <span className="font-mono-num text-slate-500">
-                  {formItems.reduce((s, i) => s + i.quantity, 0)} total pcs/combo
+                  {bi(
+                    `${formItems.reduce((s, i) => s + i.quantity, 0)} total pcs/combo`,
+                    `প্রতি কম্বোতে মোট ${formatNum(formItems.reduce((s, i) => s + i.quantity, 0))} পিস`
+                  )}
                 </span>
               </div>
 
               {formItems.length === 0 ? (
                 <div className="p-5 bg-slate-50 border border-dashed border-slate-300 rounded-xl text-center text-xs text-slate-500">
-                  Select products from the inventory list on the left or scan a barcode/QR code.
+                  {bi(
+                    'Select products from the inventory list on the left or scan a barcode/QR code.',
+                    'বাম পাশের ইনভেন্টরি তালিকা থেকে পণ্য বেছে নিন অথবা বারকোড/কিউআর স্ক্যান করুন।'
+                  )}
                 </div>
               ) : (
                 <div className="divide-y divide-slate-100 border border-slate-200 rounded-xl overflow-hidden max-h-56 overflow-y-auto">
@@ -2063,7 +2189,7 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
                           <div className="font-bold text-slate-900 truncate">{item.productName}</div>
                           <div className="text-[10px] text-slate-500 font-mono truncate">
                             {item.variantDetails ? `${item.variantDetails} · ` : ''}
-                            {item.sku} · ৳{item.salePrice || 0}/pc
+                            {item.sku} · {formatMoney(item.salePrice || 0)}/{bi('pc', 'পিস')}
                           </div>
                         </div>
 
@@ -2078,7 +2204,7 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
                                   : 'bg-slate-100 text-slate-600'
                               }`}
                             >
-                              {item.isFree ? 'FREE' : 'Paid'}
+                              {item.isFree ? bi('FREE', 'ফ্রি') : bi('Paid', 'মূল্যযুক্ত')}
                             </button>
                           )}
 
@@ -2091,7 +2217,7 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
                               <Minus className="w-3 h-3" />
                             </button>
                             <span className="px-2 font-mono-num font-bold text-slate-900">
-                              {item.quantity}
+                              {formatNum(item.quantity)}
                             </span>
                             <button
                               type="button"
@@ -2103,7 +2229,7 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
                           </div>
 
                           <span className="font-mono-num font-bold text-slate-900 w-16 text-right">
-                            {formatCurrency(lineRegular, lang)}
+                            {formatMoney(lineRegular)}
                           </span>
 
                           <button
@@ -2124,16 +2250,16 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
             {/* Pricing & Bidirectional Discount Controls */}
             <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-3 text-xs">
               <div className="flex items-center justify-between">
-                <span className="font-semibold text-slate-600">Regular Total Value:</span>
+                <span className="font-semibold text-slate-600">{bi('Regular Total Value:', 'নিয়মিত মোট মূল্য:')}</span>
                 <span className="font-bold font-mono-num text-sm text-slate-900">
-                  {formatCurrency(livePnL.regularTotalPrice, lang)}
+                  {formatMoney(livePnL.regularTotalPrice)}
                 </span>
               </div>
 
               {/* Quick Discount % Presets */}
               <div className="space-y-1.5">
                 <span className="text-[11px] font-semibold text-slate-600 block">
-                  Quick Discount % Presets
+                  {bi('Quick Discount % Presets', 'দ্রুত ছাড় % প্রিসেট')}
                 </span>
                 <div className="flex flex-wrap gap-1.5">
                   {DECIMAL_DISCOUNT_PRESETS.map(pct => (
@@ -2147,7 +2273,7 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
                           : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
                       }`}
                     >
-                      {pct}%
+                      {formatNum(pct)}%
                     </button>
                   ))}
                 </div>
@@ -2156,14 +2282,14 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
               <div className="grid grid-cols-2 gap-2.5">
                 <div>
                   <label className="text-[11px] font-semibold text-slate-700 block mb-1">
-                    Discount (%)
+                    {bi('Discount (%)', 'ছাড় (%)')}
                   </label>
                   <input
                     type="number"
                     step="0.5"
                     min="0"
                     max="100"
-                    aria-label="Combo Discount Percentage"
+                    aria-label={bi('Combo Discount Percentage', 'কম্বো ছাড়ের শতাংশ')}
                     value={equivalentDiscountPercent}
                     onChange={e => handleDiscountPercentChange(parseFloat(e.target.value))}
                     className="w-full px-2.5 py-2 bg-white border border-slate-200 rounded-lg font-mono-num font-bold text-xs focus:outline-none focus:ring-2 focus:ring-teal-500/20"
@@ -2172,13 +2298,13 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
 
                 <div>
                   <label className="text-[11px] font-semibold text-slate-700 block mb-1">
-                    Final Combo Price ({currency})
+                    {bi(`Final Combo Price (${currency})`, `চূড়ান্ত কম্বো মূল্য (${currency})`)}
                   </label>
                   <input
                     type="number"
                     step="0.5"
                     min="0"
-                    aria-label="Final Combo Offer Price"
+                    aria-label={bi('Final Combo Offer Price', 'চূড়ান্ত কম্বো অফার মূল্য')}
                     value={livePnL.finalComboPrice}
                     onChange={e => handleManualFinalPriceChange(parseFloat(e.target.value))}
                     className="w-full px-2.5 py-2 bg-white border border-teal-300 rounded-lg font-mono-num font-extrabold text-teal-800 text-xs focus:outline-none focus:ring-2 focus:ring-teal-500/20"
@@ -2187,9 +2313,9 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
               </div>
 
               <div className="flex items-center justify-between pt-2 border-t border-slate-200">
-                <span className="font-semibold text-slate-700">Customer Savings:</span>
+                <span className="font-semibold text-slate-700">{bi('Customer Savings:', 'ক্রেতার সাশ্রয়:')}</span>
                 <span className="font-bold font-mono-num text-emerald-700">
-                  -{formatCurrency(livePnL.discountAmount, lang)} ({equivalentDiscountPercent}%)
+                  -{formatMoney(livePnL.discountAmount)} ({formatNum(equivalentDiscountPercent)}%)
                 </span>
               </div>
             </div>
@@ -2204,43 +2330,43 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
                 }`}
               >
                 <div className="flex items-center justify-between font-bold text-slate-900">
-                  <span>Cost, Floor &amp; Profit Margin</span>
+                  <span>{bi('Cost, Floor & Profit Margin', 'খরচ, ফ্লোর ও মুনাফার মার্জিন')}</span>
                   <span
                     className={`font-mono-num ${
                       livePnL.isLossMaking ? 'text-rose-700' : 'text-emerald-700'
                     }`}
                   >
-                    {livePnL.profitMarginPercent}% margin
+                    {bi(`${livePnL.profitMarginPercent}% margin`, `${formatNum(livePnL.profitMarginPercent)}% মার্জিন`)}
                   </span>
                 </div>
 
                 <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-[11px]">
                   <div className="flex justify-between text-slate-600">
-                    <span>Purchase Cost:</span>
+                    <span>{bi('Purchase Cost:', 'ক্রয় খরচ:')}</span>
                     <span className="font-mono-num font-semibold text-slate-900">
-                      {formatCurrency(livePnL.totalCostOfGoods, lang)}
+                      {formatMoney(livePnL.totalCostOfGoods)}
                     </span>
                   </div>
                   <div className="flex justify-between text-slate-600">
-                    <span>Allocated OpEx:</span>
+                    <span>{bi('Allocated OpEx:', 'বরাদ্দকৃত পরিচালনা খরচ:')}</span>
                     <span className="font-mono-num font-semibold text-slate-900">
-                      {formatCurrency(livePnL.allocatedOpEx, lang)}
+                      {formatMoney(livePnL.allocatedOpEx)}
                     </span>
                   </div>
                   <div className="flex justify-between text-slate-600">
-                    <span>Safe Floor Price:</span>
+                    <span>{bi('Safe Floor Price:', 'নিরাপদ ফ্লোর মূল্য:')}</span>
                     <span className="font-mono-num font-bold text-slate-900">
-                      {formatCurrency(livePnL.minSafeSellingPrice, lang)}
+                      {formatMoney(livePnL.minSafeSellingPrice)}
                     </span>
                   </div>
                   <div className="flex justify-between text-slate-600">
-                    <span>Expected Net Profit:</span>
+                    <span>{bi('Expected Net Profit:', 'সম্ভাব্য নিট মুনাফা:')}</span>
                     <span
                       className={`font-mono-num font-bold ${
                         livePnL.estimatedNetProfit >= 0 ? 'text-emerald-700' : 'text-rose-700'
                       }`}
                     >
-                      {formatCurrency(livePnL.estimatedNetProfit, lang)}
+                      {formatMoney(livePnL.estimatedNetProfit)}
                     </span>
                   </div>
                 </div>
@@ -2250,7 +2376,10 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
                     <div className="flex items-start gap-1.5 text-rose-800 font-semibold text-[11px]">
                       <ShieldAlert className="w-4 h-4 shrink-0 text-rose-600 mt-0.5" />
                       <span>
-                        Warning: Offer price is below Safe Floor Price ({formatCurrency(livePnL.minSafeSellingPrice, lang)}).
+                        {bi(
+                          `Warning: Offer price is below Safe Floor Price (${formatMoney(livePnL.minSafeSellingPrice)}).`,
+                          `সতর্কতা: অফার মূল্য নিরাপদ ফ্লোর মূল্যের (${formatMoney(livePnL.minSafeSellingPrice)}) নিচে।`
+                        )}
                       </span>
                     </div>
 
@@ -2263,7 +2392,7 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
                             onChange={e => setAllowBelowFloor(e.target.checked)}
                             className="rounded border-rose-400 text-rose-600"
                           />
-                          <span>Admin Override: Allow below-floor promotional combo</span>
+                          <span>{bi('Admin Override: Allow below-floor promotional combo', 'অ্যাডমিন ওভাররাইড: ফ্লোর মূল্যের নিচে অফার অনুমোদন করুন')}</span>
                         </label>
                         {allowBelowFloor && (
                           <input
@@ -2271,14 +2400,17 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
                             required
                             value={overrideReason}
                             onChange={e => setOverrideReason(e.target.value)}
-                            placeholder="Justification reason (e.g. Seasonal clearance) *"
+                            placeholder={bi('Justification reason (e.g. Seasonal clearance) *', 'যৌক্তিক কারণ লিখুন (যেমন: মৌসুমি ক্লিয়ারেন্স) *')}
                             className="w-full px-2.5 py-1.5 bg-white border border-rose-300 rounded-lg text-xs"
                           />
                         )}
                       </div>
                     ) : (
                       <p className="text-[11px] font-bold text-rose-700">
-                        Only an Admin can authorize a combo below the Safe Floor Price.
+                        {bi(
+                          'Only an Admin can authorize a combo below the Safe Floor Price.',
+                          'শুধুমাত্র অ্যাডমিন নিরাপদ ফ্লোর মূল্যের নিচের কম্বো অনুমোদন করতে পারেন।'
+                        )}
                       </p>
                     )}
                   </div>
@@ -2290,14 +2422,14 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
             <div className="space-y-2.5 text-xs">
               <div>
                 <label className="font-semibold text-slate-700 block mb-1">
-                  Combo Offer Name *
+                  {bi('Combo Offer Name *', 'কম্বো অফারের নাম *')}
                 </label>
                 <input
                   type="text"
                   required
                   value={formName}
                   onChange={e => setFormName(e.target.value)}
-                  placeholder="e.g. Eid Complete Menswear Combo"
+                  placeholder={bi('e.g. Eid Complete Menswear Combo', 'যেমন: ঈদ সম্পূর্ণ মেনসওয়্যার কম্বো')}
                   className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-teal-500/20"
                 />
               </div>
@@ -2305,13 +2437,13 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
               <div className="grid grid-cols-2 gap-2.5">
                 <div>
                   <label className="font-semibold text-slate-700 block mb-1">
-                    Combo Category
+                    {bi('Combo Category', 'কম্বো ক্যাটাগরি')}
                   </label>
                   <input
                     list="combo-category-list"
                     value={formComboCategory}
                     onChange={e => setFormComboCategory(e.target.value)}
-                    placeholder="e.g. Eid Special Combo"
+                    placeholder={bi('e.g. Eid Special Combo', 'যেমন: ঈদ স্পেশাল কম্বো')}
                     className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white"
                   />
                   <datalist id="combo-category-list">
@@ -2323,7 +2455,7 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
 
                 <div>
                   <label className="font-semibold text-slate-700 block mb-1">
-                    Offer Mode
+                    {bi('Offer Mode', 'অফার ধরন')}
                   </label>
                   <select
                     value={formType}
@@ -2336,11 +2468,11 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
                     }}
                     className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl"
                   >
-                    <option value="fixed_price">Custom Bundle Combo</option>
-                    <option value="buy_x_discount">Multi-Item Discount</option>
-                    <option value="buy_x_get_y">Buy X Get Y Free</option>
-                    <option value="spend_and_save">Spend &amp; Save Threshold</option>
-                    <option value="quantity_discount">Quantity Tier Discount</option>
+                    <option value="fixed_price">{bi('Custom Bundle Combo', 'কাস্টম বান্ডেল কম্বো')}</option>
+                    <option value="buy_x_discount">{bi('Multi-Item Discount', 'বহু-পণ্য ছাড়')}</option>
+                    <option value="buy_x_get_y">{bi('Buy X Get Y Free', 'X কিনলে Y ফ্রি')}</option>
+                    <option value="spend_and_save">{bi('Spend & Save Threshold', 'ন্যূনতম ক্রয়ে ছাড়')}</option>
+                    <option value="quantity_discount">{bi('Quantity Tier Discount', 'পরিমাণভিত্তিক ছাড়')}</option>
                   </select>
                 </div>
               </div>
@@ -2348,20 +2480,20 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
               {/* Cover Image */}
               <div className="space-y-1.5">
                 <label className="font-semibold text-slate-700 block">
-                  Combo Cover Image (Optional URL or Upload)
+                  {bi('Combo Cover Image (Optional URL or Upload)', 'কম্বো কভার ছবি (ঐচ্ছিক লিংক বা আপলোড)')}
                 </label>
                 <div className="flex items-center gap-2">
-                  <ProductThumbnail src={formImage} alt={formName || 'Combo cover'} size="sm" />
+                  <ProductThumbnail src={formImage} alt={formName || bi('Combo cover', 'কম্বো কভার')} size="sm" />
                   <input
                     type="url"
                     value={formImage}
                     onChange={e => setFormImage(e.target.value)}
-                    placeholder="Paste image URL or upload..."
+                    placeholder={bi('Paste image URL or upload...', 'ছবির লিংক দিন বা আপলোড করুন...')}
                     className="flex-1 px-2.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs"
                   />
                   <label className="px-2.5 py-2 bg-slate-100 hover:bg-slate-200 border border-slate-200 rounded-xl text-[11px] font-bold text-slate-700 cursor-pointer shrink-0 inline-flex items-center gap-1">
                     <ImageIcon className="w-3.5 h-3.5" />
-                    <span>Upload</span>
+                    <span>{bi('Upload', 'আপলোড')}</span>
                     <input
                       type="file"
                       accept="image/*"
@@ -2374,7 +2506,7 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
 
               <div className="grid grid-cols-2 gap-2.5">
                 <div>
-                  <label className="font-semibold text-slate-700 block mb-1">Start Date</label>
+                  <label className="font-semibold text-slate-700 block mb-1">{bi('Start Date', 'শুরুর তারিখ')}</label>
                   <input
                     type="date"
                     value={formStartDate}
@@ -2384,7 +2516,7 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
                 </div>
                 <div>
                   <label className="font-semibold text-slate-700 block mb-1">
-                    Expiry Date (Optional)
+                    {bi('Expiry Date (Optional)', 'মেয়াদ শেষ (ঐচ্ছিক)')}
                   </label>
                   <input
                     type="date"
@@ -2397,13 +2529,13 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
 
               <div className="grid grid-cols-3 gap-2">
                 <div>
-                  <label className="font-semibold text-slate-700 block mb-1">Branch</label>
+                  <label className="font-semibold text-slate-700 block mb-1">{bi('Branch', 'শাখা')}</label>
                   <select
                     value={formBranchId}
                     onChange={e => setFormBranchId(e.target.value)}
                     className="w-full px-2 py-2 bg-slate-50 border border-slate-200 rounded-xl"
                   >
-                    <option value="all">All Branches</option>
+                    <option value="all">{bi('All Branches', 'সব শাখা')}</option>
                     {branches.map(b => (
                       <option key={b.id} value={b.id}>
                         {b.name}
@@ -2413,20 +2545,20 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
                 </div>
 
                 <div>
-                  <label className="font-semibold text-slate-700 block mb-1">Status</label>
+                  <label className="font-semibold text-slate-700 block mb-1">{bi('Status', 'অবস্থা')}</label>
                   <select
                     value={formStatus}
                     onChange={e => setFormStatus(e.target.value as OfferStatus)}
                     className="w-full px-2 py-2 bg-slate-50 border border-slate-200 rounded-xl"
                   >
-                    <option value="active">Active</option>
-                    <option value="draft">Draft</option>
-                    <option value="paused">Paused</option>
+                    <option value="active">{statusLabel('active')}</option>
+                    <option value="draft">{statusLabel('draft')}</option>
+                    <option value="paused">{statusLabel('paused')}</option>
                   </select>
                 </div>
 
                 <div>
-                  <label className="font-semibold text-slate-700 block mb-1">Max Sold Cap</label>
+                  <label className="font-semibold text-slate-700 block mb-1">{bi('Max Sold Cap', 'সর্বোচ্চ বিক্রয় সীমা')}</label>
                   <input
                     type="number"
                     min="1"
@@ -2434,7 +2566,7 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
                     onChange={e =>
                       setFormMaxUsageTotal(e.target.value ? Number(e.target.value) : undefined)
                     }
-                    placeholder="Unlimited"
+                    placeholder={bi('Unlimited', 'সীমাহীন')}
                     className="w-full px-2 py-2 bg-slate-50 border border-slate-200 rounded-xl font-mono-num"
                   />
                 </div>
@@ -2442,13 +2574,13 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
 
               <div>
                 <label className="font-semibold text-slate-700 block mb-1">
-                  Description / POS Cashier Note
+                  {bi('Description / POS Cashier Note', 'বিবরণ / POS ক্যাশিয়ার নোট')}
                 </label>
                 <input
                   type="text"
                   value={formDescription}
                   onChange={e => setFormDescription(e.target.value)}
-                  placeholder="Optional customer-facing bundle notes..."
+                  placeholder={bi('Optional customer-facing bundle notes...', 'ঐচ্ছিক ক্রেতা-দৃশ্যমান বান্ডেল নোট...')}
                   className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl"
                 />
               </div>
@@ -2463,7 +2595,7 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
                 className="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 disabled:opacity-50 text-slate-800 text-xs font-bold rounded-xl flex items-center gap-1.5 cursor-pointer"
               >
                 <Eye className="w-4 h-4" />
-                <span>Preview Combo</span>
+                <span>{bi('Preview Combo', 'কম্বো প্রিভিউ')}</span>
               </button>
 
               <button
@@ -2474,10 +2606,10 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
                 <Check className="w-4 h-4" />
                 <span>
                   {isSavingOffer
-                    ? 'Saving...'
+                    ? bi('Saving...', 'সংরক্ষণ হচ্ছে...')
                     : editingOfferId
-                    ? 'Update Combo Offer'
-                    : 'Save Combo Offer'}
+                    ? bi('Update Combo Offer', 'কম্বো অফার আপডেট')
+                    : bi('Save Combo Offer', 'কম্বো অফার সংরক্ষণ')}
                 </span>
               </button>
             </div>
@@ -2495,11 +2627,11 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
               <div className="flex flex-wrap bg-slate-100 p-0.5 rounded-lg">
                 {(
                   [
-                    { id: 'today', label: 'Today' },
-                    { id: 'week', label: 'This Week' },
-                    { id: 'month', label: 'This Month' },
-                    { id: 'all', label: 'All Time' },
-                    { id: 'custom', label: 'Custom' },
+                    { id: 'today', label: bi('Today', 'আজ') },
+                    { id: 'week', label: bi('This Week', 'এই সপ্তাহ') },
+                    { id: 'month', label: bi('This Month', 'এই মাস') },
+                    { id: 'all', label: bi('All Time', 'সব সময়') },
+                    { id: 'custom', label: bi('Custom', 'কাস্টম') },
                   ] as const
                 ).map(r => (
                   <button
@@ -2525,7 +2657,7 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
                     onChange={e => setAnalyticsStartDate(e.target.value)}
                     className="px-2 py-1 border border-slate-200 rounded-lg font-mono"
                   />
-                  <span className="text-slate-400">to</span>
+                  <span className="text-slate-400">{bi('to', 'থেকে')}</span>
                   <input
                     type="date"
                     value={analyticsEndDate}
@@ -2540,7 +2672,7 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
                 onChange={e => setSelectedBranchFilter(e.target.value)}
                 className="px-2.5 py-1.5 border border-slate-200 rounded-lg bg-slate-50 font-medium"
               >
-                <option value="all">All Branches</option>
+                <option value="all">{bi('All Branches', 'সব শাখা')}</option>
                 {branches.map(b => (
                   <option key={b.id} value={b.id}>
                     {b.name}
@@ -2555,69 +2687,69 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
               className="px-3.5 py-1.5 bg-slate-900 hover:bg-slate-800 text-white rounded-lg font-bold flex items-center gap-1.5 cursor-pointer"
             >
               <Download className="w-3.5 h-3.5" />
-              <span>Export CSV</span>
+              <span>{bi('Export CSV', 'CSV এক্সপোর্ট')}</span>
             </button>
           </div>
 
           {/* 8 KPI Cards (Status counts + Revenue/Discount/Profit) */}
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
             <div className="bg-white rounded-xl border border-slate-200 p-3.5">
-              <span className="text-[11px] font-semibold text-slate-500 block">Total Combos</span>
+              <span className="text-[11px] font-semibold text-slate-500 block">{bi('Total Combos', 'মোট কম্বো')}</span>
               <span className="text-xl font-bold font-mono-num text-slate-900 mt-1 block">
-                {analyticsData.totalCombos}
+                {formatNum(analyticsData.totalCombos)}
               </span>
             </div>
             <div className="bg-white rounded-xl border border-slate-200 p-3.5">
-              <span className="text-[11px] font-semibold text-emerald-700 block">Active Combos</span>
+              <span className="text-[11px] font-semibold text-emerald-700 block">{bi('Active Combos', 'সক্রিয় কম্বো')}</span>
               <span className="text-xl font-bold font-mono-num text-emerald-700 mt-1 block">
-                {analyticsData.activeCombos}
+                {formatNum(analyticsData.activeCombos)}
               </span>
             </div>
             <div className="bg-white rounded-xl border border-slate-200 p-3.5">
               <span className="text-[11px] font-semibold text-amber-700 block">
-                Paused / Inactive
+                {bi('Paused / Inactive', 'সাময়িক বন্ধ / নিষ্ক্রিয়')}
               </span>
               <span className="text-xl font-bold font-mono-num text-amber-700 mt-1 block">
-                {analyticsData.pausedInactiveCombos}
+                {formatNum(analyticsData.pausedInactiveCombos)}
               </span>
             </div>
             <div className="bg-white rounded-xl border border-slate-200 p-3.5">
-              <span className="text-[11px] font-semibold text-rose-700 block">Expired Combos</span>
+              <span className="text-[11px] font-semibold text-rose-700 block">{bi('Expired Combos', 'মেয়াদোত্তীর্ণ কম্বো')}</span>
               <span className="text-xl font-bold font-mono-num text-rose-700 mt-1 block">
-                {analyticsData.expiredCombos}
+                {formatNum(analyticsData.expiredCombos)}
               </span>
             </div>
 
             <div className="bg-white rounded-xl border border-slate-200 p-3.5">
               <span className="text-[11px] font-semibold text-slate-500 block">
-                Total Combo Sales
+                {bi('Total Combo Sales', 'মোট কম্বো বিক্রয়')}
               </span>
               <span className="text-xl font-bold font-mono-num text-slate-900 mt-1 block">
-                {analyticsData.totalComboSalesCount}
+                {formatNum(analyticsData.totalComboSalesCount)}
               </span>
             </div>
             <div className="bg-white rounded-xl border border-slate-200 p-3.5">
               <span className="text-[11px] font-semibold text-slate-500 block">
-                Total Combo Revenue
+                {bi('Total Combo Revenue', 'মোট কম্বো আয়')}
               </span>
               <span className="text-xl font-bold font-mono-num text-teal-700 mt-1 block">
-                {formatCurrency(analyticsData.totalComboRevenue, lang)}
+                {formatMoney(analyticsData.totalComboRevenue)}
               </span>
             </div>
             <div className="bg-white rounded-xl border border-slate-200 p-3.5">
               <span className="text-[11px] font-semibold text-slate-500 block">
-                Total Combo Discount
+                {bi('Total Combo Discount', 'মোট কম্বো ছাড়')}
               </span>
               <span className="text-xl font-bold font-mono-num text-amber-700 mt-1 block">
-                {formatCurrency(analyticsData.totalComboDiscount, lang)}
+                {formatMoney(analyticsData.totalComboDiscount)}
               </span>
             </div>
             <div className="bg-white rounded-xl border border-slate-200 p-3.5">
               <span className="text-[11px] font-semibold text-slate-500 block">
-                Total Combo Profit
+                {bi('Total Combo Profit', 'মোট কম্বো মুনাফা')}
               </span>
               <span className="text-xl font-bold font-mono-num text-emerald-700 mt-1 block">
-                {canViewCosts ? formatCurrency(analyticsData.totalComboProfit, lang) : 'Restricted'}
+                {canViewCosts ? formatMoney(analyticsData.totalComboProfit) : bi('Restricted', 'সীমাবদ্ধ')}
               </span>
             </div>
           </div>
@@ -2629,16 +2761,19 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
               <div className="px-4 py-3 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
                 <h3 className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
                   <TrendingUp className="w-4 h-4 text-teal-700" />
-                  <span>Best-Selling Combos</span>
+                  <span>{bi('Best-Selling Combos', 'সর্বাধিক বিক্রিত কম্বো')}</span>
                 </h3>
                 <span className="text-[11px] text-slate-500 font-mono-num">
-                  {analyticsData.bestSellingCombos.length} offers
+                  {bi(`${analyticsData.bestSellingCombos.length} offers`, `${formatNum(analyticsData.bestSellingCombos.length)}টি অফার`)}
                 </span>
               </div>
               <div className="md:hidden divide-y divide-slate-100">
                 {analyticsData.bestSellingCombos.length === 0 ? (
                   <div className="py-10 text-center text-slate-400 text-xs">
-                    No combo sales recorded in the selected date window.
+                    {bi(
+                      'No combo sales recorded in the selected date window.',
+                      'নির্বাচিত তারিখের মধ্যে কোনো কম্বো বিক্রয় পাওয়া যায়নি।'
+                    )}
                   </div>
                 ) : (
                   analyticsData.bestSellingCombos.map(row => (
@@ -2646,22 +2781,22 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
                       <div className="flex items-start justify-between gap-2">
                         <span className="font-bold text-slate-900">{row.offerName}</span>
                         <span className="px-2 py-0.5 rounded bg-teal-50 text-teal-700 font-mono-num font-bold shrink-0">
-                          {row.packagesSold} sold
+                          {bi(`${row.packagesSold} sold`, `${formatNum(row.packagesSold)}টি বিক্রি`)}
                         </span>
                       </div>
                       <div className="grid grid-cols-2 gap-2 text-[11px] font-mono-num">
                         <div>
-                          <span className="text-slate-500 block">Revenue</span>
-                          <span className="font-bold text-slate-900">{formatCurrency(row.revenue, lang)}</span>
+                          <span className="text-slate-500 block">{bi('Revenue', 'বিক্রয় আয়')}</span>
+                          <span className="font-bold text-slate-900">{formatMoney(row.revenue)}</span>
                         </div>
                         <div className="text-right">
-                          <span className="text-slate-500 block">Discount</span>
-                          <span className="font-semibold text-amber-700">-{formatCurrency(row.discountGiven, lang)}</span>
+                          <span className="text-slate-500 block">{bi('Discount', 'ছাড়')}</span>
+                          <span className="font-semibold text-amber-700">-{formatMoney(row.discountGiven)}</span>
                         </div>
                         {canViewCosts && (
                           <div className="col-span-2 flex justify-between pt-1 border-t border-slate-100">
-                            <span className="text-slate-500 font-sans">Gross Profit</span>
-                            <span className="font-bold text-emerald-700">{formatCurrency(row.grossProfit, lang)}</span>
+                            <span className="text-slate-500 font-sans">{bi('Gross Profit', 'মোট মুনাফা')}</span>
+                            <span className="font-bold text-emerald-700">{formatMoney(row.grossProfit)}</span>
                           </div>
                         )}
                       </div>
@@ -2673,12 +2808,12 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
                 <table className="w-full text-left text-xs">
                   <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
                     <tr>
-                      <th className="py-2.5 px-3 font-semibold">Combo Name</th>
-                      <th className="py-2.5 px-3 font-semibold text-center">Sold</th>
-                      <th className="py-2.5 px-3 font-semibold text-right">Revenue</th>
-                      <th className="py-2.5 px-3 font-semibold text-right">Discount</th>
+                      <th className="py-2.5 px-3 font-semibold">{bi('Combo Name', 'কম্বোর নাম')}</th>
+                      <th className="py-2.5 px-3 font-semibold text-center">{bi('Sold', 'বিক্রি')}</th>
+                      <th className="py-2.5 px-3 font-semibold text-right">{bi('Revenue', 'আয়')}</th>
+                      <th className="py-2.5 px-3 font-semibold text-right">{bi('Discount', 'ছাড়')}</th>
                       {canViewCosts && (
-                        <th className="py-2.5 px-3 font-semibold text-right">Profit</th>
+                        <th className="py-2.5 px-3 font-semibold text-right">{bi('Profit', 'মুনাফা')}</th>
                       )}
                     </tr>
                   </thead>
@@ -2687,17 +2822,17 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
                       <tr key={row.offerId} className="hover:bg-slate-50">
                         <td className="py-2.5 px-3 font-bold text-slate-900">{row.offerName}</td>
                         <td className="py-2.5 px-3 text-center font-mono-num font-bold text-teal-700">
-                          {row.packagesSold}
+                          {formatNum(row.packagesSold)}
                         </td>
                         <td className="py-2.5 px-3 text-right font-mono-num font-semibold text-slate-900">
-                          {formatCurrency(row.revenue, lang)}
+                          {formatMoney(row.revenue)}
                         </td>
                         <td className="py-2.5 px-3 text-right font-mono-num text-amber-700">
-                          -{formatCurrency(row.discountGiven, lang)}
+                          -{formatMoney(row.discountGiven)}
                         </td>
                         {canViewCosts && (
                           <td className="py-2.5 px-3 text-right font-mono-num font-bold text-emerald-700">
-                            {formatCurrency(row.grossProfit, lang)}
+                            {formatMoney(row.grossProfit)}
                           </td>
                         )}
                       </tr>
@@ -2708,7 +2843,10 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
                           colSpan={canViewCosts ? 5 : 4}
                           className="py-10 text-center text-slate-400 text-xs"
                         >
-                          No combo sales recorded in the selected date window.
+                          {bi(
+                            'No combo sales recorded in the selected date window.',
+                            'নির্বাচিত তারিখের মধ্যে কোনো কম্বো বিক্রয় পাওয়া যায়নি।'
+                          )}
                         </td>
                       </tr>
                     )}
@@ -2722,16 +2860,19 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
               <div className="px-4 py-3 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
                 <h3 className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
                   <Package className="w-4 h-4 text-teal-700" />
-                  <span>Product-wise Qty Sold Through Combos</span>
+                  <span>{bi('Product-wise Qty Sold Through Combos', 'কম্বোর মাধ্যমে বিক্রিত পণ্যের হিসাব')}</span>
                 </h3>
                 <span className="text-[11px] text-slate-500 font-mono-num">
-                  {analyticsData.productWiseComboBreakdown.length} items
+                  {bi(`${analyticsData.productWiseComboBreakdown.length} items`, `${formatNum(analyticsData.productWiseComboBreakdown.length)}টি আইটেম`)}
                 </span>
               </div>
               <div className="md:hidden divide-y divide-slate-100">
                 {analyticsData.productWiseComboBreakdown.length === 0 ? (
                   <div className="py-10 text-center text-slate-400 text-xs">
-                    No component breakdown available for this date range.
+                    {bi(
+                      'No component breakdown available for this date range.',
+                      'এই সময়ের জন্য কোনো পণ্যের বিভাজন পাওয়া যায়নি।'
+                    )}
                   </div>
                 ) : (
                   analyticsData.productWiseComboBreakdown.map((item, idx) => (
@@ -2743,8 +2884,8 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
                         </div>
                       </div>
                       <div className="text-right shrink-0 font-mono-num">
-                        <div className="font-bold text-slate-900">{item.qtySold} pcs</div>
-                        <div className="text-[11px] font-semibold text-teal-700">{formatCurrency(item.allocatedRevenue, lang)}</div>
+                        <div className="font-bold text-slate-900">{formatNum(item.qtySold)} {bi('pcs', 'পিস')}</div>
+                        <div className="text-[11px] font-semibold text-teal-700">{formatMoney(item.allocatedRevenue)}</div>
                       </div>
                     </div>
                   ))
@@ -2754,10 +2895,10 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
                 <table className="w-full text-left text-xs">
                   <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
                     <tr>
-                      <th className="py-2.5 px-3 font-semibold">Product &amp; Variant</th>
+                      <th className="py-2.5 px-3 font-semibold">{bi('Product & Variant', 'পণ্য ও ভ্যারিয়েন্ট')}</th>
                       <th className="py-2.5 px-3 font-semibold">SKU</th>
-                      <th className="py-2.5 px-3 font-semibold text-center">Qty Sold</th>
-                      <th className="py-2.5 px-3 font-semibold text-right">Allocated Sales</th>
+                      <th className="py-2.5 px-3 font-semibold text-center">{bi('Qty Sold', 'বিক্রিত পরিমাণ')}</th>
+                      <th className="py-2.5 px-3 font-semibold text-right">{bi('Allocated Sales', 'বরাদ্দকৃত বিক্রয়')}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
@@ -2773,17 +2914,20 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
                         </td>
                         <td className="py-2.5 px-3 font-mono text-slate-500">{item.sku || '—'}</td>
                         <td className="py-2.5 px-3 text-center font-mono-num font-bold text-slate-900">
-                          {item.qtySold}
+                          {formatNum(item.qtySold)}
                         </td>
                         <td className="py-2.5 px-3 text-right font-mono-num font-semibold text-teal-700">
-                          {formatCurrency(item.allocatedRevenue, lang)}
+                          {formatMoney(item.allocatedRevenue)}
                         </td>
                       </tr>
                     ))}
                     {analyticsData.productWiseComboBreakdown.length === 0 && (
                       <tr>
                         <td colSpan={4} className="py-10 text-center text-slate-400 text-xs">
-                          No component breakdown available for this date range.
+                          {bi(
+                            'No component breakdown available for this date range.',
+                            'এই সময়ের জন্য কোনো পণ্যের বিভাজন পাওয়া যায়নি।'
+                          )}
                         </td>
                       </tr>
                     )}
@@ -2802,26 +2946,29 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
             <div>
               <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
                 <Truck className="w-4 h-4 text-teal-600" />
-                <span>Online Marketplace Combo Orders</span>
+                <span>{bi('Online Marketplace Combo Orders', 'অনলাইন মার্কেটপ্লেস কম্বো অর্ডার')}</span>
               </h2>
               <p className="text-[11px] text-slate-500 mt-0.5">
-                Confirming a pending order atomically verifies live branch stock and creates a POS invoice once (zero double deduction across later shipping/delivery updates).
+                {bi(
+                  'Confirming a pending order atomically verifies live branch stock and creates a POS invoice once (zero double deduction across later shipping/delivery updates).',
+                  'অপেক্ষমাণ অর্ডার নিশ্চিত করলে স্বয়ংক্রিয়ভাবে শাখার স্টক যাচাই করে একবার POS চালান তৈরি হয় (পরবর্তী ডেলিভারি আপডেটে স্টক পুনরায় কাটা হয় না)।'
+                )}
               </p>
             </div>
 
             <select
-              aria-label="Filter Online Orders Status"
+              aria-label={bi('Filter Online Orders Status', 'অনলাইন অর্ডারের অবস্থা ফিল্টার')}
               value={orderStatusFilter}
               onChange={e => setOrderStatusFilter(e.target.value)}
               className="px-3 py-2 rounded-lg border border-slate-200 bg-slate-50 text-xs font-semibold text-slate-700"
             >
-              <option value="all">All Order Statuses</option>
-              <option value="pending">Pending</option>
-              <option value="confirmed">Confirmed</option>
-              <option value="processing">Processing</option>
-              <option value="shipped">Shipped</option>
-              <option value="delivered">Delivered</option>
-              <option value="cancelled">Cancelled</option>
+              <option value="all">{bi('All Order Statuses', 'সব অর্ডারের অবস্থা')}</option>
+              <option value="pending">{statusLabel('pending')}</option>
+              <option value="confirmed">{statusLabel('confirmed')}</option>
+              <option value="processing">{statusLabel('processing')}</option>
+              <option value="shipped">{statusLabel('shipped')}</option>
+              <option value="delivered">{statusLabel('delivered')}</option>
+              <option value="cancelled">{statusLabel('cancelled')}</option>
             </select>
           </div>
 
@@ -2832,33 +2979,43 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
                 o => orderStatusFilter === 'all' || o.status === orderStatusFilter
               ).length === 0 ? (
                 <div className="py-12 px-4 text-center text-slate-400 text-xs">
-                  No online combo orders yet. Open <strong>Online Preview</strong> on any published combo to test and submit customer orders.
+                  {bi(
+                    'No online combo orders yet. Open Online Preview on any published combo to test and submit customer orders.',
+                    'এখনো কোনো অনলাইন কম্বো অর্ডার নেই। ক্রেতার অর্ডার পরীক্ষা ও জমা দিতে যেকোনো প্রকাশিত কম্বোতে অনলাইন প্রিভিউ খুলুন।'
+                  )}
                 </div>
               ) : (
                 marketplaceOrders
                   .filter(o => orderStatusFilter === 'all' || o.status === orderStatusFilter)
                   .map(order => {
                     const branchName =
-                      branches.find(b => b.id === order.branchId)?.name || 'Main Branch';
+                      branches.find(b => b.id === order.branchId)?.name || bi('Main Branch', 'প্রধান শাখা');
                     const isProcessingThis = processingOrderId === order.id;
 
                     const handleOrderMove = async (next: MarketplaceComboOrderStatus) => {
                       setProcessingOrderId(order.id);
+                      const nextLbl = statusLabel(next);
                       const loadingId = feedback.showLoading(
-                        `Updating order ${order.orderNumber}...`,
-                        `Moving status to "${next}".`
+                        bi(`Updating order ${order.orderNumber}...`, `অর্ডার ${order.orderNumber} আপডেট হচ্ছে...`),
+                        bi(`Moving status to "${nextLbl}".`, `অবস্থা "${nextLbl}"-এ পরিবর্তন হচ্ছে।`)
                       );
                       try {
                         const updated = await updateMarketplaceOrderStatus(order.id, next);
                         const msg = updated.linkedInvoiceNumber
-                          ? `Order ${updated.orderNumber} updated to "${next}" · Invoice ${updated.linkedInvoiceNumber}.`
-                          : `Order ${updated.orderNumber} updated to "${next}".`;
+                          ? bi(
+                              `Order ${updated.orderNumber} updated to "${nextLbl}" · Invoice ${updated.linkedInvoiceNumber}.`,
+                              `অর্ডার ${updated.orderNumber} "${nextLbl}"-এ আপডেট হয়েছে · চালান ${updated.linkedInvoiceNumber}।`
+                            )
+                          : bi(
+                              `Order ${updated.orderNumber} updated to "${nextLbl}".`,
+                              `অর্ডার ${updated.orderNumber} "${nextLbl}"-এ আপডেট হয়েছে।`
+                            );
                         setBannerMessage({ tone: 'success', text: msg });
-                        feedback.showSuccess('Online Order Updated', msg, loadingId);
+                        feedback.showSuccess(bi('Online Order Updated', 'অনলাইন অর্ডার আপডেট হয়েছে'), msg, loadingId);
                       } catch (err: any) {
-                        const msg = err?.message || 'Failed to update online order status.';
+                        const msg = err?.message || bi('Failed to update online order status.', 'অনলাইন অর্ডারের অবস্থা আপডেট ব্যর্থ হয়েছে।');
                         setBannerMessage({ tone: 'error', text: msg });
-                        feedback.showError('Order update failed', msg, {
+                        feedback.showError(bi('Order update failed', 'অর্ডার আপডেট ব্যর্থ'), msg, {
                           id: loadingId,
                           onRetry: () => handleOrderMove(next),
                         });
@@ -2884,35 +3041,39 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
                                     : 'bg-sky-50 text-sky-700 border border-sky-200'
                                 }`}
                               >
-                                {order.status}
+                                {statusLabel(order.status)}
                               </span>
                             </div>
                             <div className="text-[11px] text-slate-500 mt-0.5">
-                              {formatDate(order.createdAt, lang)} · <span className="text-teal-700 font-semibold">{branchName}</span>
+                              {formatDate(order.createdAt)} · <span className="text-teal-700 font-semibold">{branchName}</span>
                             </div>
                           </div>
                           <div className="text-right font-mono-num shrink-0">
-                            <div className="font-extrabold text-slate-900">{formatCurrency(order.totalAmount, lang)}</div>
+                            <div className="font-extrabold text-slate-900">{formatMoney(order.totalAmount)}</div>
                             {order.discountAmount > 0 && (
-                              <div className="text-[10px] text-emerald-700">Saved {formatCurrency(order.discountAmount, lang)}</div>
+                              <div className="text-[10px] text-emerald-700">
+                                {bi('Saved', 'সাশ্রয়')} {formatMoney(order.discountAmount)}
+                              </div>
                             )}
                           </div>
                         </div>
 
                         <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-100 space-y-1">
                           <div className="font-bold text-slate-900">
-                            {order.comboQuantity}× {order.comboOfferName}
+                            {formatNum(order.comboQuantity)}× {order.comboOfferName}
                           </div>
                           <div className="text-[11px] text-slate-700">
                             {order.customerName} · <span className="font-mono">{order.customerPhone}</span>
                           </div>
                           <div className="text-[10px] text-slate-500 break-words">{order.customerAddress}</div>
                           <div className="flex items-center justify-between pt-1 text-[10px]">
-                            <span className="uppercase text-slate-500">{order.paymentMethod.replace(/_/g, ' ')} · {order.paymentStatus}</span>
+                            <span className="uppercase text-slate-500">
+                              {paymentLabel(order.paymentMethod)} · {statusLabel(order.paymentStatus)}
+                            </span>
                             <span className={order.stockDeducted ? 'font-bold text-emerald-700' : 'font-semibold text-amber-700'}>
                               {order.stockDeducted
-                                ? `Stock Deducted${order.linkedInvoiceNumber ? ` (${order.linkedInvoiceNumber})` : ''}`
-                                : 'Not Deducted Yet'}
+                                ? `${bi('Stock Deducted', 'স্টক সমন্বয় হয়েছে')}${order.linkedInvoiceNumber ? ` (${order.linkedInvoiceNumber})` : ''}`
+                                : bi('Not Deducted Yet', 'এখনো স্টক কাটা হয়নি')}
                             </span>
                           </div>
                         </div>
@@ -2926,7 +3087,7 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
                                 onClick={() => handleOrderMove('confirmed')}
                                 className="flex-1 min-w-[140px] px-3 py-2 rounded-lg bg-[#101B3F] hover:bg-[#19295c] text-white text-[11px] font-bold cursor-pointer disabled:opacity-50"
                               >
-                                {isProcessingThis ? 'Confirming...' : 'Confirm & Deduct Stock'}
+                                {isProcessingThis ? bi('Confirming...', 'নিশ্চিত হচ্ছে...') : bi('Confirm & Deduct Stock', 'নিশ্চিত করুন ও স্টক কাটুন')}
                               </button>
                             )}
                             {order.status === 'confirmed' && (
@@ -2936,7 +3097,7 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
                                 onClick={() => handleOrderMove('processing')}
                                 className="flex-1 px-3 py-2 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-[11px] font-bold cursor-pointer"
                               >
-                                Mark Processing
+                                {bi('Mark Processing', 'প্রক্রিয়াধীন করুন')}
                               </button>
                             )}
                             {order.status === 'processing' && (
@@ -2946,7 +3107,7 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
                                 onClick={() => handleOrderMove('shipped')}
                                 className="flex-1 px-3 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold cursor-pointer"
                               >
-                                Mark Shipped
+                                {bi('Mark Shipped', 'পাঠানো হয়েছে')}
                               </button>
                             )}
                             {(order.status === 'confirmed' ||
@@ -2958,7 +3119,7 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
                                 onClick={() => handleOrderMove('delivered')}
                                 className="flex-1 px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold cursor-pointer"
                               >
-                                Mark Delivered
+                                {bi('Mark Delivered', 'ডেলিভারি সম্পন্ন')}
                               </button>
                             )}
                             {order.status === 'pending' && (
@@ -2968,7 +3129,7 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
                                 onClick={() => handleOrderMove('cancelled')}
                                 className="px-3 py-2 rounded-lg border border-rose-200 text-rose-700 hover:bg-rose-50 text-[11px] font-semibold cursor-pointer"
                               >
-                                Cancel
+                                {bi('Cancel', 'বাতিল')}
                               </button>
                             )}
                           </div>
@@ -2983,13 +3144,13 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
               <table className="w-full text-left text-xs">
                 <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
                   <tr>
-                    <th className="py-2.5 px-3 font-semibold">Order #</th>
-                    <th className="py-2.5 px-3 font-semibold">Combo Package</th>
-                    <th className="py-2.5 px-3 font-semibold">Customer &amp; Delivery</th>
-                    <th className="py-2.5 px-3 font-semibold text-right">Total</th>
-                    <th className="py-2.5 px-3 font-semibold">Inventory Sync</th>
-                    <th className="py-2.5 px-3 font-semibold">Status</th>
-                    <th className="py-2.5 px-3 font-semibold text-right">Workflow Actions</th>
+                    <th className="py-2.5 px-3 font-semibold">{bi('Order #', 'অর্ডার নং')}</th>
+                    <th className="py-2.5 px-3 font-semibold">{bi('Combo Package', 'কম্বো প্যাকেজ')}</th>
+                    <th className="py-2.5 px-3 font-semibold">{bi('Customer & Delivery', 'ক্রেতা ও ডেলিভারি')}</th>
+                    <th className="py-2.5 px-3 font-semibold text-right">{bi('Total', 'মোট')}</th>
+                    <th className="py-2.5 px-3 font-semibold">{bi('Inventory Sync', 'ইনভেন্টরি সিঙ্ক')}</th>
+                    <th className="py-2.5 px-3 font-semibold">{bi('Status', 'অবস্থা')}</th>
+                    <th className="py-2.5 px-3 font-semibold text-right">{bi('Workflow Actions', 'কার্যক্রম')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -2997,26 +3158,33 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
                     .filter(o => orderStatusFilter === 'all' || o.status === orderStatusFilter)
                     .map(order => {
                       const branchName =
-                        branches.find(b => b.id === order.branchId)?.name || 'Main Branch';
+                        branches.find(b => b.id === order.branchId)?.name || bi('Main Branch', 'প্রধান শাখা');
                       const isProcessingThis = processingOrderId === order.id;
 
                       const handleOrderMove = async (next: MarketplaceComboOrderStatus) => {
                         setProcessingOrderId(order.id);
+                        const nextLbl = statusLabel(next);
                         const loadingId = feedback.showLoading(
-                          `Updating order ${order.orderNumber}...`,
-                          `Moving status to "${next}".`
+                          bi(`Updating order ${order.orderNumber}...`, `অর্ডার ${order.orderNumber} আপডেট হচ্ছে...`),
+                          bi(`Moving status to "${nextLbl}".`, `অবস্থা "${nextLbl}"-এ পরিবর্তন হচ্ছে।`)
                         );
                         try {
                           const updated = await updateMarketplaceOrderStatus(order.id, next);
                           const msg = updated.linkedInvoiceNumber
-                            ? `Order ${updated.orderNumber} updated to "${next}" · Invoice ${updated.linkedInvoiceNumber}.`
-                            : `Order ${updated.orderNumber} updated to "${next}".`;
+                            ? bi(
+                                `Order ${updated.orderNumber} updated to "${nextLbl}" · Invoice ${updated.linkedInvoiceNumber}.`,
+                                `অর্ডার ${updated.orderNumber} "${nextLbl}"-এ আপডেট হয়েছে · চালান ${updated.linkedInvoiceNumber}।`
+                              )
+                            : bi(
+                                `Order ${updated.orderNumber} updated to "${nextLbl}".`,
+                                `অর্ডার ${updated.orderNumber} "${nextLbl}"-এ আপডেট হয়েছে।`
+                              );
                           setBannerMessage({ tone: 'success', text: msg });
-                          feedback.showSuccess('Online Order Updated', msg, loadingId);
+                          feedback.showSuccess(bi('Online Order Updated', 'অনলাইন অর্ডার আপডেট হয়েছে'), msg, loadingId);
                         } catch (err: any) {
-                          const msg = err?.message || 'Failed to update online order status.';
+                          const msg = err?.message || bi('Failed to update online order status.', 'অনলাইন অর্ডারের অবস্থা আপডেট ব্যর্থ হয়েছে।');
                           setBannerMessage({ tone: 'error', text: msg });
-                          feedback.showError('Order update failed', msg, {
+                          feedback.showError(bi('Order update failed', 'অর্ডার আপডেট ব্যর্থ'), msg, {
                             id: loadingId,
                             onRetry: () => handleOrderMove(next),
                           });
@@ -3032,7 +3200,7 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
                               {order.orderNumber}
                             </div>
                             <div className="text-[10px] text-slate-500">
-                              {formatDate(order.createdAt, lang)}
+                              {formatDate(order.createdAt)}
                             </div>
                             <div className="text-[10px] text-teal-700 font-semibold">
                               {branchName}
@@ -3040,10 +3208,10 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
                           </td>
                           <td className="py-3 px-3 align-top">
                             <div className="font-bold text-slate-900">
-                              {order.comboQuantity}× {order.comboOfferName}
+                              {formatNum(order.comboQuantity)}× {order.comboOfferName}
                             </div>
                             <div className="text-[10px] text-slate-500 uppercase">
-                              {order.paymentMethod.replace(/_/g, ' ')} · {order.paymentStatus}
+                              {paymentLabel(order.paymentMethod)} · {statusLabel(order.paymentStatus)}
                             </div>
                           </td>
                           <td className="py-3 px-3 align-top">
@@ -3057,11 +3225,11 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
                           </td>
                           <td className="py-3 px-3 align-top text-right font-mono-num">
                             <div className="font-extrabold text-slate-900">
-                              {formatCurrency(order.totalAmount, lang)}
+                              {formatMoney(order.totalAmount)}
                             </div>
                             {order.discountAmount > 0 && (
                               <div className="text-[10px] text-emerald-700">
-                                Saved {formatCurrency(order.discountAmount, lang)}
+                                {bi('Saved', 'সাশ্রয়')} {formatMoney(order.discountAmount)}
                               </div>
                             )}
                           </td>
@@ -3069,7 +3237,7 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
                             {order.stockDeducted ? (
                               <div>
                                 <span className="text-[11px] font-bold text-emerald-700 block">
-                                  Stock Deducted
+                                  {bi('Stock Deducted', 'স্টক সমন্বয় হয়েছে')}
                                 </span>
                                 {order.linkedInvoiceNumber && (
                                   <span className="text-[10px] font-mono text-slate-500">
@@ -3079,7 +3247,7 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
                               </div>
                             ) : (
                               <span className="text-[11px] font-semibold text-amber-700">
-                                Not Deducted Yet
+                                {bi('Not Deducted Yet', 'এখনো স্টক কাটা হয়নি')}
                               </span>
                             )}
                           </td>
@@ -3095,7 +3263,7 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
                                   : 'bg-sky-50 text-sky-700 border border-sky-200'
                               }`}
                             >
-                              {order.status}
+                              {statusLabel(order.status)}
                             </span>
                           </td>
                           <td className="py-3 px-3 align-top text-right">
@@ -3108,7 +3276,7 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
                                     onClick={() => handleOrderMove('confirmed')}
                                     className="px-2.5 py-1 rounded-lg bg-[#101B3F] hover:bg-[#19295c] text-white text-[11px] font-bold cursor-pointer disabled:opacity-50"
                                   >
-                                    {isProcessingThis ? 'Confirming...' : 'Confirm & Deduct Stock'}
+                                    {isProcessingThis ? bi('Confirming...', 'নিশ্চিত হচ্ছে...') : bi('Confirm & Deduct Stock', 'নিশ্চিত করুন ও স্টক কাটুন')}
                                   </button>
                                 )}
                                 {order.status === 'confirmed' && (
@@ -3118,7 +3286,7 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
                                     onClick={() => handleOrderMove('processing')}
                                     className="px-2.5 py-1 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-[11px] font-bold cursor-pointer"
                                   >
-                                    Mark Processing
+                                    {bi('Mark Processing', 'প্রক্রিয়াধীন করুন')}
                                   </button>
                                 )}
                                 {order.status === 'processing' && (
@@ -3128,7 +3296,7 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
                                     onClick={() => handleOrderMove('shipped')}
                                     className="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold cursor-pointer"
                                   >
-                                    Mark Shipped
+                                    {bi('Mark Shipped', 'পাঠানো হয়েছে')}
                                   </button>
                                 )}
                                 {(order.status === 'confirmed' ||
@@ -3140,7 +3308,7 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
                                     onClick={() => handleOrderMove('delivered')}
                                     className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold cursor-pointer"
                                   >
-                                    Mark Delivered
+                                    {bi('Mark Delivered', 'ডেলিভারি সম্পন্ন')}
                                   </button>
                                 )}
                                 {order.status === 'pending' && (
@@ -3150,12 +3318,12 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
                                     onClick={() => handleOrderMove('cancelled')}
                                     className="px-2 py-1 rounded-lg border border-rose-200 text-rose-700 hover:bg-rose-50 text-[11px] font-semibold cursor-pointer"
                                   >
-                                    Cancel
+                                    {bi('Cancel', 'বাতিল')}
                                   </button>
                                 )}
                               </div>
                             ) : (
-                              <span className="text-[11px] text-slate-400">View Only</span>
+                              <span className="text-[11px] text-slate-400">{bi('View Only', 'শুধু দেখুন')}</span>
                             )}
                           </td>
                         </tr>
@@ -3166,7 +3334,10 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
                   ).length === 0 && (
                     <tr>
                       <td colSpan={7} className="py-12 text-center text-slate-400 text-xs">
-                        No online combo orders yet. Open <strong>Online Preview</strong> on any published combo to test and submit customer orders.
+                        {bi(
+                          'No online combo orders yet. Open Online Preview on any published combo to test and submit customer orders.',
+                          'এখনো কোনো অনলাইন কম্বো অর্ডার নেই। ক্রেতার অর্ডার পরীক্ষা ও জমা দিতে যেকোনো প্রকাশিত কম্বোতে অনলাইন প্রিভিউ খুলুন।'
+                        )}
                       </td>
                     </tr>
                   )}
@@ -3192,7 +3363,7 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
           >
             <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between shrink-0">
               <span className="text-xs font-bold uppercase tracking-wider text-teal-700">
-                Customer Combo Preview
+                {bi('Customer Combo Preview', 'ক্রেতা কম্বো প্রিভিউ')}
               </span>
               <button
                 type="button"
@@ -3224,16 +3395,16 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
 
               <div className="bg-slate-50 rounded-xl p-3 border border-slate-200 space-y-1.5">
                 <span className="text-[10px] font-bold uppercase text-slate-500 block">
-                  What&apos;s Included in This Combo
+                  {bi("What's Included in This Combo", 'এই কম্বোতে যা থাকছে')}
                 </span>
                 {previewOffer.items.map((it, idx) => (
                   <div key={idx} className="flex items-center justify-between text-xs">
                     <span className="text-slate-800">
-                      <strong className="font-mono-num">{it.quantity}×</strong> {it.productName}
+                      <strong className="font-mono-num">{formatNum(it.quantity)}×</strong> {it.productName}
                       {it.variantDetails ? ` (${it.variantDetails})` : ''}
                     </span>
                     <span className="font-mono-num text-slate-500">
-                      {it.isFree ? 'FREE' : formatCurrency((it.salePrice || 0) * it.quantity, lang)}
+                      {it.isFree ? bi('FREE', 'ফ্রি') : formatMoney((it.salePrice || 0) * it.quantity)}
                     </span>
                   </div>
                 ))}
@@ -3242,28 +3413,29 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
               <div className="flex items-center justify-between p-3.5 rounded-xl bg-teal-50 border border-teal-200">
                 <div>
                   <span className="text-[11px] text-teal-800 font-semibold block">
-                    Special Combo Offer Price
+                    {bi('Special Combo Offer Price', 'বিশেষ কম্বো অফার মূল্য')}
                   </span>
                   {previewOffer.regularTotalPrice > previewOffer.finalComboPrice && (
                     <span className="text-xs font-mono-num text-slate-500 line-through">
-                      Regular: {formatCurrency(previewOffer.regularTotalPrice, lang)}
+                      {bi('Regular:', 'নিয়মিত:')} {formatMoney(previewOffer.regularTotalPrice)}
                     </span>
                   )}
                 </div>
                 <div className="text-right">
                   <span className="text-xl font-extrabold font-mono-num text-teal-900 block">
-                    {formatCurrency(previewOffer.finalComboPrice, lang)}
+                    {formatMoney(previewOffer.finalComboPrice)}
                   </span>
                   <span className="text-[11px] font-bold text-emerald-700 font-mono-num">
-                    Save{' '}
-                    {formatCurrency(
-                      Math.max(0, previewOffer.regularTotalPrice - previewOffer.finalComboPrice),
-                      lang
+                    {bi('Save', 'সাশ্রয়')}{' '}
+                    {formatMoney(
+                      Math.max(0, previewOffer.regularTotalPrice - previewOffer.finalComboPrice)
                     )}{' '}
                     (
-                    {comboOfferService.calculateEquivalentDiscountPercent(
-                      previewOffer.regularTotalPrice,
-                      previewOffer.finalComboPrice
+                    {formatNum(
+                      comboOfferService.calculateEquivalentDiscountPercent(
+                        previewOffer.regularTotalPrice,
+                        previewOffer.finalComboPrice
+                      )
                     )}
                     %)
                   </span>
@@ -3283,27 +3455,27 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
               <div className="grid grid-cols-2 gap-2.5">
                 <div>
                   <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">
-                    Print Format
+                    {bi('Print Format', 'প্রিন্ট ফরম্যাট')}
                   </label>
                   <select
-                    aria-label="Combo Print Format"
+                    aria-label={bi('Combo Print Format', 'কম্বো প্রিন্ট ফরম্যাট')}
                     value={comboPrintFormat}
                     onChange={e => setComboPrintFormat(e.target.value as ComboPrintFormat)}
                     className="w-full px-2.5 py-1.5 text-xs font-semibold bg-white border border-slate-200 rounded-lg text-slate-800"
                   >
-                    <option value="a4">A4 Sheet</option>
-                    <option value="a5">A5 Half-Sheet</option>
-                    <option value="80mm">80mm Thermal</option>
-                    <option value="58mm">58mm Thermal</option>
+                    <option value="a4">{bi('A4 Sheet', 'A4 শীট')}</option>
+                    <option value="a5">{bi('A5 Half-Sheet', 'A5 হাফ-শীট')}</option>
+                    <option value="80mm">{bi('80mm Thermal', '৮০ মিমি থার্মাল')}</option>
+                    <option value="58mm">{bi('58mm Thermal', '৫৮ মিমি থার্মাল')}</option>
                   </select>
                 </div>
 
                 <div>
                   <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">
-                    PDF Page Size
+                    {bi('PDF Page Size', 'PDF পৃষ্ঠার আকার')}
                   </label>
                   <select
-                    aria-label="Combo PDF Page Size"
+                    aria-label={bi('Combo PDF Page Size', 'কম্বো PDF পৃষ্ঠার আকার')}
                     value={comboPdfFormat}
                     onChange={e => setComboPdfFormat(e.target.value as ComboPdfFormat)}
                     className="w-full px-2.5 py-1.5 text-xs font-semibold bg-white border border-slate-200 rounded-lg text-slate-800"
@@ -3339,16 +3511,19 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
                         activeBranch
                       );
                       if (res.opened) {
-                        feedback.showInfo('Print dialog opened', `${previewOffer.name} ready for printing.`);
+                        feedback.showInfo(
+                          bi('Print dialog opened', 'প্রিন্ট ডায়ালগ খোলা হয়েছে'),
+                          bi(`${previewOffer.name} ready for printing.`, `${previewOffer.name} প্রিন্টের জন্য প্রস্তুত।`)
+                        );
                       } else if (!res.cancelled) {
-                        const msg = res.error || 'Could not open browser print dialog.';
+                        const msg = res.error || bi('Could not open browser print dialog.', 'ব্রাউজার প্রিন্ট ডায়ালগ খোলা যায়নি।');
                         setPreviewActionError(msg);
-                        feedback.showError('Print failed', msg);
+                        feedback.showError(bi('Print failed', 'প্রিন্ট ব্যর্থ'), msg);
                       }
                     } catch (err: any) {
-                      const msg = err?.message || 'Failed to print combo.';
+                      const msg = err?.message || bi('Failed to print combo.', 'কম্বো প্রিন্ট ব্যর্থ হয়েছে।');
                       setPreviewActionError(msg);
-                      feedback.showError('Print failed', msg);
+                      feedback.showError(bi('Print failed', 'প্রিন্ট ব্যর্থ'), msg);
                     } finally {
                       setIsPrintingCombo(false);
                     }
@@ -3360,7 +3535,7 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
                   ) : (
                     <Printer className="w-4 h-4" />
                   )}
-                  <span>{isPrintingCombo ? 'Opening Print...' : 'Print Combo'}</span>
+                  <span>{isPrintingCombo ? bi('Opening Print...', 'প্রিন্ট খুলছে...') : bi('Print Combo', 'কম্বো প্রিন্ট')}</span>
                 </button>
 
                 <button
@@ -3370,7 +3545,10 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
                     if (isDownloadingComboPdf || !previewOffer) return;
                     setPreviewActionError(null);
                     setIsDownloadingComboPdf(true);
-                    const loadingId = feedback.showLoading('Generating combo PDF...', previewOffer.name);
+                    const loadingId = feedback.showLoading(
+                      bi('Generating combo PDF...', 'কম্বো PDF তৈরি হচ্ছে...'),
+                      previewOffer.name
+                    );
                     try {
                       const activeBranch =
                         branches.find(
@@ -3388,16 +3566,20 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
                         activeBranch
                       );
                       if (!res.ok) {
-                        const msg = res.error || 'Failed to download PDF.';
+                        const msg = res.error || bi('Failed to download PDF.', 'PDF ডাউনলোড ব্যর্থ হয়েছে।');
                         setPreviewActionError(msg);
-                        feedback.showError('PDF download failed', msg, { id: loadingId });
+                        feedback.showError(bi('PDF download failed', 'PDF ডাউনলোড ব্যর্থ'), msg, { id: loadingId });
                       } else {
-                        feedback.showSuccess('Combo PDF Downloaded', `Saved ${previewOffer.name} PDF.`, loadingId);
+                        feedback.showSuccess(
+                          bi('Combo PDF Downloaded', 'কম্বো PDF ডাউনলোড হয়েছে'),
+                          bi(`Saved ${previewOffer.name} PDF.`, `${previewOffer.name} PDF সংরক্ষিত হয়েছে।`),
+                          loadingId
+                        );
                       }
                     } catch (err: any) {
-                      const msg = err?.message || 'Failed to generate combo PDF.';
+                      const msg = err?.message || bi('Failed to generate combo PDF.', 'কম্বো PDF তৈরি ব্যর্থ হয়েছে।');
                       setPreviewActionError(msg);
-                      feedback.showError('PDF download failed', msg, { id: loadingId });
+                      feedback.showError(bi('PDF download failed', 'PDF ডাউনলোড ব্যর্থ'), msg, { id: loadingId });
                     } finally {
                       setIsDownloadingComboPdf(false);
                     }
@@ -3409,7 +3591,7 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
                   ) : (
                     <FileDown className="w-4 h-4" />
                   )}
-                  <span>{isDownloadingComboPdf ? 'Generating PDF...' : 'Download PDF'}</span>
+                  <span>{isDownloadingComboPdf ? bi('Generating PDF...', 'PDF তৈরি হচ্ছে...') : bi('Download PDF', 'PDF ডাউনলোড')}</span>
                 </button>
               </div>
 
@@ -3423,7 +3605,7 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
                 className="w-full inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl border border-[#D6AD60] bg-[#101B3F]/5 hover:bg-[#101B3F]/10 text-[#101B3F] text-xs font-bold transition-colors cursor-pointer"
               >
                 <Wand2 className="w-3.5 h-3.5 text-[#D6AD60]" />
-                <span>Open in Combo Poster Studio (PNG / JPG / PDF)</span>
+                <span>{bi('Open in Combo Poster Studio (PNG / JPG / PDF)', 'কম্বো পোস্টার স্টুডিওতে খুলুন (PNG / JPG / PDF)')}</span>
               </button>
             </div>
           </div>
@@ -3444,9 +3626,9 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
               <div>
                 <h3 className="text-sm font-bold text-slate-900">{detailsOffer.name}</h3>
                 <p className="text-[11px] text-slate-500">
-                  {detailsOffer.comboCategory || 'Custom Combo'} · Active from{' '}
-                  {detailsOffer.startDate}
-                  {detailsOffer.endDate ? ` to ${detailsOffer.endDate}` : ''}
+                  {detailsOffer.comboCategory || bi('Custom Combo', 'কাস্টম কম্বো')} · {bi('Active from', 'সক্রিয়')}{' '}
+                  {formatDate(detailsOffer.startDate)}
+                  {detailsOffer.endDate ? ` ${bi('to', 'থেকে')} ${formatDate(detailsOffer.endDate)}` : ''}
                 </p>
               </div>
               <div className="flex items-center gap-2">
@@ -3460,7 +3642,7 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#101B3F] hover:bg-[#19295c] text-white text-xs font-bold cursor-pointer"
                 >
                   <Wand2 className="w-3.5 h-3.5 text-[#D6AD60]" />
-                  <span>Create Poster</span>
+                  <span>{bi('Create Poster', 'পোস্টার তৈরি')}</span>
                 </button>
                 <button
                   type="button"
@@ -3475,29 +3657,29 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
             <div className="p-5 overflow-y-auto space-y-4 text-xs">
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                 <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200">
-                  <span className="text-[10px] text-slate-500 block">Combo Price</span>
+                  <span className="text-[10px] text-slate-500 block">{bi('Combo Price', 'কম্বো মূল্য')}</span>
                   <span className="font-bold font-mono-num text-sm text-slate-900">
-                    {formatCurrency(detailsOffer.finalComboPrice, lang)}
+                    {formatMoney(detailsOffer.finalComboPrice)}
                   </span>
                 </div>
                 <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200">
-                  <span className="text-[10px] text-slate-500 block">Total Sold</span>
+                  <span className="text-[10px] text-slate-500 block">{bi('Total Sold', 'মোট বিক্রি')}</span>
                   <span className="font-bold font-mono-num text-sm text-teal-700">
-                    {detailsOffer.usageCount}
+                    {formatNum(detailsOffer.usageCount)}
                   </span>
                 </div>
                 {canViewCosts && (
                   <>
                     <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200">
-                      <span className="text-[10px] text-slate-500 block">Component Cost</span>
+                      <span className="text-[10px] text-slate-500 block">{bi('Component Cost', 'পণ্য ক্রয়মূল্য')}</span>
                       <span className="font-bold font-mono-num text-sm text-slate-900">
-                        {formatCurrency(detailsOffer.totalCostOfGoods, lang)}
+                        {formatMoney(detailsOffer.totalCostOfGoods)}
                       </span>
                     </div>
                     <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200">
-                      <span className="text-[10px] text-slate-500 block">Est. Net Profit</span>
+                      <span className="text-[10px] text-slate-500 block">{bi('Est. Net Profit', 'আনুমানিক নিট মুনাফা')}</span>
                       <span className="font-bold font-mono-num text-sm text-emerald-700">
-                        {formatCurrency(detailsOffer.estimatedNetProfit, lang)}
+                        {formatMoney(detailsOffer.estimatedNetProfit)}
                       </span>
                     </div>
                   </>
@@ -3505,7 +3687,7 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
               </div>
 
               <div>
-                <h4 className="font-bold text-slate-900 mb-2">Included Products &amp; Stock</h4>
+                <h4 className="font-bold text-slate-900 mb-2">{bi('Included Products & Stock', 'অন্তর্ভুক্ত পণ্য ও স্টক')}</h4>
                 <div className="md:hidden border border-slate-200 rounded-xl divide-y divide-slate-100">
                   {detailsOffer.items.map((it, idx) => {
                     const prod = products.find(p => p.id === it.productId);
@@ -3517,11 +3699,11 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
                       <div key={idx} className="p-2.5 flex items-center justify-between gap-2 text-xs">
                         <div className="min-w-0">
                           <div className="font-semibold text-slate-900 truncate">{it.productName}</div>
-                          <div className="text-[10px] font-mono text-slate-500">{it.variantDetails || 'Standard'}</div>
+                          <div className="text-[10px] font-mono text-slate-500">{it.variantDetails || bi('Standard', 'সাধারণ')}</div>
                         </div>
                         <div className="text-right font-mono-num shrink-0">
-                          <div className="font-bold text-slate-900">{it.quantity}× / combo</div>
-                          <div className="text-[11px] font-bold text-emerald-700">Stock: {liveStock}</div>
+                          <div className="font-bold text-slate-900">{formatNum(it.quantity)}× / {bi('combo', 'কম্বো')}</div>
+                          <div className="text-[11px] font-bold text-emerald-700">{bi('Stock:', 'স্টক:')} {formatNum(liveStock)}</div>
                         </div>
                       </div>
                     );
@@ -3531,10 +3713,10 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
                   <table className="w-full text-left text-xs">
                     <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
                       <tr>
-                        <th className="py-2 px-3">Product</th>
-                        <th className="py-2 px-3">Variant</th>
-                        <th className="py-2 px-3 text-center">Qty / Combo</th>
-                        <th className="py-2 px-3 text-right">Live Stock</th>
+                        <th className="py-2 px-3">{bi('Product', 'পণ্য')}</th>
+                        <th className="py-2 px-3">{bi('Variant', 'ভ্যারিয়েন্ট')}</th>
+                        <th className="py-2 px-3 text-center">{bi('Qty / Combo', 'পরিমাণ / কম্বো')}</th>
+                        <th className="py-2 px-3 text-right">{bi('Live Stock', 'বর্তমান স্টক')}</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
@@ -3550,13 +3732,13 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
                               {it.productName}
                             </td>
                             <td className="py-2 px-3 font-mono text-slate-500">
-                              {it.variantDetails || 'Standard'}
+                              {it.variantDetails || bi('Standard', 'সাধারণ')}
                             </td>
                             <td className="py-2 px-3 text-center font-mono-num font-bold">
-                              {it.quantity}
+                              {formatNum(it.quantity)}
                             </td>
                             <td className="py-2 px-3 text-right font-mono-num font-bold text-emerald-700">
-                              {liveStock}
+                              {formatNum(liveStock)}
                             </td>
                           </tr>
                         );
@@ -3567,11 +3749,11 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
               </div>
 
               <div>
-                <h4 className="font-bold text-slate-900 mb-2">Combo Sales History</h4>
+                <h4 className="font-bold text-slate-900 mb-2">{bi('Combo Sales History', 'কম্বো বিক্রয়ের ইতিহাস')}</h4>
                 <div className="md:hidden border border-slate-200 rounded-xl divide-y divide-slate-100">
                   {normalizedUsageRecords.filter(r => r.offerId === detailsOffer.id).length === 0 ? (
                     <div className="py-6 text-center text-slate-400">
-                      No sales recorded for this combo yet.
+                      {bi('No sales recorded for this combo yet.', 'এই কম্বোর কোনো বিক্রয় এখনো রেকর্ড হয়নি।')}
                     </div>
                   ) : (
                     normalizedUsageRecords
@@ -3581,12 +3763,14 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
                           <div className="min-w-0">
                             <div className="font-mono font-bold text-slate-900">{r.invoiceNumber}</div>
                             <div className="text-[11px] text-slate-600 truncate">
-                              {r.customerName} · {formatDate(r.date, lang)}
+                              {r.customerName} · {formatDate(r.date)}
                             </div>
                           </div>
                           <div className="text-right font-mono-num shrink-0">
-                            <div className="font-bold text-teal-700">{formatCurrency(r.revenue, lang)}</div>
-                            <div className="text-[10px] text-slate-500">{r.comboQuantity} combos</div>
+                            <div className="font-bold text-teal-700">{formatMoney(r.revenue)}</div>
+                            <div className="text-[10px] text-slate-500">
+                              {formatNum(r.comboQuantity)} {bi('combos', 'কম্বো')}
+                            </div>
                           </div>
                         </div>
                       ))
@@ -3596,11 +3780,11 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
                   <table className="w-full text-left text-xs">
                     <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
                       <tr>
-                        <th className="py-2 px-3">Invoice</th>
-                        <th className="py-2 px-3">Date</th>
-                        <th className="py-2 px-3">Customer</th>
-                        <th className="py-2 px-3 text-center">Combos</th>
-                        <th className="py-2 px-3 text-right">Revenue</th>
+                        <th className="py-2 px-3">{bi('Invoice', 'চালান')}</th>
+                        <th className="py-2 px-3">{bi('Date', 'তারিখ')}</th>
+                        <th className="py-2 px-3">{bi('Customer', 'ক্রেতা')}</th>
+                        <th className="py-2 px-3 text-center">{bi('Combos', 'কম্বো')}</th>
+                        <th className="py-2 px-3 text-right">{bi('Revenue', 'বিক্রয় আয়')}</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
@@ -3612,14 +3796,14 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
                               {r.invoiceNumber}
                             </td>
                             <td className="py-2 px-3 text-slate-500">
-                              {formatDate(r.date, lang)}
+                              {formatDate(r.date)}
                             </td>
                             <td className="py-2 px-3 text-slate-800">{r.customerName}</td>
                             <td className="py-2 px-3 text-center font-mono-num font-bold">
-                              {r.comboQuantity}
+                              {formatNum(r.comboQuantity)}
                             </td>
                             <td className="py-2 px-3 text-right font-mono-num font-bold text-teal-700">
-                              {formatCurrency(r.revenue, lang)}
+                              {formatMoney(r.revenue)}
                             </td>
                           </tr>
                         ))}
@@ -3627,7 +3811,7 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
                         0 && (
                         <tr>
                           <td colSpan={5} className="py-6 text-center text-slate-400">
-                            No sales recorded for this combo yet.
+                            {bi('No sales recorded for this combo yet.', 'এই কম্বোর কোনো বিক্রয় এখনো রেকর্ড হয়নি।')}
                           </td>
                         </tr>
                       )}
@@ -3655,13 +3839,16 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
                 <Trash2 className="w-5 h-5" />
               </div>
               <div>
-                <h3 className="text-sm font-bold text-slate-900">Delete Combo Offer?</h3>
+                <h3 className="text-sm font-bold text-slate-900">{bi('Delete Combo Offer?', 'কম্বো অফার মুছে ফেলবেন?')}</h3>
                 <p className="text-xs text-slate-500">{deleteTargetOffer.name}</p>
               </div>
             </div>
 
             <p className="text-xs text-slate-600">
-              This permanently removes the combo definition. Past sales invoices and inventory logs are preserved safely. Prefer Archive if you want to keep historical references.
+              {bi(
+                'This permanently removes the combo definition. Past sales invoices and inventory logs are preserved safely. Prefer Archive if you want to keep historical references.',
+                'এতে কম্বো অফারটি স্থায়ীভাবে মুছে যাবে। পূর্ববর্তী বিক্রয় চালান ও ইনভেন্টরি লগ নিরাপদে সংরক্ষিত থাকবে। ইতিহাস সংরক্ষণ করতে চাইলে আর্কাইভ ব্যবহার করুন।'
+              )}
             </p>
 
             <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
@@ -3671,7 +3858,7 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
                 onClick={() => setDeleteTargetOffer(null)}
                 className="px-3.5 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-lg cursor-pointer"
               >
-                Cancel
+                {bi('Cancel', 'বাতিল')}
               </button>
               <button
                 type="button"
@@ -3679,7 +3866,7 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
                 onClick={handleConfirmDeleteOffer}
                 className="px-4 py-2 text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 rounded-lg cursor-pointer"
               >
-                {isDeletingOffer ? 'Deleting...' : 'Delete Permanently'}
+                {isDeletingOffer ? bi('Deleting...', 'মুছে ফেলা হচ্ছে...') : bi('Delete Permanently', 'স্থায়ীভাবে মুছুন')}
               </button>
             </div>
           </div>
@@ -3692,7 +3879,7 @@ export const ComboOffersView: React.FC<ComboOffersViewProps> = ({
         mode="pos"
         products={products}
         activeBranchId={builderStockBranch}
-        currencyLanguage={lang}
+        currencyLanguage={language}
         onClose={() => setIsScannerOpen(false)}
         onResultForPos={handleBuilderScannedMatch}
       />

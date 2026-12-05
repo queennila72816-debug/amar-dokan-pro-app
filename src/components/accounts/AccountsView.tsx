@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { useActionFeedback } from '../../context/ActionFeedbackContext';
+import { useTranslation } from '../../i18n';
 import { Expense, ExpensePaymentStatus, PaymentMethod } from '../../types';
 import { exportToCSV, formatCurrency, formatDate } from '../../utils/formatters';
 import {
@@ -16,8 +17,10 @@ import {
   getTodayDateInput,
   isValidYearMonth,
   parseYearMonth,
+  translateExpenseCategoryLabel,
 } from '../../utils/expenseHelpers';
 import { Module2DIcon } from '../icons/Protiva2DIcons';
+import { PageHeader, ActionButton } from '../ui';
 import {
   Wallet,
   Plus,
@@ -62,6 +65,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
     hasPermission,
   } = useApp();
   const feedback = useActionFeedback();
+  const { language: lang, bi, formatNum, formatMoney, paymentLabel, statusLabel } = useTranslation();
 
   const canCreateAccount =
     isAdmin || hasPermission('cash_management', 'create') || hasPermission('bank_management', 'create');
@@ -71,7 +75,6 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
   const canCreateExpense = isAdmin || hasPermission('expense_management', 'create');
   const canEditExpense = isAdmin || hasPermission('expense_management', 'edit');
   const canDeleteExpense = isAdmin || hasPermission('expense_management', 'delete');
-  const lang = settings.language;
 
   // Modals
   const [isExpenseModalOpen, setIsExpenseModalOpen] = useState(propIsExpenseModalOpen || false);
@@ -80,6 +83,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
   const [isAddAccountModalOpen, setIsAddAccountModalOpen] = useState(false);
   const [expenseToDelete, setExpenseToDelete] = useState<Expense | null>(null);
   const [isDeletingExpense, setIsDeletingExpense] = useState(false);
+  const [accountToDelete, setAccountToDelete] = useState<{ id: string; name: string } | null>(null);
 
   // New Account Form
   const [newAccName, setNewAccName] = useState('');
@@ -239,8 +243,9 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
         const accName = accounts.find(a => a.id === exp.accountId)?.name || '';
         const haystack = [
           exp.category,
+          translateExpenseCategoryLabel(exp.category, lang),
           effMonth,
-          formatExpenseMonthLabel(effMonth),
+          formatExpenseMonthLabel(effMonth, false, lang),
           effDate,
           effStaff,
           exp.paidTo || '',
@@ -265,6 +270,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
     filterPaymentDate,
     filterStaffName,
     filterStatus,
+    lang,
   ]);
 
   const paidFilteredTotal = useMemo(
@@ -286,7 +292,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
   const totalFilteredExpenses = paidFilteredTotal + unpaidFilteredTotal;
 
   // Month-wise expense summary across all (or category/staff-filtered) expenses
-  const monthlyExpenseSummary = useMemo(() => buildMonthlyExpenseReport(filteredExpenses), [filteredExpenses]);
+  const monthlyExpenseSummary = useMemo(() => buildMonthlyExpenseReport(filteredExpenses, lang), [filteredExpenses, lang]);
 
   // Duplicate check for current Expense Form inputs
   const duplicateWarning = useMemo(() => {
@@ -303,7 +309,8 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
       },
       expenses,
       employees,
-      editingExpense?.id
+      editingExpense?.id,
+      lang
     );
   }, [
     isExpenseModalOpen,
@@ -315,6 +322,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
     expenses,
     employees,
     editingExpense,
+    lang,
   ]);
 
   useEffect(() => {
@@ -361,40 +369,56 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
     e.preventDefault();
     if (isSavingExpense) return;
     if (!expAmount || Number(expAmount) <= 0) {
-      feedback.showWarning('Invalid Amount', 'Please enter a valid expense amount greater than 0.');
+      feedback.showWarning(
+        bi('Invalid Amount', 'অবৈধ পরিমাণ'),
+        bi('Please enter a valid expense amount greater than 0.', 'অনুগ্রহ করে ০-এর বেশি একটি বৈধ খরচের পরিমাণ লিখুন।')
+      );
       return;
     }
 
     const normalizedMonth = parseYearMonth(expMonth);
     if (!normalizedMonth || !isValidYearMonth(normalizedMonth)) {
-      feedback.showWarning('Invalid Billing Month', 'Please enter a valid Expense / Billing Month in YYYY-MM format (e.g., 2026-11).');
+      feedback.showWarning(
+        bi('Invalid Billing Month', 'অবৈধ বিলিং মাস'),
+        bi('Please enter a valid Expense / Billing Month in YYYY-MM format (e.g., 2026-11).', 'অনুগ্রহ করে YYYY-MM ফরম্যাটে একটি বৈধ খরচের মাস লিখুন (যেমন: 2026-11)।')
+      );
       return;
     }
 
     if (expPaymentStatus === 'paid' && !expPaymentDate) {
-      feedback.showWarning('Payment Date Required', 'Please select a Payment Date for a Paid expense.');
+      feedback.showWarning(
+        bi('Payment Date Required', 'পরিশোধের তারিখ প্রয়োজন'),
+        bi('Please select a Payment Date for a Paid expense.', 'পরিশোধিত খরচের জন্য অনুগ্রহ করে পরিশোধের তারিখ নির্বাচন করুন।')
+      );
       return;
     }
 
     if (expPaymentStatus === 'paid' && !expAccountId && accounts.length === 0) {
-      feedback.showWarning('Account Required', 'Please add a Cash or Bank account first before recording a Paid expense.');
+      feedback.showWarning(
+        bi('Account Required', 'অ্যাকাউন্ট প্রয়োজন'),
+        bi('Please add a Cash or Bank account first before recording a Paid expense.', 'পরিশোধিত খরচ রেকর্ড করার আগে অনুগ্রহ করে একটি ক্যাশ বা ব্যাংক অ্যাকাউন্ট যোগ করুন।')
+      );
       return;
     }
 
     if (duplicateWarning && !confirmDuplicateSave) {
-      feedback.showWarning('Duplicate Entry Detected', 'Review the duplicate warning and check the confirmation box to proceed.');
+      feedback.showWarning(
+        bi('Duplicate Entry Detected', 'ডুপ্লিকেট এন্ট্রি শনাক্ত হয়েছে'),
+        bi('Review the duplicate warning and check the confirmation box to proceed.', 'ডুপ্লিকেট সতর্কতা পর্যালোচনা করুন এবং এগিয়ে যেতে নিশ্চিতকরণ বাক্সে টিক দিন।')
+      );
       return;
     }
 
     const isSalary = expCategory === 'Staff Salary';
     const resolvedStaffName = isSalary ? expStaffName.trim() || expPaidTo.trim() || '' : '';
     const resolvedEmployeeId = isSalary && expEmployeeId ? expEmployeeId : '';
+    const catLabel = translateExpenseCategoryLabel(expCategory, lang);
 
     setIsSavingExpense(true);
     const toastId = editingExpense ? `expense_update_${editingExpense.id}` : 'expense_create';
     feedback.showLoading(
-      editingExpense ? 'Updating expense...' : 'Recording expense...',
-      `${expCategory} · ৳${Number(expAmount)}`,
+      editingExpense ? bi('Updating expense...', 'খরচ আপডেট হচ্ছে...') : bi('Recording expense...', 'খরচ সংরক্ষণ হচ্ছে...'),
+      `${catLabel} · ${formatMoney(Number(expAmount))}`,
       toastId
     );
     try {
@@ -418,16 +442,28 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
           employeeId: resolvedEmployeeId,
           staffName: resolvedStaffName,
         });
-        feedback.showSuccess('Expense Updated', `${expCategory} updated cleanly.`, toastId);
+        feedback.showSuccess(
+          bi('Expense Updated', 'খরচ আপডেট হয়েছে'),
+          `${catLabel} ${bi('updated cleanly.', 'সফলভাবে আপডেট হয়েছে।')}`,
+          toastId
+        );
       } else {
         await addExpense(payload);
-        feedback.showSuccess('Expense Recorded!', `${expCategory} saved cleanly.`, toastId);
+        feedback.showSuccess(
+          bi('Expense Recorded!', 'খরচ সংরক্ষিত হয়েছে!'),
+          `${catLabel} ${bi('saved cleanly.', 'সফলভাবে সংরক্ষিত হয়েছে।')}`,
+          toastId
+        );
       }
 
       closeExpenseModal();
       resetExpenseFormForCreate();
     } catch (err: any) {
-      feedback.showError('Expense save failed', err?.message || 'Database error', { id: toastId });
+      feedback.showError(
+        bi('Expense save failed', 'খরচ সংরক্ষণ ব্যর্থ হয়েছে'),
+        err?.message || bi('Database error', 'ডাটাবেস ত্রুটি'),
+        { id: toastId }
+      );
     } finally {
       setIsSavingExpense(false);
     }
@@ -435,11 +471,26 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
 
   const handleExportExpensesCSV = () => {
     if (filteredExpenses.length === 0) {
-      feedback.showWarning('Nothing to export', 'No expenses match the active filter.');
+      feedback.showWarning(
+        bi('Nothing to export', 'রপ্তানি করার কিছু নেই'),
+        bi('No expenses match the active filter.', 'নির্বাচিত ফিল্টারে কোনো খরচ পাওয়া যায়নি।')
+      );
       return;
     }
     const rows = [
-      ['Expense Month', 'Billing Month Label', 'Payment Date', 'Category', 'Staff Member', 'Paid To', 'Status', 'Method', 'Account', 'Amount (BDT)', 'Note'],
+      [
+        bi('Expense Month', 'খরচের মাস'),
+        bi('Billing Month Label', 'মাসের বিবরণ'),
+        bi('Payment Date', 'পরিশোধের তারিখ'),
+        bi('Category', 'খাত'),
+        bi('Staff Member', 'কর্মী'),
+        bi('Paid To', 'প্রাপক'),
+        bi('Status', 'অবস্থা'),
+        bi('Method', 'পদ্ধতি'),
+        bi('Account', 'অ্যাকাউন্ট'),
+        bi('Amount (BDT)', 'পরিমাণ (টাকা)'),
+        bi('Note', 'নোট'),
+      ],
       ...filteredExpenses.map(exp => {
         const effMonth = getEffectiveExpenseMonth(exp);
         const effDate = getEffectivePaymentDate(exp);
@@ -448,48 +499,69 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
         const acc = accounts.find(a => a.id === exp.accountId);
         return [
           effMonth,
-          formatExpenseMonthLabel(effMonth),
-          effDate || 'Pending',
-          exp.category,
+          formatExpenseMonthLabel(effMonth, false, lang),
+          effDate || bi('Pending', 'বকেয়া'),
+          translateExpenseCategoryLabel(exp.category, lang),
           effStaff || '—',
           exp.paidTo || '—',
-          effStatus.toUpperCase(),
-          exp.paymentMethod,
-          acc?.name || exp.paymentMethod,
+          statusLabel(effStatus),
+          paymentLabel(exp.paymentMethod),
+          acc?.name || paymentLabel(exp.paymentMethod),
           exp.amount,
           exp.note || '',
         ];
       }),
     ];
     exportToCSV(`expenses-${filterMonth || 'all'}-${Date.now()}`, rows);
-    feedback.showSuccess('CSV Exported', `Exported ${filteredExpenses.length} expense record(s).`);
+    feedback.showSuccess(
+      bi('CSV Exported', 'CSV রপ্তানি সম্পন্ন'),
+      bi(`Exported ${filteredExpenses.length} expense record(s).`, `${formatNum(filteredExpenses.length)}টি খরচের রেকর্ড রপ্তানি করা হয়েছে।`)
+    );
   };
 
   const handleSubmitTransfer = async (e: React.FormEvent) => {
     e.preventDefault();
     if (isTransferring) return;
     if (!tfAmount || Number(tfAmount) <= 0 || !fromAccId || !toAccId || fromAccId === toAccId) {
-      feedback.showWarning('Invalid Transfer', 'Please choose two different accounts and an amount greater than 0.');
+      feedback.showWarning(
+        bi('Invalid Transfer', 'অবৈধ ট্রান্সফার'),
+        bi('Please choose two different accounts and an amount greater than 0.', 'অনুগ্রহ করে দুটি ভিন্ন অ্যাকাউন্ট এবং ০-এর বেশি পরিমাণ নির্বাচন করুন।')
+      );
       return;
     }
 
     const fromAcc = accounts.find(a => a.id === fromAccId);
     if (fromAcc && fromAcc.balance < Number(tfAmount)) {
-      feedback.showWarning('Insufficient Balance', `Insufficient balance in ${fromAcc.name}.`);
+      feedback.showWarning(
+        bi('Insufficient Balance', 'অপর্যাপ্ত ব্যালেন্স'),
+        `${bi('Insufficient balance in', 'পর্যাপ্ত ব্যালেন্স নেই:')} ${fromAcc.name}`
+      );
       return;
     }
 
     setIsTransferring(true);
     const toastId = 'account_transfer';
-    feedback.showLoading('Transferring funds...', `Transferring ৳${Number(tfAmount)}`, toastId);
+    feedback.showLoading(
+      bi('Transferring funds...', 'তহবিল স্থানান্তর হচ্ছে...'),
+      `${bi('Transferring', 'স্থানান্তর')} ${formatMoney(Number(tfAmount))}`,
+      toastId
+    );
     try {
       await transferMoney(fromAccId, toAccId, Number(tfAmount), tfNote);
       setIsTransferModalOpen(false);
       setTfAmount('');
       setTfNote('');
-      feedback.showSuccess('Transfer Complete', 'Account balances updated cleanly.', toastId);
+      feedback.showSuccess(
+        bi('Transfer Complete', 'স্থানান্তর সম্পন্ন হয়েছে'),
+        bi('Account balances updated cleanly.', 'অ্যাকাউন্টের ব্যালেন্স সফলভাবে হালনাগাদ হয়েছে।'),
+        toastId
+      );
     } catch (err: any) {
-      feedback.showError('Transfer failed', err?.message || 'Database error', { id: toastId });
+      feedback.showError(
+        bi('Transfer failed', 'স্থানান্তর ব্যর্থ হয়েছে'),
+        err?.message || bi('Database error', 'ডাটাবেস ত্রুটি'),
+        { id: toastId }
+      );
     } finally {
       setIsTransferring(false);
     }
@@ -498,12 +570,15 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
   const handleCreateAccount = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newAccName.trim()) {
-      feedback.showWarning('Account Name Required', 'Please enter an account name.');
+      feedback.showWarning(
+        bi('Account Name Required', 'অ্যাকাউন্টের নাম প্রয়োজন'),
+        bi('Please enter an account name.', 'অনুগ্রহ করে অ্যাকাউন্টের নাম লিখুন।')
+      );
       return;
     }
     setIsSavingAccount(true);
     const toastId = 'account_create';
-    feedback.showLoading('Creating account...', newAccName.trim(), toastId);
+    feedback.showLoading(bi('Creating account...', 'অ্যাকাউন্ট তৈরি হচ্ছে...'), newAccName.trim(), toastId);
     try {
       await addAccount({
         name: newAccName.trim(),
@@ -512,12 +587,20 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
         balance: Number(newAccBalance) || 0,
       });
       setIsAddAccountModalOpen(false);
-      feedback.showSuccess('Account Created!', `${newAccName.trim()} added cleanly.`, toastId);
+      feedback.showSuccess(
+        bi('Account Created!', 'অ্যাকাউন্ট তৈরি হয়েছে!'),
+        `${newAccName.trim()} ${bi('added cleanly.', 'সফলভাবে যোগ করা হয়েছে।')}`,
+        toastId
+      );
       setNewAccName('');
       setNewAccNumber('');
       setNewAccBalance(0);
     } catch (err: any) {
-      feedback.showError('Failed to add account', err?.message || 'Database error', { id: toastId });
+      feedback.showError(
+        bi('Failed to add account', 'অ্যাকাউন্ট যোগ করতে ব্যর্থ হয়েছে'),
+        err?.message || bi('Database error', 'ডাটাবেস ত্রুটি'),
+        { id: toastId }
+      );
     } finally {
       setIsSavingAccount(false);
     }
@@ -525,51 +608,53 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
 
   return (
     <div className="space-y-4">
-      {/* Top Banner & Accounts List */}
-      <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <Module2DIcon moduleId="accounts" size="header" />
-          <div>
-            <h2 className="text-lg font-bold text-slate-900 tracking-tight">
-              {'Cash & Bank Accounts & Expenses'}
-            </h2>
-            <p className="text-xs text-slate-600 mt-0.5">
-              {'Manage cash drawer, mobile banking, bank balances & monthly operating expenses'}
-            </p>
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          {canCreateAccount && (
-            <button
-              onClick={() => setIsAddAccountModalOpen(true)}
-              className="flex items-center gap-1.5 px-3 py-2 text-xs md:text-sm font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg shadow-xs transition-colors cursor-pointer"
-            >
-              <Plus className="w-4 h-4" />
-              <span>{'Add Account'}</span>
-            </button>
-          )}
-          {canTransfer && (
-            <button
-              onClick={() => setIsTransferModalOpen(true)}
-              disabled={accounts.length < 2}
-              className="flex items-center gap-1.5 px-3 py-2 text-xs md:text-sm font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg border border-slate-200 transition-colors disabled:opacity-50"
-            >
-              <ArrowDownUp className="w-4 h-4 text-slate-600" />
-              <span>{'Transfer Money'}</span>
-            </button>
-          )}
-          {canCreateExpense && (
-            <button
-              onClick={openAddExpenseModal}
-              className="flex items-center gap-1.5 px-3.5 py-2 text-xs md:text-sm font-semibold text-white bg-[#F06464] hover:brightness-110 rounded-[10px] shadow-xs transition-all cursor-pointer"
-            >
-              <Plus className="w-4 h-4" />
-              <span>{'Add Expense'}</span>
-            </button>
-          )}
-        </div>
-      </div>
+      <PageHeader
+        moduleId="accounts"
+        breadcrumbs={[
+          { label: bi('Finance', 'আর্থিক') },
+          { label: bi('Accounts & Expenses', 'অ্যাকাউন্ট ও খরচ') },
+        ]}
+        title={bi('Cash & Bank Accounts & Expenses', 'ক্যাশ ও ব্যাংক অ্যাকাউন্ট এবং খরচ')}
+        subtitle={bi(
+          'Manage cash drawer, mobile banking, bank balances & monthly operating expenses',
+          'ক্যাশ ড্রয়ার, মোবাইল ব্যাংকিং, ব্যাংক ব্যালেন্স ও মাসিক পরিচালন খরচ পরিচালনা করুন'
+        )}
+        actions={
+          <>
+            {canCreateAccount && (
+              <ActionButton
+                variant="primary"
+                size="sm"
+                onClick={() => setIsAddAccountModalOpen(true)}
+                icon={<Plus className="w-4 h-4" />}
+              >
+                {bi('Add Account', 'নতুন অ্যাকাউন্ট')}
+              </ActionButton>
+            )}
+            {canTransfer && (
+              <ActionButton
+                variant="outline"
+                size="sm"
+                onClick={() => setIsTransferModalOpen(true)}
+                disabled={accounts.length < 2}
+                icon={<ArrowDownUp className="w-4 h-4" />}
+              >
+                {bi('Transfer Money', 'টাকা স্থানান্তর')}
+              </ActionButton>
+            )}
+            {canCreateExpense && (
+              <ActionButton
+                variant="danger"
+                size="sm"
+                onClick={openAddExpenseModal}
+                icon={<Plus className="w-4 h-4" />}
+              >
+                {bi('Add Expense', 'নতুন খরচ যোগ')}
+              </ActionButton>
+            )}
+          </>
+        }
+      />
 
       {/* Account Cards Grid or Empty State */}
       {accounts.length === 0 ? (
@@ -578,9 +663,12 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
             <Module2DIcon moduleId="accounts" size="empty" />
           </div>
           <div>
-            <h3 className="font-bold text-slate-900 text-sm">No Accounts Configured</h3>
+            <h3 className="font-bold text-slate-900 text-sm">{bi('No Accounts Configured', 'কোনো অ্যাকাউন্ট সেট করা হয়নি')}</h3>
             <p className="text-xs text-slate-500 max-w-sm mx-auto mt-0.5">
-              Add your store cash drawer, bank account, or mobile banking (bKash/Nagad) accounts to start recording balances.
+              {bi(
+                'Add your store cash drawer, bank account, or mobile banking (bKash/Nagad) accounts to start recording balances.',
+                'ব্যালেন্স হিসাব শুরু করতে আপনার দোকানের ক্যাশ ড্রয়ার, ব্যাংক অ্যাকাউন্ট বা মোবাইল ব্যাংকিং (বিকাশ/নগদ) অ্যাকাউন্ট যোগ করুন।'
+              )}
             </p>
           </div>
           {canCreateAccount && (
@@ -589,7 +677,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
               className="inline-flex items-center gap-1.5 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl shadow-sm transition-all cursor-pointer"
             >
               <Plus className="w-4 h-4" />
-              <span>Configure First Account</span>
+              <span>{bi('Configure First Account', 'প্রথম অ্যাকাউন্ট যুক্ত করুন')}</span>
             </button>
           )}
         </div>
@@ -610,19 +698,10 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                     )}
                     {canDeleteAccount && acc.balance === 0 && (
                       <button
-                        onClick={async () => {
-                          if (confirm(`Delete account "${acc.name}"?`)) {
-                            const res = await deleteAccount(acc.id);
-                            if (res.success) {
-                              feedback.showSuccess('Account Deleted', `${acc.name} removed cleanly.`);
-                            } else {
-                              feedback.showWarning('Cannot Delete Account', res.message || 'Account could not be deleted.');
-                            }
-                          }
-                        }}
+                        onClick={() => setAccountToDelete({ id: acc.id, name: acc.name })}
                         className="p-1 text-slate-400 hover:text-rose-600 active:scale-95 rounded transition-all cursor-pointer"
-                        title="Delete empty account"
-                        aria-label={`Delete account ${acc.name}`}
+                        title={bi('Delete empty account', 'শূন্য অ্যাকাউন্ট মুছুন')}
+                        aria-label={`${bi('Delete account', 'অ্যাকাউন্ট মুছুন')} ${acc.name}`}
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
@@ -634,7 +713,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                 </div>
               </div>
               <div className="mt-2 pt-2 border-t border-slate-100 text-[11px] text-slate-500 font-mono truncate">
-                {acc.accountNumber || (acc.accountType === 'cash' ? 'Cash in Drawer' : 'No Account #')}
+                {acc.accountNumber || (acc.accountType === 'cash' ? bi('Cash in Drawer', 'ক্যাশ ড্রয়ার') : bi('No Account #', 'অ্যাকাউন্ট নম্বর নেই'))}
               </div>
             </div>
           ))}
@@ -648,10 +727,10 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
             <div className="flex items-center gap-2">
               <Calendar className="w-4 h-4 text-[#243B70]" />
               <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wide">
-                Month-wise Expense Overview
+                {bi('Month-wise Expense Overview', 'মাসভিত্তিক খরচের সারসংক্ষেপ')}
               </h3>
               <span className="text-[11px] text-slate-500">
-                (Click a month card to filter records)
+                {bi('(Click a month card to filter records)', '(ফিল্টার করতে মাসের কার্ডে ক্লিক করুন)')}
               </span>
             </div>
             <button
@@ -659,7 +738,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
               onClick={() => setShowMonthlyBreakdown(v => !v)}
               className="text-[11px] font-semibold text-[#243B70] hover:underline cursor-pointer"
             >
-              {showMonthlyBreakdown ? 'Hide Summary' : 'Show Summary'}
+              {showMonthlyBreakdown ? bi('Hide Summary', 'সারাংশ লুকান') : bi('Show Summary', 'সারাংশ দেখান')}
             </button>
           </div>
 
@@ -689,14 +768,14 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                     </div>
                     <div className="mt-1 flex items-center justify-between text-[10px] text-slate-600">
                       <span className="text-emerald-700 font-semibold">
-                        Paid: {formatCurrency(m.paidTotal, lang)}
+                        {bi('Paid:', 'পরিশোধ:')} {formatCurrency(m.paidTotal, lang)}
                       </span>
                       {m.unpaidTotal > 0 ? (
                         <span className="text-amber-700 font-semibold">
-                          Unpaid: {formatCurrency(m.unpaidTotal, lang)}
+                          {bi('Unpaid:', 'অপরিশোধিত:')} {formatCurrency(m.unpaidTotal, lang)}
                         </span>
                       ) : (
-                        <span>{m.count} entries</span>
+                        <span>{formatNum(m.count)} {bi('entries', 'টি এন্ট্রি')}</span>
                       )}
                     </div>
                   </button>
@@ -714,22 +793,22 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
             <div className="flex items-center gap-2">
               <TrendingDown className="w-4 h-4 text-rose-600" />
               <h3 className="text-sm font-semibold text-slate-900">
-                {'Expense Records'}
+                {bi('Expense Records', 'খরচের রেকর্ডসমূহ')}
               </h3>
               <span className="text-[11px] font-mono text-slate-500">
-                ({filteredExpenses.length} of {expenses.length})
+                ({formatNum(filteredExpenses.length)} {bi('of', '/')} {formatNum(expenses.length)})
               </span>
             </div>
 
             <div className="flex flex-wrap items-center gap-2 text-xs">
               <span className="px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 font-semibold font-mono-num">
-                Paid: {formatCurrency(paidFilteredTotal, lang)}
+                {bi('Paid:', 'পরিশোধিত:')} {formatCurrency(paidFilteredTotal, lang)}
               </span>
               <span className="px-2.5 py-1 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 font-semibold font-mono-num">
-                Unpaid: {formatCurrency(unpaidFilteredTotal, lang)}
+                {bi('Unpaid:', 'অপরিশোধিত:')} {formatCurrency(unpaidFilteredTotal, lang)}
               </span>
               <span className="px-2.5 py-1 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 font-bold font-mono-num">
-                Total: {formatCurrency(totalFilteredExpenses, lang)}
+                {bi('Total:', 'মোট:')} {formatCurrency(totalFilteredExpenses, lang)}
               </span>
               <button
                 type="button"
@@ -751,22 +830,22 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                 type="text"
                 value={searchQuery}
                 onChange={e => setSearchQuery(e.target.value)}
-                placeholder="Search category, month (YYYY-MM), staff, note..."
+                placeholder={bi('Search category, month (YYYY-MM), staff, note...', 'খাত, মাস (YYYY-MM), কর্মী, নোট খুঁজুন...')}
                 className="w-full pl-8 pr-2.5 py-1.5 border border-slate-200 rounded-lg bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#243B70]/20"
               />
             </div>
 
             <div>
               <select
-                aria-label="Filter by Expense Category"
+                aria-label={bi('Filter by Expense Category', 'খরচের খাত অনুযায়ী ফিল্টার')}
                 value={filterCategory}
                 onChange={e => setFilterCategory(e.target.value)}
                 className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white"
               >
-                <option value="all">All Categories</option>
+                <option value="all">{bi('All Categories', 'সকল খাত')}</option>
                 {categoryOptions.map(cat => (
                   <option key={cat} value={cat}>
-                    {cat}
+                    {translateExpenseCategoryLabel(cat, lang)}
                   </option>
                 ))}
               </select>
@@ -775,17 +854,17 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
             <div>
               <input
                 type="month"
-                aria-label="Filter by Expense Month"
+                aria-label={bi('Filter by Expense Month', 'খরচের মাস অনুযায়ী ফিল্টার')}
                 value={filterMonth}
                 onChange={e => setFilterMonth(e.target.value)}
-                title="Filter by Expense Month (YYYY-MM)"
+                title={bi('Filter by Expense Month (YYYY-MM)', 'খরচের মাস (YYYY-MM) অনুযায়ী ফিল্টার')}
                 list="expense-month-datalist"
                 className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white font-mono"
               />
               <datalist id="expense-month-datalist">
                 {availableExpenseMonths.map(ym => (
                   <option key={ym} value={ym}>
-                    {formatExpenseMonthLabel(ym)}
+                    {formatExpenseMonthLabel(ym, false, lang)}
                   </option>
                 ))}
               </datalist>
@@ -794,22 +873,22 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
             <div>
               <input
                 type="date"
-                aria-label="Filter by Payment Date"
+                aria-label={bi('Filter by Payment Date', 'পরিশোধের তারিখ অনুযায়ী ফিল্টার')}
                 value={filterPaymentDate}
                 onChange={e => setFilterPaymentDate(e.target.value)}
-                title="Filter by Payment Date"
+                title={bi('Filter by Payment Date', 'পরিশোধের তারিখ অনুযায়ী ফিল্টার')}
                 className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white font-mono"
               />
             </div>
 
             <div className="flex gap-1.5">
               <select
-                aria-label="Filter by Staff Name"
+                aria-label={bi('Filter by Staff Name', 'কর্মীর নাম অনুযায়ী ফিল্টার')}
                 value={filterStaffName}
                 onChange={e => setFilterStaffName(e.target.value)}
                 className="flex-1 min-w-0 px-2 py-1.5 border border-slate-200 rounded-lg bg-white"
               >
-                <option value="all">All Staff</option>
+                <option value="all">{bi('All Staff', 'সকল কর্মী')}</option>
                 {availableStaffNames.map(staff => (
                   <option key={staff} value={staff}>
                     {staff}
@@ -818,14 +897,14 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
               </select>
 
               <select
-                aria-label="Filter by Payment Status"
+                aria-label={bi('Filter by Payment Status', 'পরিশোধের অবস্থা অনুযায়ী ফিল্টার')}
                 value={filterStatus}
                 onChange={e => setFilterStatus(e.target.value as 'all' | 'paid' | 'unpaid')}
                 className="w-24 px-2 py-1.5 border border-slate-200 rounded-lg bg-white"
               >
-                <option value="all">All Status</option>
-                <option value="paid">Paid</option>
-                <option value="unpaid">Unpaid</option>
+                <option value="all">{bi('All Status', 'সব অবস্থা')}</option>
+                <option value="paid">{statusLabel('paid')}</option>
+                <option value="unpaid">{statusLabel('unpaid')}</option>
               </select>
             </div>
           </div>
@@ -833,10 +912,10 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
           {hasActiveFilters && (
             <div className="flex items-center justify-between text-[11px] text-slate-600 bg-slate-50 px-3 py-1.5 rounded-lg border border-slate-200">
               <span>
-                Active filters applied
-                {filterMonth ? ` · Expense Month: ${formatExpenseMonthLabel(filterMonth)} (${filterMonth})` : ''}
-                {filterPaymentDate ? ` · Payment Date: ${filterPaymentDate}` : ''}
-                {filterStaffName !== 'all' ? ` · Staff: ${filterStaffName}` : ''}
+                {bi('Active filters applied', 'সক্রিয় ফিল্টার প্রয়োগ করা হয়েছে')}
+                {filterMonth ? ` · ${bi('Expense Month:', 'খরচের মাস:')} ${formatExpenseMonthLabel(filterMonth, false, lang)} (${filterMonth})` : ''}
+                {filterPaymentDate ? ` · ${bi('Payment Date:', 'পরিশোধের তারিখ:')} ${formatDate(filterPaymentDate, lang)}` : ''}
+                {filterStaffName !== 'all' ? ` · ${bi('Staff:', 'কর্মী:')} ${filterStaffName}` : ''}
               </span>
               <button
                 type="button"
@@ -844,7 +923,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                 className="inline-flex items-center gap-1 font-semibold text-rose-600 hover:underline cursor-pointer"
               >
                 <RotateCcw className="w-3 h-3" />
-                <span>Reset Filters</span>
+                <span>{bi('Reset Filters', 'ফিল্টার রিসেট')}</span>
               </button>
             </div>
           )}
@@ -863,17 +942,17 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
               <div key={exp.id} className="p-3.5 space-y-2.5 text-xs">
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
-                    <div className="font-bold text-slate-900 truncate">{exp.category}</div>
+                    <div className="font-bold text-slate-900 truncate">{translateExpenseCategoryLabel(exp.category, lang)}</div>
                     <div className="text-[11px] text-slate-500 mt-0.5">
-                      {formatExpenseMonthLabel(effMonth, true)} ({effMonth})
+                      {formatExpenseMonthLabel(effMonth, true, lang)} ({effMonth})
                     </div>
                     <div className="text-[11px] text-slate-500 mt-0.5">
-                      {effPaymentDate ? formatDate(effPaymentDate, lang) : 'Pending Payment'} ·{' '}
+                      {effPaymentDate ? formatDate(effPaymentDate, lang) : bi('Pending Payment', 'পরিশোধ বাকি')} ·{' '}
                       {effStatus === 'unpaid'
                         ? acc?.name
-                          ? `${acc.name} (Pending)`
-                          : 'Unpaid / Payable'
-                        : acc?.name || exp.paymentMethod}
+                          ? `${acc.name} (${bi('Pending', 'অপেক্ষমাণ')})`
+                          : bi('Unpaid / Payable', 'অপরিশোধিত / প্রদেয়')
+                        : acc?.name || paymentLabel(exp.paymentMethod)}
                     </div>
                   </div>
                   <div className="text-right shrink-0 space-y-1">
@@ -883,12 +962,12 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                     {effStatus === 'paid' ? (
                       <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 font-semibold text-[10px]">
                         <CheckCircle2 className="w-3 h-3" />
-                        <span>Paid</span>
+                        <span>{statusLabel('paid')}</span>
                       </span>
                     ) : (
                       <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-300 font-semibold text-[10px]">
                         <Clock className="w-3 h-3" />
-                        <span>Unpaid</span>
+                        <span>{statusLabel('unpaid')}</span>
                       </span>
                     )}
                   </div>
@@ -898,7 +977,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                   <div className="text-[11px] text-slate-600 bg-slate-50 rounded-lg px-2.5 py-2 border border-slate-100 space-y-0.5">
                     {(staffDisplay || exp.paidTo) && (
                       <div className="font-medium text-slate-800">
-                        Paid To: {staffDisplay || exp.paidTo}
+                        {bi('Paid To:', 'প্রাপক:')} {staffDisplay || exp.paidTo}
                       </div>
                     )}
                     {exp.note && <div className="text-slate-500 truncate">{exp.note}</div>}
@@ -913,7 +992,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                         onClick={() => openEditExpenseModal(exp, 'paid')}
                         className="flex-1 min-h-[38px] px-2.5 py-1.5 text-[11px] font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg cursor-pointer"
                       >
-                        Mark Paid
+                        {bi('Mark Paid', 'পরিশোধিত করুন')}
                       </button>
                     )}
                     {canEditExpense && (
@@ -923,7 +1002,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                         className="flex-1 min-h-[38px] flex items-center justify-center gap-1 px-2.5 py-1.5 text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg font-medium cursor-pointer"
                       >
                         <Pencil className="w-3.5 h-3.5" />
-                        <span>Edit</span>
+                        <span>{bi('Edit', 'সম্পাদনা')}</span>
                       </button>
                     )}
                     {canDeleteExpense && (
@@ -931,7 +1010,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                         type="button"
                         onClick={() => setExpenseToDelete(exp)}
                         className="min-h-[38px] min-w-[38px] flex items-center justify-center text-rose-500 hover:text-rose-700 hover:bg-rose-50 border border-rose-100 rounded-lg cursor-pointer"
-                        title="Delete Expense"
+                        title={bi('Delete Expense', 'খরচ মুছুন')}
                       >
                         <Trash2 className="w-4 h-4" />
                       </button>
@@ -943,7 +1022,9 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
           })}
           {filteredExpenses.length === 0 && (
             <div className="py-12 text-center text-slate-400 text-xs">
-              {hasActiveFilters ? 'No expense records match the selected filters.' : 'No expenses recorded.'}
+              {hasActiveFilters
+                ? bi('No expense records match the selected filters.', 'নির্বাচিত ফিল্টারে কোনো খরচের রেকর্ড পাওয়া যায়নি।')
+                : bi('No expenses recorded.', 'কোনো খরচ রেকর্ড করা হয়নি।')}
             </div>
           )}
         </div>
@@ -953,16 +1034,16 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
           <table className="w-full text-left text-xs">
             <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
               <tr>
-                <th className="px-4 py-3 font-semibold">{'Expense Month'}</th>
-                <th className="px-4 py-3 font-semibold">{'Payment Date'}</th>
-                <th className="px-4 py-3 font-semibold">{'Category'}</th>
-                <th className="px-4 py-3 font-semibold">{'Staff / Paid To'}</th>
-                <th className="px-4 py-3 font-semibold">{'Status'}</th>
-                <th className="px-4 py-3 font-semibold">{'Account'}</th>
-                <th className="px-4 py-3 font-semibold">{'Note'}</th>
-                <th className="px-4 py-3 font-semibold text-right">{'Amount'}</th>
+                <th className="px-4 py-3 font-semibold">{bi('Expense Month', 'খরচের মাস')}</th>
+                <th className="px-4 py-3 font-semibold">{bi('Payment Date', 'পরিশোধের তারিখ')}</th>
+                <th className="px-4 py-3 font-semibold">{bi('Category', 'খাত')}</th>
+                <th className="px-4 py-3 font-semibold">{bi('Staff / Paid To', 'কর্মী / প্রাপক')}</th>
+                <th className="px-4 py-3 font-semibold">{bi('Status', 'অবস্থা')}</th>
+                <th className="px-4 py-3 font-semibold">{bi('Account', 'অ্যাকাউন্ট')}</th>
+                <th className="px-4 py-3 font-semibold">{bi('Note', 'নোট')}</th>
+                <th className="px-4 py-3 font-semibold text-right">{bi('Amount', 'পরিমাণ')}</th>
                 {(canEditExpense || canDeleteExpense) && (
-                  <th className="px-4 py-3 font-semibold text-right">{'Actions'}</th>
+                  <th className="px-4 py-3 font-semibold text-right">{bi('Actions', 'অ্যাকশন')}</th>
                 )}
               </tr>
             </thead>
@@ -978,7 +1059,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                   <tr key={exp.id} className="hover:bg-slate-50/80 transition-colors">
                     <td className="px-4 py-3 whitespace-nowrap">
                       <div className="font-semibold text-slate-900">
-                        {formatExpenseMonthLabel(effMonth, true)}
+                        {formatExpenseMonthLabel(effMonth, true, lang)}
                       </div>
                       <span className="text-[10px] font-mono text-slate-500">{effMonth}</span>
                     </td>
@@ -986,11 +1067,11 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                       {effPaymentDate ? (
                         formatDate(effPaymentDate, lang)
                       ) : (
-                        <span className="text-amber-700 italic text-[11px]">Pending Payment</span>
+                        <span className="text-amber-700 italic text-[11px]">{bi('Pending Payment', 'পরিশোধ বাকি')}</span>
                       )}
                     </td>
                     <td className="px-4 py-3 font-semibold text-slate-900">
-                      {exp.category}
+                      {translateExpenseCategoryLabel(exp.category, lang)}
                     </td>
                     <td className="px-4 py-3 text-slate-700">
                       {staffDisplay ? (
@@ -1011,21 +1092,21 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                       {effStatus === 'paid' ? (
                         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 font-semibold text-[11px]">
                           <CheckCircle2 className="w-3 h-3" />
-                          <span>Paid</span>
+                          <span>{statusLabel('paid')}</span>
                         </span>
                       ) : (
                         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-300 font-semibold text-[11px]">
                           <Clock className="w-3 h-3" />
-                          <span>Unpaid</span>
+                          <span>{statusLabel('unpaid')}</span>
                         </span>
                       )}
                     </td>
                     <td className="px-4 py-3 text-slate-600">
                       {effStatus === 'unpaid'
                         ? acc?.name
-                          ? `${acc.name} (Pending)`
-                          : 'Unpaid / Payable'
-                        : acc?.name || exp.paymentMethod}
+                          ? `${acc.name} (${bi('Pending', 'অপেক্ষমাণ')})`
+                          : bi('Unpaid / Payable', 'অপরিশোধিত / প্রদেয়')
+                        : acc?.name || paymentLabel(exp.paymentMethod)}
                     </td>
                     <td className="px-4 py-3 text-slate-600 max-w-[200px] truncate" title={exp.note || ''}>
                       {exp.note || '—'}
@@ -1041,9 +1122,9 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                               type="button"
                               onClick={() => openEditExpenseModal(exp, 'paid')}
                               className="px-2 py-1 text-[11px] font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded transition-colors cursor-pointer"
-                              title="Mark this expense as Paid"
+                              title={bi('Mark this expense as Paid', 'এই খরচটি পরিশোধিত হিসেবে চিহ্নিত করুন')}
                             >
-                              Mark Paid
+                              {bi('Mark Paid', 'পরিশোধিত করুন')}
                             </button>
                           )}
                           {canEditExpense && (
@@ -1051,7 +1132,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                               type="button"
                               onClick={() => openEditExpenseModal(exp)}
                               className="p-1 text-slate-500 hover:text-[#243B70] hover:bg-slate-100 rounded transition-colors cursor-pointer"
-                              title="Edit Expense"
+                              title={bi('Edit Expense', 'খরচ সম্পাদনা')}
                             >
                               <Pencil className="w-3.5 h-3.5" />
                             </button>
@@ -1061,7 +1142,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                               type="button"
                               onClick={() => setExpenseToDelete(exp)}
                               className="p-1 text-rose-500 hover:text-rose-700 hover:bg-rose-50 rounded transition-colors cursor-pointer"
-                              title={'Delete Expense (Authorized Only)'}
+                              title={bi('Delete Expense (Authorized Only)', 'খরচ মুছুন (অনুমোদিত মাত্র)')}
                             >
                               <Trash2 className="w-3.5 h-3.5" />
                             </button>
@@ -1077,8 +1158,8 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                 <tr>
                   <td colSpan={canEditExpense || canDeleteExpense ? 9 : 8} className="py-12 text-center text-slate-400 text-xs">
                     {hasActiveFilters
-                      ? 'No expense records match the selected filters.'
-                      : 'No expenses recorded.'}
+                      ? bi('No expense records match the selected filters.', 'নির্বাচিত ফিল্টারে কোনো খরচের রেকর্ড পাওয়া যায়নি।')
+                      : bi('No expenses recorded.', 'কোনো খরচ রেকর্ড করা হয়নি।')}
                   </td>
                 </tr>
               )}
@@ -1097,7 +1178,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
             <div className="flex items-center justify-between border-b pb-2.5">
               <h3 className="font-bold text-sm text-slate-900 flex items-center gap-2">
                 <TrendingDown className="w-4 h-4 text-rose-600" />
-                <span>{editingExpense ? 'Edit Expense Record' : 'Add Expense'}</span>
+                <span>{editingExpense ? bi('Edit Expense Record', 'খরচের রেকর্ড সম্পাদনা') : bi('Add Expense', 'নতুন খরচ যোগ')}</span>
               </h3>
               <button
                 type="button"
@@ -1111,9 +1192,9 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
             <div className="space-y-3 text-xs">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-medium text-slate-700 mb-1">{'Expense Category *'}</label>
+                  <label className="block font-medium text-slate-700 mb-1">{bi('Expense Category *', 'খরচের খাত *')}</label>
                   <select
-                    aria-label={'Category'}
+                    aria-label={bi('Category', 'খাত')}
                     value={expCategory}
                     onChange={(e) => {
                       const nextCat = e.target.value;
@@ -1127,7 +1208,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                   >
                     {categoryOptions.map(cat => (
                       <option key={cat} value={cat}>
-                        {cat}
+                        {translateExpenseCategoryLabel(cat, lang)}
                       </option>
                     ))}
                   </select>
@@ -1135,12 +1216,14 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
 
                 <div>
                   <label className="block font-medium text-slate-700 mb-1">
-                    {expCategory === 'Staff Salary' ? 'Salary Month (YYYY-MM) *' : 'Expense / Billing Month (YYYY-MM) *'}
+                    {expCategory === 'Staff Salary'
+                      ? bi('Salary Month (YYYY-MM) *', 'বেতনের মাস (YYYY-MM) *')
+                      : bi('Expense / Billing Month (YYYY-MM) *', 'খরচের / বিলিং মাস (YYYY-MM) *')}
                   </label>
                   <input
                     type="month"
                     required
-                    aria-label="Expense Month"
+                    aria-label={bi('Expense Month', 'খরচের মাস')}
                     value={expMonth}
                     onChange={(e) => setExpMonth(e.target.value)}
                     placeholder="YYYY-MM"
@@ -1149,7 +1232,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                   />
                   {isValidYearMonth(expMonth) && (
                     <span className="text-[10px] text-[#243B70] font-semibold mt-0.5 block">
-                      Billing Period: {formatExpenseMonthLabel(expMonth)} ({expMonth})
+                      {bi('Billing Period:', 'বিলিং সময়কাল:')} {formatExpenseMonthLabel(expMonth, false, lang)} ({expMonth})
                     </span>
                   )}
                 </div>
@@ -1161,25 +1244,25 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     <div>
                       <label className="block font-semibold text-indigo-950 mb-1">
-                        {'Select Staff Member'}
+                        {bi('Select Staff Member', 'কর্মী নির্বাচন করুন')}
                       </label>
                       <select
-                        aria-label="Select Staff Member"
+                        aria-label={bi('Select Staff Member', 'কর্মী নির্বাচন করুন')}
                         value={expEmployeeId}
                         onChange={(e) => handleSelectStaffMember(e.target.value)}
                         className="w-full p-2 border border-indigo-200 rounded-lg bg-white"
                       >
-                        <option value="">-- Select Registered Staff --</option>
+                        <option value="">{bi('-- Select Registered Staff --', '-- নিবন্ধিত কর্মী নির্বাচন করুন --')}</option>
                         {employees.map(emp => (
                           <option key={emp.id} value={emp.id}>
-                            {emp.name} ({emp.position}) — ৳{emp.salary}
+                            {emp.name} ({emp.position}) — {formatMoney(emp.salary)}
                           </option>
                         ))}
                       </select>
                     </div>
                     <div>
                       <label className="block font-semibold text-indigo-950 mb-1">
-                        {'Staff Name'}
+                        {bi('Staff Name', 'কর্মীর নাম')}
                       </label>
                       <input
                         type="text"
@@ -1190,7 +1273,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                             setExpPaidTo(e.target.value);
                           }
                         }}
-                        placeholder="Staff full name"
+                        placeholder={bi('Staff full name', 'কর্মীর পুরো নাম')}
                         className="w-full p-2 border border-indigo-200 rounded-lg bg-white"
                       />
                     </div>
@@ -1201,7 +1284,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
               {/* Payment Status + Separate Payment Date */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-medium text-slate-700 mb-1">{'Payment Status *'}</label>
+                  <label className="block font-medium text-slate-700 mb-1">{bi('Payment Status *', 'পরিশোধের অবস্থা *')}</label>
                   <div className="grid grid-cols-2 gap-1.5 p-1 bg-slate-100 rounded-lg border border-slate-200">
                     <button
                       type="button"
@@ -1216,7 +1299,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                       }`}
                     >
                       <CheckCircle2 className="w-3.5 h-3.5" />
-                      <span>Paid</span>
+                      <span>{statusLabel('paid')}</span>
                     </button>
                     <button
                       type="button"
@@ -1230,19 +1313,21 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                       }`}
                     >
                       <Clock className="w-3.5 h-3.5" />
-                      <span>Unpaid</span>
+                      <span>{statusLabel('unpaid')}</span>
                     </button>
                   </div>
                 </div>
 
                 <div>
                   <label className="block font-medium text-slate-700 mb-1">
-                    {expPaymentStatus === 'paid' ? 'Payment Date *' : 'Payment / Due Date (Optional)'}
+                    {expPaymentStatus === 'paid'
+                      ? bi('Payment Date *', 'পরিশোধের তারিখ *')
+                      : bi('Payment / Due Date (Optional)', 'পরিশোধ / নির্ধারিত তারিখ (ঐচ্ছিক)')}
                   </label>
                   <input
                     type="date"
                     required={expPaymentStatus === 'paid'}
-                    aria-label="Payment Date"
+                    aria-label={bi('Payment Date', 'পরিশোধের তারিখ')}
                     value={expPaymentDate}
                     onChange={(e) => setExpPaymentDate(e.target.value)}
                     className="w-full p-2 border border-slate-200 rounded-lg bg-white font-mono"
@@ -1251,7 +1336,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
               </div>
 
               <div>
-                <label className="block font-medium text-slate-700 mb-1">{'Amount *'}</label>
+                <label className="block font-medium text-slate-700 mb-1">{bi('Amount *', 'পরিমাণ *')}</label>
                 <input
                   type="number"
                   required
@@ -1259,36 +1344,36 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                   step="any"
                   value={expAmount}
                   onChange={(e) => setExpAmount(e.target.value === '' ? '' : Number(e.target.value))}
-                  placeholder="e.g. 5000"
+                  placeholder={bi('e.g. 5000', 'যেমন: 5000')}
                   className="w-full p-2 border border-slate-200 rounded-lg font-mono-num font-bold text-base text-rose-700"
                 />
               </div>
 
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label className="block font-medium text-slate-700 mb-1">{'Method'}</label>
+                  <label className="block font-medium text-slate-700 mb-1">{bi('Method', 'পদ্ধতি')}</label>
                   <select
-                    aria-label={'Method'}
+                    aria-label={bi('Method', 'পদ্ধতি')}
                     value={expMethod}
                     onChange={(e) => setExpMethod(e.target.value as PaymentMethod)}
-                    className="w-full p-2 border border-slate-200 rounded-lg bg-white capitalize"
+                    className="w-full p-2 border border-slate-200 rounded-lg bg-white"
                   >
-                    <option value="cash">Cash</option>
-                    <option value="bkash">bKash</option>
-                    <option value="bank">Bank</option>
+                    <option value="cash">{paymentLabel('cash')}</option>
+                    <option value="bkash">{paymentLabel('bkash')}</option>
+                    <option value="bank">{paymentLabel('bank')}</option>
                   </select>
                 </div>
                 <div>
                   <label className="block font-medium text-slate-700 mb-1">
-                    {expPaymentStatus === 'paid' ? 'Paid From Account' : 'Preferred Account'}
+                    {expPaymentStatus === 'paid' ? bi('Paid From Account', 'পরিশোধিত অ্যাকাউন্ট') : bi('Preferred Account', 'পছন্দের অ্যাকাউন্ট')}
                   </label>
                   <select
-                    aria-label={'Paid From Account'}
+                    aria-label={bi('Paid From Account', 'পরিশোধিত অ্যাকাউন্ট')}
                     value={expAccountId}
                     onChange={(e) => setExpAccountId(e.target.value)}
                     className="w-full p-2 border border-slate-200 rounded-lg bg-white"
                   >
-                    {accounts.length === 0 && <option value="">No Account</option>}
+                    {accounts.length === 0 && <option value="">{bi('No Account', 'কোনো অ্যাকাউন্ট নেই')}</option>}
                     {accounts.map(a => (
                       <option key={a.id} value={a.id}>
                         {a.name}
@@ -1300,28 +1385,31 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
 
               {expPaymentStatus === 'unpaid' && (
                 <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-2">
-                  Unpaid expenses are tracked in Monthly Expense Reports as pending bills/salaries without deducting cash or bank balances until marked as Paid.
+                  {bi(
+                    'Unpaid expenses are tracked in Monthly Expense Reports as pending bills/salaries without deducting cash or bank balances until marked as Paid.',
+                    'অপরিশোধিত খরচসমূহ পরিশোধিত হিসেবে চিহ্নিত না হওয়া পর্যন্ত ক্যাশ বা ব্যাংক ব্যালেন্স থেকে কাটা ছাড়াই মাসিক খরচের রিপোর্টে বকেয়া বিল/বেতন হিসেবে ট্র্যাক করা হয়।'
+                  )}
                 </p>
               )}
 
               <div>
-                <label className="block font-medium text-slate-700 mb-1">{'Paid To / Vendor'}</label>
+                <label className="block font-medium text-slate-700 mb-1">{bi('Paid To / Vendor', 'প্রাপক / সরবরাহকারী')}</label>
                 <input
                   type="text"
                   value={expPaidTo}
                   onChange={(e) => setExpPaidTo(e.target.value)}
-                  placeholder="e.g. Landlord / DESCO / Staff Name"
+                  placeholder={bi('e.g. Landlord / DESCO / Staff Name', 'যেমন: বাড়ির মালিক / বিদ্যুৎ অফিস / কর্মীর নাম')}
                   className="w-full p-2 border border-slate-200 rounded-lg"
                 />
               </div>
 
               <div>
-                <label className="block font-medium text-slate-700 mb-1">{'Note'}</label>
+                <label className="block font-medium text-slate-700 mb-1">{bi('Note', 'নোট')}</label>
                 <input
                   type="text"
                   value={expNote}
                   onChange={(e) => setExpNote(e.target.value)}
-                  placeholder="Enter expense details"
+                  placeholder={bi('Enter expense details', 'খরচের বিবরণ লিখুন')}
                   className="w-full p-2 border border-slate-200 rounded-lg"
                 />
               </div>
@@ -1341,8 +1429,8 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                             className="text-[11px] bg-white/80 border border-amber-200 rounded px-2 py-1 flex items-center justify-between gap-2"
                           >
                             <span>
-                              {m.category} · {getEffectivePaymentStatus(m).toUpperCase()}
-                              {getEffectivePaymentDate(m) ? ` (${getEffectivePaymentDate(m)})` : ''}
+                              {translateExpenseCategoryLabel(m.category, lang)} · {statusLabel(getEffectivePaymentStatus(m))}
+                              {getEffectivePaymentDate(m) ? ` (${formatDate(getEffectivePaymentDate(m)!, lang)})` : ''}
                             </span>
                             <span className="font-mono-num font-bold text-rose-700">
                               {formatCurrency(m.amount, lang)}
@@ -1359,7 +1447,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                       onChange={(e) => setConfirmDuplicateSave(e.target.checked)}
                       className="rounded border-amber-400"
                     />
-                    <span>I understand this month already has a matching entry — save anyway</span>
+                    <span>{bi('I understand this month already has a matching entry — save anyway', 'এই মাসে ইতিমধ্যেই অনুরূপ এন্ট্রি আছে — তবুও সংরক্ষণ করুন')}</span>
                   </label>
                 </div>
               )}
@@ -1371,7 +1459,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                 onClick={closeExpenseModal}
                 className="px-3 py-1.5 text-xs text-slate-600 hover:bg-slate-100 rounded-lg cursor-pointer"
               >
-                {'Cancel'}
+                {bi('Cancel', 'বাতিল')}
               </button>
               <button
                 type="submit"
@@ -1379,10 +1467,10 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                 className="px-4 py-1.5 text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 disabled:opacity-50 rounded-lg shadow-xs cursor-pointer"
               >
                 {isSavingExpense
-                  ? 'Saving...'
+                  ? bi('Saving...', 'সংরক্ষণ হচ্ছে...')
                   : editingExpense
-                  ? 'Update Expense'
-                  : 'Save Expense'}
+                  ? bi('Update Expense', 'খরচ আপডেট করুন')
+                  : bi('Save Expense', 'খরচ সংরক্ষণ করুন')}
               </button>
             </div>
           </form>
@@ -1399,7 +1487,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
             <div className="flex items-center justify-between border-b pb-2">
               <h3 className="font-bold text-sm text-slate-900 flex items-center gap-2">
                 <ArrowDownUp className="w-4 h-4 text-emerald-600" />
-                <span>{'Transfer Balance'}</span>
+                <span>{bi('Transfer Balance', 'ব্যালেন্স স্থানান্তর')}</span>
               </h3>
               <button
                 type="button"
@@ -1413,31 +1501,31 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
             <div className="space-y-3 text-xs">
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label className="block font-medium text-slate-700 mb-1">{'From'}</label>
+                  <label className="block font-medium text-slate-700 mb-1">{bi('From', 'হতে')}</label>
                   <select
-                    aria-label={'From Account'}
+                    aria-label={bi('From Account', 'উৎস অ্যাকাউন্ট')}
                     value={fromAccId}
                     onChange={(e) => setFromAccId(e.target.value)}
                     className="w-full p-2 border border-slate-200 rounded-lg bg-white"
                   >
                     {accounts.map(a => (
                       <option key={a.id} value={a.id}>
-                        {a.name} (৳{a.balance})
+                        {a.name} ({formatMoney(a.balance)})
                       </option>
                     ))}
                   </select>
                 </div>
                 <div>
-                  <label className="block font-medium text-slate-700 mb-1">{'To'}</label>
+                  <label className="block font-medium text-slate-700 mb-1">{bi('To', 'প্রতি')}</label>
                   <select
-                    aria-label={'To Account'}
+                    aria-label={bi('To Account', 'গন্তব্য অ্যাকাউন্ট')}
                     value={toAccId}
                     onChange={(e) => setToAccId(e.target.value)}
                     className="w-full p-2 border border-slate-200 rounded-lg bg-white"
                   >
                     {accounts.map(a => (
                       <option key={a.id} value={a.id}>
-                        {a.name} (৳{a.balance})
+                        {a.name} ({formatMoney(a.balance)})
                       </option>
                     ))}
                   </select>
@@ -1445,25 +1533,25 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
               </div>
 
               <div>
-                <label className="block font-medium text-slate-700 mb-1">{'Amount *'}</label>
+                <label className="block font-medium text-slate-700 mb-1">{bi('Amount *', 'পরিমাণ *')}</label>
                 <input
                   type="number"
                   required
                   min="1"
                   value={tfAmount}
                   onChange={(e) => setTfAmount(e.target.value === '' ? '' : Number(e.target.value))}
-                  placeholder="e.g. 10000"
+                  placeholder={bi('e.g. 10000', 'যেমন: 10000')}
                   className="w-full p-2 border border-slate-200 rounded-lg font-mono-num font-bold text-base"
                 />
               </div>
 
               <div>
-                <label className="block font-medium text-slate-700 mb-1">{'Note'}</label>
+                <label className="block font-medium text-slate-700 mb-1">{bi('Note', 'নোট')}</label>
                 <input
                   type="text"
                   value={tfNote}
                   onChange={(e) => setTfNote(e.target.value)}
-                  placeholder="e.g. Transfer from Cash to Bank"
+                  placeholder={bi('e.g. Transfer from Cash to Bank', 'যেমন: ক্যাশ থেকে ব্যাংকে স্থানান্তর')}
                   className="w-full p-2 border border-slate-200 rounded-lg"
                 />
               </div>
@@ -1475,14 +1563,14 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                 onClick={() => setIsTransferModalOpen(false)}
                 className="px-3 py-1.5 text-xs text-slate-600 hover:bg-slate-100 rounded-lg"
               >
-                {'Cancel'}
+                {bi('Cancel', 'বাতিল')}
               </button>
               <button
                 type="submit"
                 disabled={isTransferring}
                 className="px-4 py-1.5 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 rounded-lg shadow-xs cursor-pointer"
               >
-                {isTransferring ? 'Transferring...' : 'Confirm Transfer'}
+                {isTransferring ? bi('Transferring...', 'স্থানান্তর হচ্ছে...') : bi('Confirm Transfer', 'স্থানান্তর নিশ্চিত করুন')}
               </button>
             </div>
           </form>
@@ -1500,10 +1588,10 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                 </div>
                 <div>
                   <h3 className="font-bold text-sm text-slate-900">
-                    {'Delete Expense?'}
+                    {bi('Delete Expense?', 'খরচ মুছবেন?')}
                   </h3>
                   <span className="text-[11px] text-slate-500 font-mono">
-                    {expenseToDelete.category} · {getEffectiveExpenseMonth(expenseToDelete)}
+                    {translateExpenseCategoryLabel(expenseToDelete.category, lang)} · {getEffectiveExpenseMonth(expenseToDelete)}
                   </span>
                 </div>
               </div>
@@ -1519,29 +1607,41 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
             <div className="space-y-2 text-xs text-slate-700">
               <p className="font-medium text-slate-800">
                 {getEffectivePaymentStatus(expenseToDelete) === 'paid'
-                  ? 'Are you sure you want to delete this paid expense record? Related account balance will be restored.'
-                  : 'Are you sure you want to delete this unpaid expense record? Account balances will remain unchanged.'}
+                  ? bi(
+                      'Are you sure you want to delete this paid expense record? Related account balance will be restored.',
+                      'আপনি কি এই পরিশোধিত খরচের রেকর্ডটি মুছে ফেলতে চান? সংশ্লিষ্ট অ্যাকাউন্টের ব্যালেন্স পুনরুদ্ধার হবে।'
+                    )
+                  : bi(
+                      'Are you sure you want to delete this unpaid expense record? Account balances will remain unchanged.',
+                      'আপনি কি এই অপরিশোধিত খরচের রেকর্ডটি মুছে ফেলতে চান? অ্যাকাউন্টের ব্যালেন্স অপরিবর্তিত থাকবে।'
+                    )}
               </p>
               <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl space-y-1 text-rose-900 text-xs">
                 <div className="flex justify-between font-semibold">
-                  <span>{'Expense Amount'}:</span>
+                  <span>{bi('Expense Amount', 'খরচের পরিমাণ')}:</span>
                   <span className="font-mono-num font-bold">{formatCurrency(expenseToDelete.amount, lang)}</span>
                 </div>
                 <div className="flex justify-between text-slate-700">
-                  <span>{'Expense Month'}:</span>
+                  <span>{bi('Expense Month', 'খরচের মাস')}:</span>
                   <span>
-                    {formatExpenseMonthLabel(getEffectiveExpenseMonth(expenseToDelete))} (
+                    {formatExpenseMonthLabel(getEffectiveExpenseMonth(expenseToDelete), false, lang)} (
                     {getEffectiveExpenseMonth(expenseToDelete)})
                   </span>
                 </div>
                 <div className="flex justify-between text-slate-700">
-                  <span>{'Paid To'}:</span>
+                  <span>{bi('Paid To', 'প্রাপক')}:</span>
                   <span>{expenseToDelete.paidTo || '—'}</span>
                 </div>
                 <p className="pt-1 text-rose-700 text-[11px]">
                   {getEffectivePaymentStatus(expenseToDelete) === 'paid'
-                    ? '⚠ Deleting this paid expense will restore the spent amount back to the source account.'
-                    : 'This unpaid bill has not been deducted from any account yet.'}
+                    ? bi(
+                        '⚠ Deleting this paid expense will restore the spent amount back to the source account.',
+                        '⚠ এই পরিশোধিত খরচ মুছে ফেললে খরচকৃত টাকা পুনরায় মূল অ্যাকাউন্টে ফেরত যোগ হবে।'
+                      )
+                    : bi(
+                        'This unpaid bill has not been deducted from any account yet.',
+                        'এই অপরিশোধিত বিল এখনো কোনো অ্যাকাউন্ট থেকে কাটা হয়নি।'
+                      )}
                 </p>
               </div>
             </div>
@@ -1553,22 +1653,35 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                 onClick={() => setExpenseToDelete(null)}
                 className="px-3 py-1.5 text-xs text-slate-600 hover:bg-slate-100 rounded-lg font-medium"
               >
-                {'Cancel'}
+                {bi('Cancel', 'বাতিল')}
               </button>
               <button
                 type="button"
                 disabled={isDeletingExpense}
                 onClick={async () => {
                   const target = expenseToDelete;
+                  const catLabel = translateExpenseCategoryLabel(target.category, lang);
                   setIsDeletingExpense(true);
                   const toastId = `delete_exp_${target.id}`;
-                  feedback.showLoading('Deleting expense...', `${target.category} · ৳${target.amount}`, toastId);
+                  feedback.showLoading(
+                    bi('Deleting expense...', 'খরচ মুছে ফেলা হচ্ছে...'),
+                    `${catLabel} · ${formatMoney(target.amount)}`,
+                    toastId
+                  );
                   try {
                     await deleteExpense(target.id);
                     setExpenseToDelete(null);
-                    feedback.showSuccess('Expense Deleted', `${target.category} removed cleanly.`, toastId);
+                    feedback.showSuccess(
+                      bi('Expense Deleted', 'খরচ মুছে ফেলা হয়েছে'),
+                      `${catLabel} ${bi('removed cleanly.', 'সফলভাবে সরানো হয়েছে।')}`,
+                      toastId
+                    );
                   } catch (err: any) {
-                    feedback.showError('Failed to delete expense', err?.message || 'Database error', { id: toastId });
+                    feedback.showError(
+                      bi('Failed to delete expense', 'খরচ মুছতে ব্যর্থ হয়েছে'),
+                      err?.message || bi('Database error', 'ডাটাবেস ত্রুটি'),
+                      { id: toastId }
+                    );
                   } finally {
                     setIsDeletingExpense(false);
                   }
@@ -1576,7 +1689,61 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                 className="px-4 py-1.5 text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 rounded-lg flex items-center gap-1.5 shadow-xs transition-colors"
               >
                 <Trash2 className="w-3.5 h-3.5" />
-                <span>{isDeletingExpense ? 'Deleting...' : 'Delete Expense'}</span>
+                <span>{isDeletingExpense ? bi('Deleting...', 'মুছে ফেলা হচ্ছে...') : bi('Delete Expense', 'খরচ মুছুন')}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Delete Empty Account Confirmation Modal */}
+      {accountToDelete && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs overflow-y-auto">
+          <div className="bg-white rounded-2xl shadow-xl border border-rose-200 w-full max-w-sm p-5 space-y-4">
+            <div className="flex items-center justify-between border-b pb-2">
+              <h3 className="font-bold text-sm text-slate-900 flex items-center gap-2">
+                <Trash2 className="w-4 h-4 text-rose-600" />
+                <span>{bi('Delete Account?', 'অ্যাকাউন্ট মুছবেন?')}</span>
+              </h3>
+              <button type="button" onClick={() => setAccountToDelete(null)} className="text-slate-400 hover:text-slate-600">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <p className="text-xs text-slate-700">
+              {bi(
+                `Are you sure you want to delete account "${accountToDelete.name}"?`,
+                `আপনি কি "${accountToDelete.name}" অ্যাকাউন্টটি মুছে ফেলতে চান?`
+              )}
+            </p>
+            <div className="flex justify-end gap-2 pt-2 border-t">
+              <button
+                type="button"
+                onClick={() => setAccountToDelete(null)}
+                className="px-3 py-1.5 text-xs text-slate-600 hover:bg-slate-100 rounded-lg"
+              >
+                {bi('Cancel', 'বাতিল')}
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  const target = accountToDelete;
+                  setAccountToDelete(null);
+                  const res = await deleteAccount(target.id);
+                  if (res.success) {
+                    feedback.showSuccess(
+                      bi('Account Deleted', 'অ্যাকাউন্ট মুছে ফেলা হয়েছে'),
+                      `${target.name} ${bi('removed cleanly.', 'সফলভাবে সরানো হয়েছে।')}`
+                    );
+                  } else {
+                    feedback.showWarning(
+                      bi('Cannot Delete Account', 'অ্যাকাউন্ট মুছা যাবে না'),
+                      res.message || bi('Account could not be deleted.', 'অ্যাকাউন্ট মুছে ফেলা যায়নি।')
+                    );
+                  }
+                }}
+                className="px-4 py-1.5 text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 rounded-lg cursor-pointer"
+              >
+                {bi('Delete Account', 'অ্যাকাউন্ট মুছুন')}
               </button>
             </div>
           </div>
@@ -1593,7 +1760,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
             <div className="flex items-center justify-between border-b pb-2">
               <h3 className="font-bold text-sm text-slate-900 flex items-center gap-2">
                 <Wallet className="w-4 h-4 text-emerald-600" />
-                <span>{'Add New Financial Account'}</span>
+                <span>{bi('Add New Financial Account', 'নতুন আর্থিক অ্যাকাউন্ট যোগ')}</span>
               </h3>
               <button
                 type="button"
@@ -1606,33 +1773,33 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
 
             <div className="space-y-3 text-xs">
               <div>
-                <label className="block font-medium text-slate-700 mb-1">{'Account Name *'}</label>
+                <label className="block font-medium text-slate-700 mb-1">{bi('Account Name *', 'অ্যাকাউন্টের নাম *')}</label>
                 <input
                   type="text"
                   required
                   value={newAccName}
                   onChange={e => setNewAccName(e.target.value)}
-                  placeholder="e.g. Cash in Hand / Islami Bank / bKash Merchant"
+                  placeholder={bi('e.g. Cash in Hand / Islami Bank / bKash Merchant', 'যেমন: হাতে নগদ / ইসলামী ব্যাংক / বিকাশ মার্চেন্ট')}
                   className="w-full p-2 border border-slate-200 rounded-lg"
                 />
               </div>
 
               <div>
-                <label className="block font-medium text-slate-700 mb-1">{'Account Type *'}</label>
+                <label className="block font-medium text-slate-700 mb-1">{bi('Account Type *', 'অ্যাকাউন্টের ধরন *')}</label>
                 <select
                   value={newAccType}
                   onChange={e => setNewAccType(e.target.value as any)}
-                  className="w-full p-2 border border-slate-200 rounded-lg bg-white capitalize"
+                  className="w-full p-2 border border-slate-200 rounded-lg bg-white"
                 >
-                  <option value="cash">Cash (Drawer / Register)</option>
-                  <option value="bank">Bank Account</option>
-                  <option value="mobile_bank">Mobile Banking (bKash / Nagad / Rocket)</option>
+                  <option value="cash">{bi('Cash (Drawer / Register)', 'ক্যাশ (ড্রয়ার / রেজিস্টার)')}</option>
+                  <option value="bank">{bi('Bank Account', 'ব্যাংক অ্যাকাউন্ট')}</option>
+                  <option value="mobile_bank">{bi('Mobile Banking (bKash / Nagad / Rocket)', 'মোবাইল ব্যাংকিং (বিকাশ / নগদ / রকেট)')}</option>
                 </select>
               </div>
 
               <div>
                 <label className="block font-medium text-slate-700 mb-1">
-                  {'Account / Mobile / Card Number'}
+                  {bi('Account / Mobile / Card Number', 'অ্যাকাউন্ট / মোবাইল / কার্ড নম্বর')}
                 </label>
                 <input
                   type="text"
@@ -1644,7 +1811,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
               </div>
 
               <div>
-                <label className="block font-medium text-slate-700 mb-1">{'Opening Balance (৳)'}</label>
+                <label className="block font-medium text-slate-700 mb-1">{bi('Opening Balance (৳)', 'প্রারম্ভিক ব্যালেন্স (৳)')}</label>
                 <input
                   type="number"
                   min="0"
@@ -1654,7 +1821,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                   className="w-full p-2 border border-slate-200 rounded-lg font-mono-num font-bold text-sm text-emerald-700"
                 />
                 <span className="text-[10px] text-slate-400 mt-0.5 block">
-                  Initial funds available in this account.
+                  {bi('Initial funds available in this account.', 'এই অ্যাকাউন্টে প্রারম্ভিক তহবিল।')}
                 </span>
               </div>
             </div>
@@ -1665,14 +1832,14 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                 onClick={() => setIsAddAccountModalOpen(false)}
                 className="px-3 py-1.5 text-xs text-slate-600 hover:bg-slate-100 rounded-lg"
               >
-                {'Cancel'}
+                {bi('Cancel', 'বাতিল')}
               </button>
               <button
                 type="submit"
                 disabled={isSavingAccount}
                 className="px-4 py-1.5 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg shadow-xs transition-colors"
               >
-                {isSavingAccount ? 'Saving...' : 'Create Account'}
+                {isSavingAccount ? bi('Saving...', 'সংরক্ষণ হচ্ছে...') : bi('Create Account', 'অ্যাকাউন্ট তৈরি করুন')}
               </button>
             </div>
           </form>

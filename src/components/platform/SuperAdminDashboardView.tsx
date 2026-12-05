@@ -25,6 +25,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { appQueryCache, buildScopedCacheKey } from '../../utils/queryCache';
 import {
   PlatformBusinessItem,
   PlatformOverviewMetrics,
@@ -163,45 +164,96 @@ export const SuperAdminDashboardView: React.FC = () => {
   const canManageBilling = isSuperAdmin || role === 'BILLING_ADMIN';
   const canManageSupport = isSuperAdmin || role === 'SUPPORT_ADMIN';
 
-  const loadAll = useCallback(async () => {
-    setLoading(true);
-    setErrorMsg(null);
-    try {
-      const [ov, bizList, subsList, planList, payList, tktList, admList, setRes, logList, secRes] =
-        await Promise.all([
-          platformAdminService.fetchOverview(),
-          platformAdminService.fetchBusinesses(),
-          platformAdminService.fetchSubscriptions(),
-          platformAdminService.fetchPlans(),
-          platformAdminService.fetchPayments(),
-          platformAdminService.fetchTickets(),
-          platformAdminService.fetchPlatformAdmins().catch(() => [] as PlatformAdmin[]),
-          platformAdminService.fetchPlatformSettings().catch(() => ({ general: null, billing: null })),
-          platformAdminService.fetchAuditLogs().catch(() => [] as PlatformAuditLog[]),
-          platformAdminService.fetchSecuritySnapshot().catch(() => null),
-        ]);
-      setMetrics(ov.metrics);
-      setHealth(ov.systemHealth);
-      setRecentBusinesses(ov.recentBusinesses || []);
-      setBusinesses(bizList);
-      setSubscriptions(subsList);
-      setPlans(planList);
-      setPayments(payList);
-      setTickets(tktList);
-      setAdmins(admList);
-      if (setRes.general) setGeneralSettings(setRes.general);
-      if (setRes.billing) setBillingSettings(setRes.billing);
-      setAuditLogs(logList);
-      setSecuritySnap(secRes);
-    } catch (err: any) {
-      setErrorMsg(err?.message || 'Failed to load Platform Super Admin console. Ensure SUPABASE_SERVICE_ROLE_KEY is configured.');
-    } finally {
-      setLoading(false);
+  const applyPlatformSnapshot = useCallback(
+    (snapshot: {
+      ov: {
+        metrics: PlatformOverviewMetrics | null;
+        systemHealth: PlatformSystemHealth | null;
+        recentBusinesses?: Array<{ id: string; name: string; status?: string; created_at: string; business_type?: string }>;
+      };
+      bizList: PlatformBusinessItem[];
+      subsList: BusinessSubscription[];
+      planList: SubscriptionPlan[];
+      payList: PlatformPayment[];
+      tktList: SupportTicket[];
+      admList: PlatformAdmin[];
+      setRes: { general: PlatformGeneralSettings | null; billing: PlatformBillingSettings | null };
+      logList: PlatformAuditLog[];
+      secRes: PlatformSecuritySnapshot | null;
+    }) => {
+      setMetrics(snapshot.ov.metrics);
+      setHealth(snapshot.ov.systemHealth);
+      setRecentBusinesses(snapshot.ov.recentBusinesses || []);
+      setBusinesses(snapshot.bizList);
+      setSubscriptions(snapshot.subsList);
+      setPlans(snapshot.planList);
+      setPayments(snapshot.payList);
+      setTickets(snapshot.tktList);
+      setAdmins(snapshot.admList);
+      if (snapshot.setRes.general) setGeneralSettings(snapshot.setRes.general);
+      if (snapshot.setRes.billing) setBillingSettings(snapshot.setRes.billing);
+      setAuditLogs(snapshot.logList);
+      setSecuritySnap(snapshot.secRes);
+    },
+    []
+  );
+
+  const loadAll = useCallback(async (forceRefresh = false) => {
+    const cacheKey = buildScopedCacheKey({
+      businessId: 'platform',
+      userId: platformAdmin?.id || 'admin',
+      domain: 'platform_super_admin_snapshot',
+    });
+    const hasCached = Boolean(appQueryCache.get(cacheKey));
+    if (!hasCached || forceRefresh) {
+      setLoading(!hasCached);
     }
-  }, []);
+    setErrorMsg(null);
+
+    await appQueryCache.swr({
+      key: cacheKey,
+      tags: ['platform-admin'],
+      businessId: 'platform',
+      staleTimeMs: 30_000,
+      forceRefresh,
+      fetcher: async () => {
+        const [ov, bizList, subsList, planList, payList, tktList, admList, setRes, logList, secRes] =
+          await Promise.all([
+            platformAdminService.fetchOverview(),
+            platformAdminService.fetchBusinesses(),
+            platformAdminService.fetchSubscriptions(),
+            platformAdminService.fetchPlans(),
+            platformAdminService.fetchPayments(),
+            platformAdminService.fetchTickets(),
+            platformAdminService.fetchPlatformAdmins().catch(() => [] as PlatformAdmin[]),
+            platformAdminService.fetchPlatformSettings().catch(() => ({ general: null, billing: null })),
+            platformAdminService.fetchAuditLogs().catch(() => [] as PlatformAuditLog[]),
+            platformAdminService.fetchSecuritySnapshot().catch(() => null),
+          ]);
+        return { ov, bizList, subsList, planList, payList, tktList, admList, setRes, logList, secRes };
+      },
+      onCached: snapshot => {
+        applyPlatformSnapshot(snapshot);
+        setLoading(false);
+      },
+      onFresh: snapshot => {
+        applyPlatformSnapshot(snapshot);
+        setLoading(false);
+      },
+      onError: (err: any, hadCached) => {
+        if (!hadCached) {
+          setErrorMsg(
+            err?.message ||
+              'Failed to load Platform Super Admin console. Ensure SUPABASE_SERVICE_ROLE_KEY is configured.'
+          );
+        }
+        setLoading(false);
+      },
+    });
+  }, [applyPlatformSnapshot, platformAdmin?.id]);
 
   useEffect(() => {
-    loadAll();
+    void loadAll(false);
   }, [loadAll]);
 
   const filteredBusinesses = useMemo(() => {
@@ -241,7 +293,8 @@ export const SuperAdminDashboardView: React.FC = () => {
       );
       setStatusModal(null);
       setStatusReason('');
-      await loadAll();
+      appQueryCache.invalidateTag('platform-admin');
+      await loadAll(true);
     } catch (err: any) {
       setErrorMsg(err.message || 'Failed to update business status.');
     } finally {
@@ -265,7 +318,8 @@ export const SuperAdminDashboardView: React.FC = () => {
       });
       setNoticeMsg(`Updated subscription for "${assignSubModal.businessName}".`);
       setAssignSubModal(null);
-      await loadAll();
+      appQueryCache.invalidateTag('platform-admin');
+      await loadAll(true);
     } catch (err: any) {
       setErrorMsg(err.message || 'Failed to assign subscription.');
     } finally {
@@ -310,7 +364,8 @@ export const SuperAdminDashboardView: React.FC = () => {
         setNoticeMsg(`Plan "${planModal.name}" created.`);
       }
       setPlanModal(null);
-      await loadAll();
+      appQueryCache.invalidateTag('platform-admin');
+      await loadAll(true);
     } catch (err: any) {
       setErrorMsg(err.message || 'Failed to save plan.');
     } finally {
@@ -335,7 +390,8 @@ export const SuperAdminDashboardView: React.FC = () => {
           : `Payment ${payVerifyModal.payment.invoiceNumber} marked as rejected.`
       );
       setPayVerifyModal(null);
-      await loadAll();
+      appQueryCache.invalidateTag('platform-admin');
+      await loadAll(true);
     } catch (err: any) {
       setErrorMsg(err.message || 'Failed to verify payment.');
     } finally {
@@ -356,7 +412,8 @@ export const SuperAdminDashboardView: React.FC = () => {
       });
       setNoticeMsg(`Support ticket "${ticketModal.ticket.subject}" updated.`);
       setTicketModal(null);
-      await loadAll();
+      appQueryCache.invalidateTag('platform-admin');
+      await loadAll(true);
     } catch (err: any) {
       setErrorMsg(err.message || 'Failed to update support ticket.');
     } finally {
@@ -372,7 +429,8 @@ export const SuperAdminDashboardView: React.FC = () => {
       await platformAdminService.assignPlatformAdmin(newAdminForm);
       setNoticeMsg(`Assigned ${newAdminForm.role} access to ${newAdminForm.email}.`);
       setNewAdminForm({ email: '', fullName: '', role: 'SUPPORT_ADMIN' });
-      await loadAll();
+      appQueryCache.invalidateTag('platform-admin');
+      await loadAll(true);
     } catch (err: any) {
       setErrorMsg(err.message || 'Failed to assign platform role.');
     } finally {
@@ -386,7 +444,8 @@ export const SuperAdminDashboardView: React.FC = () => {
     try {
       await platformAdminService.updatePlatformAdmin(adm.id, { isActive: !adm.isActive });
       setNoticeMsg(`${adm.email} is now ${!adm.isActive ? 'active' : 'disabled'}.`);
-      await loadAll();
+      appQueryCache.invalidateTag('platform-admin');
+      await loadAll(true);
     } catch (err: any) {
       setErrorMsg(err.message || 'Failed to update platform admin.');
     } finally {
@@ -400,7 +459,8 @@ export const SuperAdminDashboardView: React.FC = () => {
     try {
       await platformAdminService.savePlatformSettings(key, val);
       setNoticeMsg(`Saved platform ${key === 'general' ? 'general settings' : 'billing instructions'}.`);
-      await loadAll();
+      appQueryCache.invalidateTag('platform-admin');
+      await loadAll(true);
     } catch (err: any) {
       setErrorMsg(err.message || 'Failed to save platform settings.');
     } finally {
@@ -458,7 +518,7 @@ export const SuperAdminDashboardView: React.FC = () => {
           )}
           <button
             type="button"
-            onClick={() => loadAll()}
+            onClick={() => void loadAll(true)}
             disabled={loading}
             className="flex items-center gap-1.5 px-3.5 py-2 rounded-[10px] bg-[#243B70] hover:brightness-110 text-white border border-[#FF9D32]/35 text-xs font-bold cursor-pointer disabled:opacity-60"
           >

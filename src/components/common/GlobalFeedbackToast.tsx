@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { useActionFeedback } from '../../context/ActionFeedbackContext';
 import { FeedbackTone } from '../../utils/feedbackStore';
+import { useTranslation } from '../../i18n';
 
 const CONTAINER_STYLES: Record<FeedbackTone, string> = {
   loading:
@@ -34,6 +35,7 @@ const ICON_STYLES: Record<FeedbackTone, string> = {
 
 export const GlobalFeedbackToast: React.FC = () => {
   const { messages, dismiss } = useActionFeedback();
+  const { t } = useTranslation();
 
   if (messages.length === 0) return null;
 
@@ -78,12 +80,12 @@ export const GlobalFeedbackToast: React.FC = () => {
                       dismiss(item.id);
                       if (retry) void retry();
                     }}
-                    title="Retry failed operation"
-                    aria-label="Retry failed operation"
+                    title={t('common.retry')}
+                    aria-label={t('common.retry')}
                     className="mt-2 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 active:scale-95 text-white text-[11px] font-bold transition-all cursor-pointer"
                   >
                     <RotateCcw className="w-3 h-3" />
-                    <span>{item.retryLabel || 'Retry'}</span>
+                    <span>{item.retryLabel || t('common.retry')}</span>
                   </button>
                 )}
               </div>
@@ -93,8 +95,8 @@ export const GlobalFeedbackToast: React.FC = () => {
               <button
                 type="button"
                 onClick={() => dismiss(item.id)}
-                title="Dismiss notification"
-                aria-label="Dismiss notification"
+                title={t('common.dismiss')}
+                aria-label={t('common.dismiss')}
                 className="p-1 -mr-1 -mt-0.5 rounded-lg opacity-65 hover:opacity-100 hover:bg-black/5 dark:hover:bg-white/10 active:scale-95 transition-all shrink-0 cursor-pointer"
               >
                 <X className="w-3.5 h-3.5" />

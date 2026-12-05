@@ -515,6 +515,7 @@ export const financeService = {
       balanceAfter: Number(t.balance_after || 0),
       referenceId: t.reference_id || undefined,
       note: t.note || undefined,
+      branchId: t.branch_id || undefined,
     }));
   },
 
@@ -580,6 +581,7 @@ export const financeService = {
       paymentStatus: e.payment_status === 'unpaid' ? 'unpaid' : 'paid',
       paidTo: e.paid_to || undefined,
       note: e.note || undefined,
+      branchId: e.branch_id || undefined,
     }));
   },
 
@@ -647,6 +649,7 @@ export const financeService = {
           paymentStatus: 'paid',
           paidTo: row.paid_to || undefined,
           note: row.note || undefined,
+          branchId: row.branch_id || branchId || undefined,
         };
       }
       throw error;
@@ -666,6 +669,7 @@ export const financeService = {
       paymentStatus: data.payment_status === 'unpaid' ? 'unpaid' : 'paid',
       paidTo: data.paid_to || undefined,
       note: data.note || undefined,
+      branchId: data.branch_id || branchId || undefined,
     };
   },
 
@@ -715,6 +719,7 @@ export const financeService = {
       paymentStatus: data.payment_status === 'unpaid' ? 'unpaid' : 'paid',
       paidTo: data.paid_to || undefined,
       note: data.note || undefined,
+      branchId: data.branch_id || undefined,
     };
   },
 

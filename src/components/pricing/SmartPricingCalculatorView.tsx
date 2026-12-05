@@ -8,7 +8,7 @@ import {
   DirectPurchaseCostBreakdown,
   MonthlyOperatingBudget,
 } from '../../types';
-import { formatCurrency } from '../../utils/formatters';
+import { useTranslation } from '../../i18n';
 import { pricingService, defaultMonthlyBudget } from '../../services/pricingService';
 import { printFinancialReport } from '../../utils/printEngine';
 import { useActionFeedback } from '../../context/ActionFeedbackContext';
@@ -37,7 +37,21 @@ import {
 export const SmartPricingCalculatorView: React.FC = () => {
   const { products, addProduct, updateProduct, categories, settings, isAdmin, expenses } = useApp();
   const feedback = useActionFeedback();
-  const lang = settings.language;
+  const { bi, formatMoney, formatNum } = useTranslation();
+  const tierLabel = (tier: QualityTier) => {
+    switch (tier) {
+      case 'economy':
+        return bi('Economy', 'ইকোনমি');
+      case 'standard':
+        return bi('Standard', 'স্ট্যান্ডার্ড');
+      case 'premium':
+        return bi('Premium', 'প্রিমিয়াম');
+      case 'luxury':
+        return bi('Luxury', 'লাক্সারি');
+      default:
+        return tier;
+    }
+  };
 
   // Selected existing product or new calculation
   const [selectedProductId, setSelectedProductId] = useState<string>('');
@@ -200,7 +214,7 @@ export const SmartPricingCalculatorView: React.FC = () => {
     if (isSavingProduct) return;
     setSaveSuccessMsg(null);
     if (!productName.trim()) {
-      feedback.showWarning('Product name required', 'Please specify a product name before saving to catalog.');
+      feedback.showWarning(bi('Product name required', 'পণ্যের নাম আবশ্যক'), bi('Please specify a product name before saving to catalog.', 'ক্যাটালগে সংরক্ষণের আগে পণ্যের নাম লিখুন।'));
       return;
     }
 
@@ -227,17 +241,20 @@ export const SmartPricingCalculatorView: React.FC = () => {
     try {
       const result = await feedback.runAction({
         actionKey: `pricing:save:${selectedProductId || 'new'}`,
-        loadingTitle: selectedProductId && existingProd ? 'Updating product pricing...' : 'Saving new product...',
-        successTitle: selectedProductId && existingProd ? 'Product Pricing Updated' : 'Product Added to Catalog',
+        loadingTitle: selectedProductId && existingProd ? bi('Updating product pricing...', 'পণ্যের মূল্য আপডেট হচ্ছে...') : bi('Saving new product...', 'নতুন পণ্য সংরক্ষণ হচ্ছে...'),
+        successTitle: selectedProductId && existingProd ? bi('Product Pricing Updated', 'পণ্যের মূল্য আপডেট সম্পন্ন') : bi('Product Added to Catalog', 'পণ্য ক্যাটালগে যুক্ত হয়েছে'),
         successMessage: selectedProductId && existingProd
-          ? `Updated pricing for "${productName.trim()}" while preserving stock.`
-          : `Added "${productName.trim()}" with calculated fair pricing.`,
-        errorTitle: 'Failed to save product',
+          ? bi(`Updated pricing for "${productName.trim()}" while preserving stock.`, `"${productName.trim()}"-এর মূল্য স্টক অপরিবর্তিত রেখে আপডেট হয়েছে।`)
+          : bi(`Added "${productName.trim()}" with calculated fair pricing.`, `ন্যায্য মূল্য হিসাবসহ "${productName.trim()}" যুক্ত হয়েছে।`),
+        errorTitle: bi('Failed to save product', 'পণ্য সংরক্ষণ ব্যর্থ'),
         onRetry: handleSaveToCatalog,
         action: async () => {
           if (selectedProductId && existingProd) {
             await updateProduct(selectedProductId, basePricingPayload);
-            return `Product "${productName}" pricing updated (existing stock preserved)!`;
+            return bi(
+              `Product "${productName}" pricing updated (existing stock preserved)!`,
+              `"${productName}" পণ্যের মূল্য আপডেট হয়েছে (বিদ্যমান স্টক অপরিবর্তিত)!`
+            );
           }
           await addProduct({
             ...basePricingPayload,
@@ -248,7 +265,10 @@ export const SmartPricingCalculatorView: React.FC = () => {
             businessType: (settings.businessType || 'clothing') as BusinessType,
             isActive: true,
           });
-          return `New product "${productName}" added to catalog with calculated fair pricing!`;
+          return bi(
+            `New product "${productName}" added to catalog with calculated fair pricing!`,
+            `ন্যায্য মূল্য হিসাবসহ "${productName}" ক্যাটালগে যুক্ত হয়েছে!`
+          );
         },
       });
       if (result.ok && result.data) {
@@ -263,26 +283,26 @@ export const SmartPricingCalculatorView: React.FC = () => {
   // Printable report sheet
   const handlePrintCostingSheet = () => {
     const res = printFinancialReport(
-      `Product Costing Sheet: ${productName || 'New Item'}`,
-      `Batch ${batchQuantity} pcs · ${qualityTier} grade`,
+      `${bi('Product Costing Sheet', 'পণ্যের ব্যয় বিবরণী')}: ${productName || bi('New Item', 'নতুন পণ্য')}`,
+      `${bi('Batch', 'ব্যাচ')} ${formatNum(batchQuantity)} ${bi('pcs', 'পিস')} · ${tierLabel(qualityTier)} ${bi('grade', 'গ্রেড')}`,
       [
-        { label: '1. Supplier Purchase Price / Piece', value: formatCurrency(costingSheet.unitPurchasePrice, lang) },
-        { label: '2. Direct Landed Costs / Piece (Transport, Loading, Packaging)', value: formatCurrency(costingSheet.landedCostPerUnit - costingSheet.unitPurchasePrice, lang) },
-        { label: 'Landed Cost Per Unit', value: formatCurrency(costingSheet.landedCostPerUnit, lang), highlight: true },
-        { label: '3. Allocated Monthly Shop Overhead / Piece', value: formatCurrency(costingSheet.allocatedOpExPerUnit, lang) },
-        { label: 'Total Unit Cost (Break-Even Floor)', value: formatCurrency(costingSheet.totalUnitCost, lang), highlight: true },
-        { label: '4. Desired Net Profit / Piece', value: formatCurrency(costingSheet.desiredProfitPerUnit, lang) },
-        { label: `5. VAT / Tax (${costingSheet.vatRate}%)`, value: formatCurrency(costingSheet.vatAmount, lang) },
-        { label: 'Recommended Fair Selling Price', value: formatCurrency(costingSheet.recommendedSellingPrice, lang), highlight: true },
-        { label: 'Minimum Safe Selling Price', value: formatCurrency(costingSheet.minSafeSellingPrice, lang) },
-        { label: 'Maximum Safe Discount %', value: `${costingSheet.maxDiscountPercent}%` },
+        { label: bi('1. Supplier Purchase Price / Piece', '১. সরবরাহকারীর ক্রয়মূল্য / পিস'), value: formatMoney(costingSheet.unitPurchasePrice) },
+        { label: bi('2. Direct Landed Costs / Piece (Transport, Loading, Packaging)', '২. প্রত্যক্ষ আনুষঙ্গিক খরচ / পিস (পরিবহন, লোডিং, প্যাকেজিং)'), value: formatMoney(costingSheet.landedCostPerUnit - costingSheet.unitPurchasePrice) },
+        { label: bi('Landed Cost Per Unit', 'প্রতি ইউনিট ল্যান্ডেড খরচ'), value: formatMoney(costingSheet.landedCostPerUnit), highlight: true },
+        { label: bi('3. Allocated Monthly Shop Overhead / Piece', '৩. বণ্টিত মাসিক দোকান ওভারহেড / পিস'), value: formatMoney(costingSheet.allocatedOpExPerUnit) },
+        { label: bi('Total Unit Cost (Break-Even Floor)', 'মোট একক খরচ (ব্রেক-ইভেন)'), value: formatMoney(costingSheet.totalUnitCost), highlight: true },
+        { label: bi('4. Desired Net Profit / Piece', '৪. প্রত্যাশিত নিট মুনাফা / পিস'), value: formatMoney(costingSheet.desiredProfitPerUnit) },
+        { label: `${bi('5. VAT / Tax', '৫. ভ্যাট / কর')} (${formatNum(costingSheet.vatRate)}%)`, value: formatMoney(costingSheet.vatAmount) },
+        { label: bi('Recommended Fair Selling Price', 'প্রস্তাবিত ন্যায্য বিক্রয়মূল্য'), value: formatMoney(costingSheet.recommendedSellingPrice), highlight: true },
+        { label: bi('Minimum Safe Selling Price', 'সর্বনিম্ন নিরাপদ বিক্রয়মূল্য'), value: formatMoney(costingSheet.minSafeSellingPrice) },
+        { label: bi('Maximum Safe Discount %', 'সর্বোচ্চ নিরাপদ ছাড় %'), value: `${formatNum(costingSheet.maxDiscountPercent)}%` },
       ],
       settings
     );
     if (res.opened) {
-      feedback.showInfo('Print dialog opened', 'Follow your browser print prompt to print or save the costing sheet.');
+      feedback.showInfo(bi('Print dialog opened', 'প্রিন্ট ডায়ালগ খোলা হয়েছে'), bi('Follow your browser print prompt to print or save the costing sheet.', 'কস্টিং শীট প্রিন্ট বা সেভ করতে ব্রাউজার প্রিন্ট নির্দেশনা অনুসরণ করুন।'));
     } else if (!res.cancelled && res.error) {
-      feedback.showError('Print failed', res.error, { onRetry: handlePrintCostingSheet });
+      feedback.showError(bi('Print failed', 'প্রিন্ট ব্যর্থ'), res.error, { onRetry: handlePrintCostingSheet });
     }
   };
 
@@ -294,13 +314,16 @@ export const SmartPricingCalculatorView: React.FC = () => {
           <Module2DIcon moduleId="pricing-calculator" size={40} />
           <div className="min-w-0">
             <h1 className="text-lg md:text-xl font-extrabold text-slate-900 tracking-tight flex flex-wrap items-center gap-2">
-              <span>Smart Product Costing &amp; Fair Price Calculator</span>
+              <span>{bi('Smart Product Costing & Fair Price Calculator', 'স্মার্ট পণ্য ব্যয় ও ন্যায্য মূল্য ক্যালকুলেটর')}</span>
               <span className="text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200">
-                Landed Cost + OpEx Allocation
+                {bi('Landed Cost + OpEx Allocation', 'ল্যান্ডেড ব্যয় + পরিচালন ব্যয় বণ্টন')}
               </span>
             </h1>
             <p className="text-xs text-slate-500 mt-0.5">
-              Calculate exact break-even costs, allocate shop overhead, define fair margins, and protect against loss-making sales.
+              {bi(
+                'Calculate exact break-even costs, allocate shop overhead, define fair margins, and protect against loss-making sales.',
+                'সঠিক ব্রেক-ইভেন খরচ, দোকানের ওভারহেড বণ্টন, ন্যায্য মার্জিন নির্ধারণ ও লোকসানে বিক্রয় প্রতিরোধ করুন।'
+              )}
             </p>
           </div>
         </div>
@@ -308,24 +331,24 @@ export const SmartPricingCalculatorView: React.FC = () => {
         <div className="flex flex-wrap items-center gap-2 shrink-0">
           <button
             type="button"
-            title="Print product costing sheet"
-            aria-label="Print Sheet"
+            title={bi('Print product costing sheet', 'পণ্যের কস্টিং শীট প্রিন্ট করুন')}
+            aria-label={bi('Print Sheet', 'শীট প্রিন্ট')}
             onClick={handlePrintCostingSheet}
             className="flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl border border-slate-200 active:scale-95 transition-all cursor-pointer"
           >
             <Printer className="w-4 h-4 text-slate-600" />
-            <span>Print Sheet</span>
+            <span>{bi('Print Sheet', 'শীট প্রিন্ট')}</span>
           </button>
           {isAdmin && (
             <button
               type="button"
-              title="Apply and save calculated pricing to product catalog"
+              title={bi('Apply and save calculated pricing to product catalog', 'হিসাবকৃত মূল্য পণ্য ক্যাটালগে সংরক্ষণ করুন')}
               disabled={isSavingProduct}
               onClick={handleSaveToCatalog}
               className="flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 rounded-xl shadow-sm shadow-emerald-700/20 active:scale-95 transition-all cursor-pointer"
             >
               <Save className="w-4 h-4" />
-              <span>{isSavingProduct ? 'Saving...' : 'Apply & Save to Catalog'}</span>
+              <span>{isSavingProduct ? bi('Saving...', 'সংরক্ষণ হচ্ছে...') : bi('Apply & Save to Catalog', 'প্রয়োগ ও ক্যাটালগে সংরক্ষণ')}</span>
             </button>
           )}
         </div>
@@ -347,17 +370,17 @@ export const SmartPricingCalculatorView: React.FC = () => {
             <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100">
               <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
                 <Package className="w-4 h-4 text-emerald-600" />
-                <span>1. Product Details &amp; Category</span>
+                <span>{bi('1. Product Details & Category', '১. পণ্যের বিবরণ ও ক্যাটাগরি')}</span>
               </h2>
               {products.length > 0 && (
                 <div className="flex flex-wrap items-center gap-1.5 max-w-full">
-                  <span className="text-[11px] text-slate-500">Load Existing:</span>
+                  <span className="text-[11px] text-slate-500">{bi('Load Existing:', 'বিদ্যমান লোড:')}</span>
                   <select
                     value={selectedProductId}
                     onChange={e => handleSelectProduct(e.target.value)}
                     className="max-w-full sm:max-w-[260px] text-xs py-1 px-2.5 bg-slate-50 border border-slate-200 rounded-lg text-slate-800 font-medium focus:outline-none focus:ring-1 focus:ring-emerald-500"
                   >
-                    <option value="">-- New Product Costing --</option>
+                    <option value="">{bi('-- New Product Costing --', '-- নতুন পণ্যের হিসাব --')}</option>
                     {products.map(p => (
                       <option key={p.id} value={p.id}>
                         {p.name} ({p.code})
@@ -370,19 +393,19 @@ export const SmartPricingCalculatorView: React.FC = () => {
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
               <div className="sm:col-span-2">
-                <label className="block font-semibold text-slate-700 mb-1">Product Name *</label>
+                <label className="block font-semibold text-slate-700 mb-1">{bi('Product Name *', 'পণ্যের নাম *')}</label>
                 <input
                   type="text"
                   required
                   value={productName}
                   onChange={e => setProductName(e.target.value)}
-                  placeholder="e.g. Men's Cotton Formal Shirt / Slim Fit Pant"
+                  placeholder={bi("e.g. Men's Cotton Formal Shirt / Slim Fit Pant", 'যেমন: মেনস কটন ফরমাল শার্ট / স্লিম ফিট প্যান্ট')}
                   className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-medium text-slate-900 focus:outline-none focus:ring-1 focus:ring-emerald-500"
                 />
               </div>
 
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">Product Category *</label>
+                <label className="block font-semibold text-slate-700 mb-1">{bi('Product Category *', 'পণ্যের ক্যাটাগরি *')}</label>
                 <select
                   value={productCategory}
                   onChange={e => setProductCategory(e.target.value)}
@@ -395,7 +418,7 @@ export const SmartPricingCalculatorView: React.FC = () => {
               </div>
 
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">SKU / Code</label>
+                <label className="block font-semibold text-slate-700 mb-1">{bi('SKU / Code', 'SKU / কোড')}</label>
                 <input
                   type="text"
                   value={productSku}
@@ -406,21 +429,21 @@ export const SmartPricingCalculatorView: React.FC = () => {
               </div>
 
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">Fabric &amp; Quality Tier</label>
+                <label className="block font-semibold text-slate-700 mb-1">{bi('Fabric & Quality Tier', 'কাপড় ও মানের ধাপ')}</label>
                 <select
                   value={qualityTier}
                   onChange={e => setQualityTier(e.target.value as QualityTier)}
                   className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-medium text-slate-800 capitalize focus:outline-none focus:ring-1 focus:ring-emerald-500"
                 >
-                  <option value="economy">Economy (Budget)</option>
-                  <option value="standard">Standard (Retail Quality)</option>
-                  <option value="premium">Premium (Export Grade)</option>
-                  <option value="luxury">Luxury / Exclusive Boutique</option>
+                  <option value="economy">{bi('Economy (Budget)', 'ইকোনমি (সাশ্রয়ী)')}</option>
+                  <option value="standard">{bi('Standard (Retail Quality)', 'স্ট্যান্ডার্ড (খুচরা মান)')}</option>
+                  <option value="premium">{bi('Premium (Export Grade)', 'প্রিমিয়াম (এক্সপোর্ট মান)')}</option>
+                  <option value="luxury">{bi('Luxury / Exclusive Boutique', 'লাক্সারি / এক্সক্লুসিভ বুটিক')}</option>
                 </select>
               </div>
 
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">Batch Purchase Quantity (Pcs) *</label>
+                <label className="block font-semibold text-slate-700 mb-1">{bi('Batch Purchase Quantity (Pcs) *', 'ব্যাচ ক্রয় পরিমাণ (পিস) *')}</label>
                 <input
                   type="number"
                   min="1"
@@ -439,21 +462,21 @@ export const SmartPricingCalculatorView: React.FC = () => {
               <div>
                 <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
                   <Truck className="w-4 h-4 text-emerald-600" />
-                  <span>2. Purchase Batch &amp; Direct Landed Costs</span>
+                  <span>{bi('2. Purchase Batch & Direct Landed Costs', '২. ক্রয় ব্যাচ ও প্রত্যক্ষ আনুষঙ্গিক খরচ')}</span>
                 </h2>
                 <p className="text-[11px] text-slate-500 mt-0.5">
-                  Direct costs incurred specifically to bring this batch to the store.
+                  {bi('Direct costs incurred specifically to bring this batch to the store.', 'এই ব্যাচটি দোকানে আনতে সরাসরি হওয়া খরচসমূহ।')}
                 </p>
               </div>
               <span className="text-xs font-mono font-bold text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-lg border border-emerald-200">
-                Landed: ৳{costingSheet.landedCostPerUnit.toFixed(1)}/pc
+                {bi('Landed', 'ল্যান্ডেড')}: {formatMoney(costingSheet.landedCostPerUnit)}/{bi('pc', 'পিস')}
               </span>
             </div>
 
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
               <div className="col-span-2">
                 <label className="block font-semibold text-slate-700 mb-1">
-                  Supplier Purchase Price Per Piece (৳) *
+                  {bi('Supplier Purchase Price Per Piece (৳) *', 'প্রতি পিস সরবরাহকারীর ক্রয়মূল্য (৳) *')}
                 </label>
                 <div className="relative">
                   <span className="absolute left-3 top-2.5 text-slate-400 font-bold">৳</span>
@@ -467,12 +490,12 @@ export const SmartPricingCalculatorView: React.FC = () => {
                   />
                 </div>
                 <span className="text-[10px] text-slate-500 mt-0.5 block">
-                  Base invoice: ৳{(batchQuantity * unitPurchasePrice).toLocaleString()} total
+                  {bi('Base invoice', 'মূল চালান')}: {formatMoney(batchQuantity * unitPurchasePrice)} {bi('total', 'মোট')}
                 </span>
               </div>
 
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">Batch Transport (৳)</label>
+                <label className="block font-semibold text-slate-700 mb-1">{bi('Batch Transport (৳)', 'পরিবহন খরচ (৳)')}</label>
                 <input
                   type="number"
                   min="0"
@@ -482,12 +505,12 @@ export const SmartPricingCalculatorView: React.FC = () => {
                   className="w-full p-2 bg-slate-50 border border-slate-200 rounded-xl font-mono-num text-slate-900 focus:outline-none focus:ring-1 focus:ring-emerald-500"
                 />
                 <span className="text-[10px] text-slate-400 block mt-0.5">
-                  ৳{(Number(transportCost) / batchQuantity).toFixed(1)}/pc
+                  {formatMoney(Number(transportCost) / batchQuantity)}/{bi('pc', 'পিস')}
                 </span>
               </div>
 
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">Loading/Unloading (৳)</label>
+                <label className="block font-semibold text-slate-700 mb-1">{bi('Loading/Unloading (৳)', 'লোডিং/আনলোডিং (৳)')}</label>
                 <input
                   type="number"
                   min="0"
@@ -497,12 +520,12 @@ export const SmartPricingCalculatorView: React.FC = () => {
                   className="w-full p-2 bg-slate-50 border border-slate-200 rounded-xl font-mono-num text-slate-900 focus:outline-none focus:ring-1 focus:ring-emerald-500"
                 />
                 <span className="text-[10px] text-slate-400 block mt-0.5">
-                  ৳{(Number(loadingCost) / batchQuantity).toFixed(1)}/pc
+                  {formatMoney(Number(loadingCost) / batchQuantity)}/{bi('pc', 'পিস')}
                 </span>
               </div>
 
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">Poly / Tags / Packaging (৳)</label>
+                <label className="block font-semibold text-slate-700 mb-1">{bi('Poly / Tags / Packaging (৳)', 'পলি / ট্যাগ / প্যাকেজিং (৳)')}</label>
                 <input
                   type="number"
                   min="0"
@@ -512,12 +535,12 @@ export const SmartPricingCalculatorView: React.FC = () => {
                   className="w-full p-2 bg-slate-50 border border-slate-200 rounded-xl font-mono-num text-slate-900 focus:outline-none focus:ring-1 focus:ring-emerald-500"
                 />
                 <span className="text-[10px] text-slate-400 block mt-0.5">
-                  ৳{(Number(packagingCost) / batchQuantity).toFixed(1)}/pc
+                  {formatMoney(Number(packagingCost) / batchQuantity)}/{bi('pc', 'পিস')}
                 </span>
               </div>
 
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">Other Direct Costs (৳)</label>
+                <label className="block font-semibold text-slate-700 mb-1">{bi('Other Direct Costs (৳)', 'অন্যান্য প্রত্যক্ষ খরচ (৳)')}</label>
                 <input
                   type="number"
                   min="0"
@@ -527,21 +550,21 @@ export const SmartPricingCalculatorView: React.FC = () => {
                   className="w-full p-2 bg-slate-50 border border-slate-200 rounded-xl font-mono-num text-slate-900 focus:outline-none focus:ring-1 focus:ring-emerald-500"
                 />
                 <span className="text-[10px] text-slate-400 block mt-0.5">
-                  ৳{(Number(otherCost) / batchQuantity).toFixed(1)}/pc
+                  {formatMoney(Number(otherCost) / batchQuantity)}/{bi('pc', 'পিস')}
                 </span>
               </div>
 
               <div className="col-span-2 sm:col-span-4 p-3 bg-slate-50 border border-slate-200 rounded-xl flex items-center justify-between text-xs">
                 <div className="space-y-0.5">
-                  <span className="font-semibold text-slate-800">Landed Cost Calculation:</span>
+                  <span className="font-semibold text-slate-800">{bi('Landed Cost Calculation:', 'ল্যান্ডেড ব্যয় হিসাব:')}</span>
                   <p className="text-[11px] text-slate-500">
-                    Base: ৳{(batchQuantity * unitPurchasePrice).toLocaleString()} + Direct Costs: ৳{costingSheet.totalDirectCosts.toLocaleString()} = ৳{costingSheet.landedCost.toLocaleString()} Total
+                    {bi('Base', 'মূল')}: {formatMoney(batchQuantity * unitPurchasePrice)} + {bi('Direct Costs', 'প্রত্যক্ষ খরচ')}: {formatMoney(costingSheet.totalDirectCosts)} = {formatMoney(costingSheet.landedCost)} {bi('Total', 'মোট')}
                   </p>
                 </div>
                 <div className="text-right">
-                  <span className="text-[10px] uppercase font-bold text-slate-400 block">Landed Cost / Piece</span>
+                  <span className="text-[10px] uppercase font-bold text-slate-400 block">{bi('Landed Cost / Piece', 'ল্যান্ডেড ব্যয় / পিস')}</span>
                   <span className="text-base font-extrabold text-emerald-800 font-mono-num">
-                    ৳{costingSheet.landedCostPerUnit.toFixed(2)}
+                    {formatMoney(costingSheet.landedCostPerUnit)}
                   </span>
                 </div>
               </div>
@@ -554,10 +577,13 @@ export const SmartPricingCalculatorView: React.FC = () => {
               <div>
                 <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
                   <Building className="w-4 h-4 text-emerald-600" />
-                  <span>3. Monthly Operating Overhead Allocation</span>
+                  <span>{bi('3. Monthly Operating Overhead Allocation', '৩. মাসিক পরিচালন ওভারহেড বণ্টন')}</span>
                 </h2>
                 <p className="text-[11px] text-slate-500 mt-0.5">
-                  Covers rent, electricity, staff salary &amp; utilities without double-counting direct purchase costs.
+                  {bi(
+                    'Covers rent, electricity, staff salary & utilities without double-counting direct purchase costs.',
+                    'দোকান ভাড়া, বিদ্যুৎ, কর্মচারী বেতন ও ইউটিলিটি খরচ দ্বিগুণ গণনা ছাড়াই বণ্টন করে।'
+                  )}
                 </p>
               </div>
               <button
@@ -565,7 +591,7 @@ export const SmartPricingCalculatorView: React.FC = () => {
                 onClick={() => setShowBudgetEditor(prev => !prev)}
                 className="text-xs font-semibold text-emerald-700 hover:text-emerald-800 underline cursor-pointer"
               >
-                {showBudgetEditor ? 'Hide Budget Details' : 'Edit Monthly Budget'}
+                {showBudgetEditor ? bi('Hide Budget Details', 'বাজেট লুকান') : bi('Edit Monthly Budget', 'মাসিক বাজেট সম্পাদনা')}
               </button>
             </div>
 
@@ -580,11 +606,11 @@ export const SmartPricingCalculatorView: React.FC = () => {
                 }`}
               >
                 <div className="flex items-center justify-between font-bold text-slate-900 mb-1">
-                  <span>Units Sold Model</span>
+                  <span>{bi('Units Sold Model', 'বিক্রিত ইউনিট মডেল')}</span>
                   {allocationMethod === 'units_sold' && <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />}
                 </div>
                 <p className="text-[11px] text-slate-500">
-                  Total OpEx ÷ Expected monthly units sold.
+                  {bi('Total OpEx ÷ Expected monthly units sold.', 'মোট পরিচালন খরচ ÷ মাসিক প্রত্যাশিত বিক্রয়।')}
                 </p>
               </div>
 
@@ -597,11 +623,11 @@ export const SmartPricingCalculatorView: React.FC = () => {
                 }`}
               >
                 <div className="flex items-center justify-between font-bold text-slate-900 mb-1">
-                  <span>Revenue % Model</span>
+                  <span>{bi('Revenue % Model', 'আয়ের % মডেল')}</span>
                   {allocationMethod === 'revenue_percent' && <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />}
                 </div>
                 <p className="text-[11px] text-slate-500">
-                  Overhead as percentage of monthly turnover.
+                  {bi('Overhead as percentage of monthly turnover.', 'মাসিক আয়ের শতাংশ হিসাবে ওভারহেড।')}
                 </p>
               </div>
 
@@ -614,11 +640,11 @@ export const SmartPricingCalculatorView: React.FC = () => {
                 }`}
               >
                 <div className="flex items-center justify-between font-bold text-slate-900 mb-1">
-                  <span>Manual Fixed (৳/pc)</span>
+                  <span>{bi('Manual Fixed (৳/pc)', 'নির্দিষ্ট হার (৳/পিস)')}</span>
                   {allocationMethod === 'manual' && <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />}
                 </div>
                 <p className="text-[11px] text-slate-500">
-                  Enter an explicit overhead allocation per item.
+                  {bi('Enter an explicit overhead allocation per item.', 'প্রতি পণ্যের জন্য নির্দিষ্ট ওভারহেড লিখুন।')}
                 </p>
               </div>
             </div>
@@ -627,7 +653,7 @@ export const SmartPricingCalculatorView: React.FC = () => {
             {allocationMethod === 'manual' && (
               <div className="p-3 bg-amber-50/80 border border-amber-200 rounded-xl text-xs space-y-2">
                 <label className="block font-bold text-amber-900">
-                  Manual Operating Expense Allocated Per Unit (৳)
+                  {bi('Manual Operating Expense Allocated Per Unit (৳)', 'প্রতি ইউনিট বণ্টিত পরিচালন খরচ (৳)')}
                 </label>
                 <input
                   type="number"
@@ -637,7 +663,7 @@ export const SmartPricingCalculatorView: React.FC = () => {
                   className="w-36 p-2 bg-white border border-amber-300 rounded-lg font-mono-num font-bold text-slate-900"
                 />
                 <p className="text-[11px] text-amber-800">
-                  This fixed amount covers general shop rent, electric bills, and staff overhead per piece.
+                  {bi('This fixed amount covers general shop rent, electric bills, and staff overhead per piece.', 'এই নির্দিষ্ট পরিমাণ দোকানের ভাড়া, বিদ্যুৎ বিল ও কর্মচারী খরচ প্রতি পিসে যুক্ত করে।')}
                 </p>
               </div>
             )}
@@ -646,25 +672,26 @@ export const SmartPricingCalculatorView: React.FC = () => {
             {showBudgetEditor && (
               <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-3 text-xs">
                 <div className="flex items-center justify-between border-b pb-2">
-                  <span className="font-bold text-slate-800">Shop Monthly Budget Inputs</span>
+                  <span className="font-bold text-slate-800">{bi('Shop Monthly Budget Inputs', 'দোকানের মাসিক বাজেট তথ্য')}</span>
                   <span className="text-[11px] font-mono font-bold text-emerald-700">
-                    Total: ৳
-                    {(
+                    {bi('Total', 'মোট')}:{' '}
+                    {formatMoney(
                       monthlyBudget.shopRent +
-                      monthlyBudget.electricity +
-                      monthlyBudget.staffSalaries +
-                      monthlyBudget.internetAndMobile +
-                      monthlyBudget.transportGeneral +
-                      monthlyBudget.packagingGeneral +
-                      monthlyBudget.maintenance +
-                      monthlyBudget.otherExpenses
-                    ).toLocaleString()}/month
+                        monthlyBudget.electricity +
+                        monthlyBudget.staffSalaries +
+                        monthlyBudget.internetAndMobile +
+                        monthlyBudget.transportGeneral +
+                        monthlyBudget.packagingGeneral +
+                        monthlyBudget.maintenance +
+                        monthlyBudget.otherExpenses
+                    )}
+                    /{bi('month', 'মাস')}
                   </span>
                 </div>
 
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                   <div>
-                    <label className="text-[10px] text-slate-500 block mb-0.5">Shop Rent (৳)</label>
+                    <label className="text-[10px] text-slate-500 block mb-0.5">{bi('Shop Rent (৳)', 'দোকান ভাড়া (৳)')}</label>
                     <input
                       type="number"
                       value={monthlyBudget.shopRent}
@@ -673,7 +700,7 @@ export const SmartPricingCalculatorView: React.FC = () => {
                     />
                   </div>
                   <div>
-                    <label className="text-[10px] text-slate-500 block mb-0.5">Electricity (৳)</label>
+                    <label className="text-[10px] text-slate-500 block mb-0.5">{bi('Electricity (৳)', 'বিদ্যুৎ বিল (৳)')}</label>
                     <input
                       type="number"
                       value={monthlyBudget.electricity}
@@ -682,7 +709,7 @@ export const SmartPricingCalculatorView: React.FC = () => {
                     />
                   </div>
                   <div>
-                    <label className="text-[10px] text-slate-500 block mb-0.5">Staff Salaries (৳)</label>
+                    <label className="text-[10px] text-slate-500 block mb-0.5">{bi('Staff Salaries (৳)', 'কর্মচারী বেতন (৳)')}</label>
                     <input
                       type="number"
                       value={monthlyBudget.staffSalaries}
@@ -691,7 +718,7 @@ export const SmartPricingCalculatorView: React.FC = () => {
                     />
                   </div>
                   <div>
-                    <label className="text-[10px] text-slate-500 block mb-0.5">Internet &amp; Phone (৳)</label>
+                    <label className="text-[10px] text-slate-500 block mb-0.5">{bi('Internet & Phone (৳)', 'ইন্টারনেট ও ফোন (৳)')}</label>
                     <input
                       type="number"
                       value={monthlyBudget.internetAndMobile}
@@ -700,7 +727,7 @@ export const SmartPricingCalculatorView: React.FC = () => {
                     />
                   </div>
                   <div>
-                    <label className="text-[10px] text-slate-500 block mb-0.5">Maintenance (৳)</label>
+                    <label className="text-[10px] text-slate-500 block mb-0.5">{bi('Maintenance (৳)', 'রক্ষণাবেক্ষণ (৳)')}</label>
                     <input
                       type="number"
                       value={monthlyBudget.maintenance}
@@ -709,7 +736,7 @@ export const SmartPricingCalculatorView: React.FC = () => {
                     />
                   </div>
                   <div>
-                    <label className="text-[10px] text-slate-500 block mb-0.5">Other OpEx (৳)</label>
+                    <label className="text-[10px] text-slate-500 block mb-0.5">{bi('Other OpEx (৳)', 'অন্যান্য পরিচালন খরচ (৳)')}</label>
                     <input
                       type="number"
                       value={monthlyBudget.otherExpenses}
@@ -718,7 +745,7 @@ export const SmartPricingCalculatorView: React.FC = () => {
                     />
                   </div>
                   <div className="col-span-2">
-                    <label className="text-[10px] text-slate-500 block mb-0.5">Expected Monthly Units Sold</label>
+                    <label className="text-[10px] text-slate-500 block mb-0.5">{bi('Expected Monthly Units Sold', 'প্রত্যাশিত মাসিক বিক্রিত ইউনিট')}</label>
                     <input
                       type="number"
                       value={monthlyBudget.expectedMonthlyUnitsSold}
@@ -734,11 +761,11 @@ export const SmartPricingCalculatorView: React.FC = () => {
               <div className="flex items-center gap-2">
                 <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
                 <span className="text-slate-700">
-                  Allocated Shop Overhead: <strong>৳{costingSheet.allocatedOpExPerUnit.toFixed(2)}/piece</strong>
+                  {bi('Allocated Shop Overhead', 'বণ্টিত দোকান ওভারহেড')}: <strong>{formatMoney(costingSheet.allocatedOpExPerUnit)}/{bi('piece', 'পিস')}</strong>
                 </span>
               </div>
               <span className="text-[11px] text-emerald-800 font-medium">
-                Zero Double-Counting
+                {bi('Zero Double-Counting', 'দ্বিগুণ হিসাব মুক্ত')}
               </span>
             </div>
           </div>
@@ -748,30 +775,30 @@ export const SmartPricingCalculatorView: React.FC = () => {
             <div className="pb-2 border-b border-slate-100">
               <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
                 <Coins className="w-4 h-4 text-emerald-600" />
-                <span>4. Desired Profit Strategy &amp; Selling Fees</span>
+                <span>{bi('4. Desired Profit Strategy & Selling Fees', '৪. প্রত্যাশিত মুনাফা কৌশল ও বিক্রয় ফি')}</span>
               </h2>
               <p className="text-[11px] text-slate-500 mt-0.5">
-                Set fair profit without confusing Markup % with true Profit Margin %.
+                {bi('Set fair profit without confusing Markup % with true Profit Margin %.', 'মার্কআপ % এবং প্রকৃত মুনাফা মার্জিন %-এর বিভ্রান্তি ছাড়াই ন্যায্য লাভ নির্ধারণ করুন।')}
               </p>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">Profit Mode</label>
+                <label className="block font-semibold text-slate-700 mb-1">{bi('Profit Mode', 'মুনাফার ধরন')}</label>
                 <select
                   value={profitMethod}
                   onChange={e => setProfitMethod(e.target.value as any)}
                   className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-medium text-slate-900 focus:outline-none focus:ring-1 focus:ring-emerald-500"
                 >
-                  <option value="margin_percentage">Profit Margin % on Price</option>
-                  <option value="markup_percentage">Markup % on Total Cost</option>
-                  <option value="fixed_amount">Fixed Profit (৳ / piece)</option>
+                  <option value="margin_percentage">{bi('Profit Margin % on Price', 'বিক্রয়মূল্যে মুনাফা মার্জিন %')}</option>
+                  <option value="markup_percentage">{bi('Markup % on Total Cost', 'মোট খরচের উপর মার্কআপ %')}</option>
+                  <option value="fixed_amount">{bi('Fixed Profit (৳ / piece)', 'নির্দিষ্ট মুনাফা (৳ / পিস)')}</option>
                 </select>
               </div>
 
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">
-                  {profitMethod === 'fixed_amount' ? 'Profit Amount (৳)' : 'Profit Rate (%)'}
+                  {profitMethod === 'fixed_amount' ? bi('Profit Amount (৳)', 'মুনাফার পরিমাণ (৳)') : bi('Profit Rate (%)', 'মুনাফার হার (%)')}
                 </label>
                 <div className="relative">
                   <span className="absolute left-3 top-2.5 text-slate-400 font-bold">
@@ -789,7 +816,7 @@ export const SmartPricingCalculatorView: React.FC = () => {
               </div>
 
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">VAT / Tax Rate (%)</label>
+                <label className="block font-semibold text-slate-700 mb-1">{bi('VAT / Tax Rate (%)', 'ভ্যাট / করের হার (%)')}</label>
                 <input
                   type="number"
                   min="0"
@@ -806,19 +833,19 @@ export const SmartPricingCalculatorView: React.FC = () => {
             <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-600 space-y-1">
               <div className="flex items-center gap-1.5 font-bold text-slate-800">
                 <Info className="w-3.5 h-3.5 text-blue-600" />
-                <span>Pricing Formula In Use:</span>
+                <span>{bi('Pricing Formula In Use:', 'ব্যবহৃত মূল্য সূত্র:')}</span>
               </div>
               {profitMethod === 'margin_percentage' ? (
                 <p className="text-[11px] font-mono text-emerald-800 bg-white p-1.5 rounded border border-slate-200">
-                  Selling Price = Total Unit Cost (৳{costingSheet.totalUnitCost}) ÷ (1 - {profitValue}%) = ৳{costingSheet.preTaxSellingPrice}
+                  {bi('Selling Price', 'বিক্রয়মূল্য')} = {bi('Total Unit Cost', 'মোট একক খরচ')} ({formatMoney(costingSheet.totalUnitCost)}) ÷ (1 - {formatNum(profitValue)}%) = {formatMoney(costingSheet.preTaxSellingPrice)}
                 </p>
               ) : profitMethod === 'markup_percentage' ? (
                 <p className="text-[11px] font-mono text-emerald-800 bg-white p-1.5 rounded border border-slate-200">
-                  Selling Price = Total Unit Cost (৳{costingSheet.totalUnitCost}) × (1 + {profitValue}%) = ৳{costingSheet.preTaxSellingPrice}
+                  {bi('Selling Price', 'বিক্রয়মূল্য')} = {bi('Total Unit Cost', 'মোট একক খরচ')} ({formatMoney(costingSheet.totalUnitCost)}) × (1 + {formatNum(profitValue)}%) = {formatMoney(costingSheet.preTaxSellingPrice)}
                 </p>
               ) : (
                 <p className="text-[11px] font-mono text-emerald-800 bg-white p-1.5 rounded border border-slate-200">
-                  Selling Price = Total Unit Cost (৳{costingSheet.totalUnitCost}) + Desired Profit (৳{profitValue}) = ৳{costingSheet.preTaxSellingPrice}
+                  {bi('Selling Price', 'বিক্রয়মূল্য')} = {bi('Total Unit Cost', 'মোট একক খরচ')} ({formatMoney(costingSheet.totalUnitCost)}) + {bi('Desired Profit', 'প্রত্যাশিত মুনাফা')} ({formatMoney(profitValue)}) = {formatMoney(costingSheet.preTaxSellingPrice)}
                 </p>
               )}
             </div>
@@ -829,48 +856,48 @@ export const SmartPricingCalculatorView: React.FC = () => {
             <div className="pb-2 border-b border-slate-100">
               <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
                 <Scale className="w-4 h-4 text-emerald-600" />
-                <span>5. Local Market &amp; Competitor Comparison</span>
+                <span>{bi('5. Local Market & Competitor Comparison', '৫. স্থানীয় বাজার ও প্রতিযোগী তুলনা')}</span>
               </h2>
               <p className="text-[11px] text-slate-500 mt-0.5">
-                Benchmark against local market and test your own planned selling price.
+                {bi('Benchmark against local market and test your own planned selling price.', 'স্থানীয় বাজারের সাথে তুলনা করুন এবং আপনার পরিকল্পিত বিক্রয়মূল্য যাচাই করুন।')}
               </p>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">Local Market Price (৳)</label>
+                <label className="block font-semibold text-slate-700 mb-1">{bi('Local Market Price (৳)', 'স্থানীয় বাজার মূল্য (৳)')}</label>
                 <input
                   type="number"
                   min="0"
                   value={localMarketPrice}
                   onChange={e => setLocalMarketPrice(e.target.value === '' ? '' : Number(e.target.value))}
-                  placeholder="e.g. 750"
+                  placeholder={bi('e.g. 750', 'যেমন: ৭৫০')}
                   className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-mono-num text-slate-900 focus:outline-none focus:ring-1 focus:ring-emerald-500"
                 />
               </div>
 
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">Competitor Price (৳)</label>
+                <label className="block font-semibold text-slate-700 mb-1">{bi('Competitor Price (৳)', 'প্রতিযোগী মূল্য (৳)')}</label>
                 <input
                   type="number"
                   min="0"
                   value={competitorPrice}
                   onChange={e => setCompetitorPrice(e.target.value === '' ? '' : Number(e.target.value))}
-                  placeholder="e.g. 800"
+                  placeholder={bi('e.g. 800', 'যেমন: ৮০০')}
                   className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-mono-num text-slate-900 focus:outline-none focus:ring-1 focus:ring-emerald-500"
                 />
               </div>
 
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">
-                  Your Planned Price (৳) <span className="text-slate-400 font-normal">(Optional Override)</span>
+                  {bi('Your Planned Price (৳)', 'আপনার পরিকল্পিত মূল্য (৳)')} <span className="text-slate-400 font-normal">({bi('Optional Override', 'ঐচ্ছিক')})</span>
                 </label>
                 <input
                   type="number"
                   min="0"
                   value={plannedSellingPrice}
                   onChange={e => setPlannedSellingPrice(e.target.value === '' ? '' : Number(e.target.value))}
-                  placeholder={`Recommended: ৳${costingSheet.recommendedSellingPrice}`}
+                  placeholder={`${bi('Recommended', 'প্রস্তাবিত')}: ${formatMoney(costingSheet.recommendedSellingPrice)}`}
                   className={`w-full p-2.5 border rounded-xl font-mono-num font-bold text-sm focus:outline-none ${
                     comparison.isLossMaking
                       ? 'bg-rose-50 border-rose-300 text-rose-800'
@@ -897,7 +924,7 @@ export const SmartPricingCalculatorView: React.FC = () => {
               )}
               <div className="space-y-1">
                 <span className="font-bold block">
-                  {comparison.isLossMaking ? 'LOSS-MAKING SALE WARNING' : 'Market Competitiveness Analysis'}
+                  {comparison.isLossMaking ? bi('LOSS-MAKING SALE WARNING', 'লোকসানে বিক্রয়ের সতর্কতা') : bi('Market Competitiveness Analysis', 'বাজার প্রতিযোগিতা বিশ্লেষণ')}
                 </span>
                 <p className="text-[11px] leading-relaxed">{comparison.summary}</p>
               </div>
@@ -911,85 +938,88 @@ export const SmartPricingCalculatorView: React.FC = () => {
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <div>
                 <span className="text-[10px] uppercase font-bold tracking-wider text-slate-400 block">
-                  Fair Price Breakdown
+                  {bi('Fair Price Breakdown', 'ন্যায্য মূল্য বিশ্লেষণ')}
                 </span>
                 <h3 className="text-base font-extrabold text-slate-900 truncate">
-                  {productName || 'Costing Sheet'}
+                  {productName || bi('Costing Sheet', 'কস্টিং শীট')}
                 </h3>
               </div>
               <span className="px-2.5 py-1 rounded-full text-xs font-bold capitalize bg-slate-100 text-slate-800 border border-slate-200">
-                {qualityTier} Grade
+                {tierLabel(qualityTier)} {bi('Grade', 'গ্রেড')}
               </span>
             </div>
 
             {/* Recommended Selling Price Hero Card */}
             <div className="p-5 rounded-2xl bg-gradient-to-br from-emerald-600 to-teal-700 text-white shadow-lg shadow-emerald-700/20 text-center space-y-1">
               <span className="text-[11px] uppercase tracking-wider text-emerald-100 font-semibold block">
-                Recommended Fair Selling Price
+                {bi('Recommended Fair Selling Price', 'প্রস্তাবিত ন্যায্য বিক্রয়মূল্য')}
               </span>
               <div className="text-3xl sm:text-4xl font-extrabold font-mono-num tracking-tight">
-                ৳{costingSheet.recommendedSellingPrice}
+                {formatMoney(costingSheet.recommendedSellingPrice)}
               </div>
               <span className="text-xs text-emerald-100/90 block">
-                Includes all landed costs, shop rent/salary overhead + {profitValue}% desired profit
+                {bi(
+                  `Includes all landed costs, shop rent/salary overhead + ${profitValue}% desired profit`,
+                  `সকল ল্যান্ডেড ব্যয়, দোকানের ভাড়া/বেতন ওভারহেড + ${formatNum(profitValue)}% প্রত্যাশিত মুনাফা অন্তর্ভুক্ত`
+                )}
               </span>
             </div>
 
             {/* Cost Breakdown Waterfall */}
             <div className="space-y-2.5 text-xs">
               <div className="flex justify-between py-1.5 border-b border-slate-100 text-slate-600">
-                <span>1. Supplier Base Purchase Cost:</span>
+                <span>{bi('1. Supplier Base Purchase Cost:', '১. সরবরাহকারীর মূল ক্রয়মূল্য:')}</span>
                 <span className="font-mono-num font-semibold text-slate-800">
-                  ৳{costingSheet.unitPurchasePrice.toFixed(2)}
+                  {formatMoney(costingSheet.unitPurchasePrice)}
                 </span>
               </div>
 
               <div className="flex justify-between py-1.5 border-b border-slate-100 text-slate-600">
-                <span>2. Direct Costs (Transport/Loading/Tags):</span>
+                <span>{bi('2. Direct Costs (Transport/Loading/Tags):', '২. প্রত্যক্ষ খরচ (পরিবহন/লোডিং/ট্যাগ):')}</span>
                 <span className="font-mono-num font-semibold text-slate-800">
-                  +৳{(costingSheet.landedCostPerUnit - costingSheet.unitPurchasePrice).toFixed(2)}
+                  +{formatMoney(costingSheet.landedCostPerUnit - costingSheet.unitPurchasePrice)}
                 </span>
               </div>
 
               <div className="flex justify-between py-2 bg-slate-50 px-2.5 rounded-lg text-slate-800 font-semibold">
-                <span>Landed Cost Per Unit:</span>
+                <span>{bi('Landed Cost Per Unit:', 'প্রতি ইউনিট ল্যান্ডেড ব্যয়:')}</span>
                 <span className="font-mono-num text-emerald-800">
-                  ৳{costingSheet.landedCostPerUnit.toFixed(2)}
+                  {formatMoney(costingSheet.landedCostPerUnit)}
                 </span>
               </div>
 
               <div className="flex justify-between py-1.5 border-b border-slate-100 text-slate-600">
-                <span>3. Allocated Monthly Shop Overhead:</span>
+                <span>{bi('3. Allocated Monthly Shop Overhead:', '৩. বণ্টিত মাসিক দোকান ওভারহেড:')}</span>
                 <span className="font-mono-num font-semibold text-slate-800">
-                  +৳{costingSheet.allocatedOpExPerUnit.toFixed(2)}
+                  +{formatMoney(costingSheet.allocatedOpExPerUnit)}
                 </span>
               </div>
 
               {/* Total Unit Cost (Break-even) */}
               <div className="flex justify-between py-2.5 bg-amber-50/80 border border-amber-200 px-3 rounded-xl text-amber-900 font-bold">
                 <div>
-                  <span className="block">Total Unit Cost (Break-even):</span>
+                  <span className="block">{bi('Total Unit Cost (Break-even):', 'মোট একক খরচ (ব্রেক-ইভেন):')}</span>
                   <span className="text-[10px] text-amber-700 font-normal">
-                    Minimum safe floor. Selling below this causes a loss.
+                    {bi('Minimum safe floor. Selling below this causes a loss.', 'সর্বনিম্ন নিরাপদ সীমা। এর নিচে বিক্রি করলে লোকসান হবে।')}
                   </span>
                 </div>
                 <span className="text-sm font-mono-num text-amber-950">
-                  ৳{costingSheet.totalUnitCost.toFixed(2)}
+                  {formatMoney(costingSheet.totalUnitCost)}
                 </span>
               </div>
 
               <div className="flex justify-between py-1.5 border-b border-slate-100 text-emerald-700 font-medium">
-                <span>4. Desired Net Profit / Piece:</span>
+                <span>{bi('4. Desired Net Profit / Piece:', '৪. প্রত্যাশিত নিট মুনাফা / পিস:')}</span>
                 <span className="font-mono-num font-bold">
-                  +৳{costingSheet.desiredProfitPerUnit.toFixed(2)}
+                  +{formatMoney(costingSheet.desiredProfitPerUnit)}
                 </span>
               </div>
 
               {costingSheet.vatAmount > 0 && (
                 <div className="flex justify-between py-1.5 border-b border-slate-100 text-slate-600">
-                  <span>5. VAT / Tax ({costingSheet.vatRate}%):</span>
+                  <span>{bi('5. VAT / Tax', '৫. ভ্যাট / কর')} ({formatNum(costingSheet.vatRate)}%):</span>
                   <span className="font-mono-num">
-                    +৳{costingSheet.vatAmount.toFixed(2)}
+                    +{formatMoney(costingSheet.vatAmount)}
                   </span>
                 </div>
               )}
@@ -1000,18 +1030,21 @@ export const SmartPricingCalculatorView: React.FC = () => {
               <div className="flex items-center justify-between font-bold text-slate-900">
                 <span className="flex items-center gap-1.5">
                   <ShieldCheck className="w-4 h-4 text-emerald-600" />
-                  <span>Discount Protection Threshold</span>
+                  <span>{bi('Discount Protection Threshold', 'ছাড় সুরক্ষা সীমা')}</span>
                 </span>
                 <span className="font-mono-num text-rose-700 font-bold">
-                  Max: {costingSheet.maxDiscountPercent}%
+                  {bi('Max', 'সর্বোচ্চ')}: {formatNum(costingSheet.maxDiscountPercent)}%
                 </span>
               </div>
               <div className="flex justify-between text-[11px] text-slate-500">
-                <span>Minimum Safe Selling Price:</span>
-                <strong className="text-slate-800 font-mono-num">৳{costingSheet.minSafeSellingPrice}</strong>
+                <span>{bi('Minimum Safe Selling Price:', 'সর্বনিম্ন নিরাপদ বিক্রয়মূল্য:')}</span>
+                <strong className="text-slate-800 font-mono-num">{formatMoney(costingSheet.minSafeSellingPrice)}</strong>
               </div>
               <p className="text-[10px] text-slate-500 leading-tight">
-                Staff and sellers cannot offer discounts that reduce the price below <strong>৳{costingSheet.minSafeSellingPrice}</strong> without Admin approval.
+                {bi(
+                  `Staff and sellers cannot offer discounts that reduce the price below ৳${costingSheet.minSafeSellingPrice} without Admin approval.`,
+                  `অ্যাডমিনের অনুমোদন ছাড়া কর্মীরা ${formatMoney(costingSheet.minSafeSellingPrice)}-এর নিচে দাম কমিয়ে ছাড় দিতে পারবেন না।`
+                )}
               </p>
             </div>
 
@@ -1025,7 +1058,7 @@ export const SmartPricingCalculatorView: React.FC = () => {
                   className="w-full py-3 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 active:scale-[0.98] text-white rounded-xl text-xs sm:text-sm font-bold shadow-md shadow-emerald-700/20 transition-all cursor-pointer flex items-center justify-center gap-2"
                 >
                   <Save className="w-4 h-4" />
-                  <span>{isSavingProduct ? 'Saving...' : 'Apply & Save to Product Catalog'}</span>
+                  <span>{isSavingProduct ? bi('Saving...', 'সংরক্ষণ হচ্ছে...') : bi('Apply & Save to Product Catalog', 'প্রয়োগ ও পণ্য ক্যাটালগে সংরক্ষণ')}</span>
                 </button>
               )}
 
@@ -1035,7 +1068,7 @@ export const SmartPricingCalculatorView: React.FC = () => {
                 className="w-full py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-semibold border border-slate-200 transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
               >
                 <Printer className="w-4 h-4 text-slate-600" />
-                <span>Print Costing Calculation Report</span>
+                <span>{bi('Print Costing Calculation Report', 'ব্যয় হিসাব রিপোর্ট প্রিন্ট করুন')}</span>
               </button>
             </div>
           </div>

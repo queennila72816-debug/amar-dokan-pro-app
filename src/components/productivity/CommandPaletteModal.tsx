@@ -27,12 +27,15 @@ import {
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { useProductivity } from '../../context/ProductivityContext';
-import { formatCurrency, formatDate } from '../../utils/formatters';
+import { useTranslation } from '../../i18n';
+import { getNavItemById, getNavLabel } from '../../config/navigation';
 import { LegacyAppModule } from '../../utils/rbacDefaults';
+
+type PaletteSection = 'Quick Actions' | 'Modules' | 'Inventory Products' | 'Recent Activities';
 
 interface PaletteItem {
   id: string;
-  section: 'Quick Actions' | 'Modules' | 'Inventory Products' | 'Recent Activities';
+  section: PaletteSection;
   title: string;
   subtitle: string;
   shortcut?: string;
@@ -67,6 +70,7 @@ export const CommandPaletteModal: React.FC = () => {
     toggleMute,
     showToast,
   } = useProductivity();
+  const { t, language, bi, formatMoney, formatDate, formatNum } = useTranslation();
 
   const [query, setQuery] = useState('');
   const [selectedIndex, setSelectedIndex] = useState(0);
@@ -87,7 +91,7 @@ export const CommandPaletteModal: React.FC = () => {
       items.push({
         id: `act-${log.id}`,
         title: log.details || `${log.eventType} (${log.moduleKey})`,
-        subtitle: `${log.employeeName || 'User'} · ${formatDate(log.createdAt, 'en')}`,
+        subtitle: `${log.employeeName || bi('User', 'ব্যবহারকারী')} · ${formatDate(log.createdAt)}`,
         ts: log.createdAt,
       });
     });
@@ -97,7 +101,7 @@ export const CommandPaletteModal: React.FC = () => {
         items.push({
           id: `aud-${log.id}`,
           title: log.details || log.action,
-          subtitle: `${log.entityType} · ${formatDate(log.date, 'en')}`,
+          subtitle: `${log.entityType} · ${formatDate(log.date)}`,
           ts: log.date,
         });
       });
@@ -107,8 +111,8 @@ export const CommandPaletteModal: React.FC = () => {
       sales.slice(0, 4).forEach(s => {
         items.push({
           id: `sale-${s.id}`,
-          title: `Invoice ${s.invoiceNumber} · ${s.customerName}`,
-          subtitle: `${formatCurrency(s.total, settings.language)} · ${formatDate(s.date, 'en')}`,
+          title: `${bi('Invoice', 'ইনভয়েস')} ${s.invoiceNumber} · ${s.customerName}`,
+          subtitle: `${formatMoney(s.total)} · ${formatDate(s.date)}`,
           tab: canAccess('sales') ? 'sales' : undefined,
           ts: s.date,
         });
@@ -116,7 +120,7 @@ export const CommandPaletteModal: React.FC = () => {
     }
 
     return items.slice(0, 6);
-  }, [activityLogs, auditLogs, sales, settings.language, canAccess]);
+  }, [activityLogs, auditLogs, sales, canAccess, bi, formatMoney, formatDate]);
 
   const allItems = useMemo<PaletteItem[]>(() => {
     const list: PaletteItem[] = [];
@@ -130,10 +134,10 @@ export const CommandPaletteModal: React.FC = () => {
       list.push({
         id: 'qa-pos',
         section: 'Quick Actions',
-        title: 'Quick POS Billing (New Sale)',
-        subtitle: 'Open point-of-sale checkout terminal immediately',
+        title: bi('Quick POS Billing (New Sale)', 'দ্রুত পস বিলিং (নতুন বিক্রয়)'),
+        subtitle: bi('Open point-of-sale checkout terminal immediately', 'তাৎক্ষণিকভাবে পস কাউন্টার খুলুন'),
         shortcut: getShortcutCombo('go_pos'),
-        keywords: 'pos billing new sale checkout cashier',
+        keywords: 'pos billing new sale checkout cashier পস বিক্রয়',
         icon: ShoppingCart,
         onSelect: closeAndRun(() => navigationHandlers.onOpenPOS()),
       });
@@ -142,10 +146,10 @@ export const CommandPaletteModal: React.FC = () => {
       list.push({
         id: 'qa-scanner',
         section: 'Quick Actions',
-        title: 'Barcode & QR Scanner',
-        subtitle: 'Scan products using camera or USB scanner',
+        title: bi('Barcode & QR Scanner', 'বারকোড ও কিউআর স্ক্যানার'),
+        subtitle: bi('Scan products using camera or USB scanner', 'ক্যামেরা বা ইউএসবি দিয়ে পণ্য স্ক্যান করুন'),
         shortcut: getShortcutCombo('open_scanner'),
-        keywords: 'scan barcode qr camera usb',
+        keywords: 'scan barcode qr camera usb স্ক্যান',
         icon: ScanBarcode,
         onSelect: closeAndRun(() => triggerQuickAction('open_scanner')),
       });
@@ -154,10 +158,10 @@ export const CommandPaletteModal: React.FC = () => {
       list.push({
         id: 'qa-new-product',
         section: 'Quick Actions',
-        title: 'New Product',
-        subtitle: 'Create inventory item, variants & pricing',
+        title: bi('New Product', 'নতুন পণ্য'),
+        subtitle: bi('Create inventory item, variants & pricing', 'নতুন পণ্য, ভ্যারিয়েন্ট ও মূল্য যোগ করুন'),
         shortcut: getShortcutCombo('new_product'),
-        keywords: 'add create product sku inventory',
+        keywords: 'add create product sku inventory পণ্য',
         icon: PackagePlus,
         onSelect: closeAndRun(() => navigationHandlers.onOpenNewProduct()),
       });
@@ -166,10 +170,10 @@ export const CommandPaletteModal: React.FC = () => {
       list.push({
         id: 'qa-new-customer',
         section: 'Quick Actions',
-        title: 'New Customer',
-        subtitle: 'Register customer account & due ledger',
+        title: bi('New Customer', 'নতুন ক্রেতা'),
+        subtitle: bi('Register customer account & due ledger', 'ক্রেতার অ্যাকাউন্ট ও বাকি খাতা খুলুন'),
         shortcut: getShortcutCombo('new_customer'),
-        keywords: 'add create customer client due',
+        keywords: 'add create customer client due ক্রেতা',
         icon: UserPlus,
         onSelect: closeAndRun(() => navigationHandlers.onOpenNewCustomer()),
       });
@@ -178,10 +182,10 @@ export const CommandPaletteModal: React.FC = () => {
       list.push({
         id: 'qa-new-purchase',
         section: 'Quick Actions',
-        title: 'New Purchase Order',
-        subtitle: 'Record supplier stock purchase',
+        title: bi('New Purchase Order', 'নতুন ক্রয় অর্ডার'),
+        subtitle: bi('Record supplier stock purchase', 'সরবরাহকারীর কাছ থেকে স্টক ক্রয় নথিভুক্ত করুন'),
         shortcut: getShortcutCombo('new_purchase'),
-        keywords: 'add create purchase po supplier restock',
+        keywords: 'add create purchase po supplier restock ক্রয়',
         icon: ShoppingBag,
         onSelect: closeAndRun(() => navigationHandlers.onOpenNewPurchase()),
       });
@@ -190,10 +194,10 @@ export const CommandPaletteModal: React.FC = () => {
       list.push({
         id: 'qa-new-expense',
         section: 'Quick Actions',
-        title: 'New Expense',
-        subtitle: 'Log operating expense or payment voucher',
+        title: bi('New Expense', 'নতুন খরচ'),
+        subtitle: bi('Log operating expense or payment voucher', 'ব্যবসায়িক খরচ বা ভাউচার লিপিবদ্ধ করুন'),
         shortcut: getShortcutCombo('new_expense'),
-        keywords: 'add create expense cost account voucher',
+        keywords: 'add create expense cost account voucher খরচ',
         icon: Wallet,
         onSelect: closeAndRun(() => navigationHandlers.onOpenNewExpense()),
       });
@@ -203,113 +207,121 @@ export const CommandPaletteModal: React.FC = () => {
     list.push({
       id: 'qa-theme',
       section: 'Quick Actions',
-      title: 'Cycle Theme (Light / Dark / System)',
-      subtitle: `Current: ${prefs.themeMode}`,
+      title: bi('Cycle Theme (Light / Dark / System)', 'থিম পরিবর্তন (লাইট / ডার্ক / সিস্টেম)'),
+      subtitle: `${bi('Current', 'বর্তমান')}: ${prefs.themeMode}`,
       shortcut: getShortcutCombo('toggle_theme'),
-      keywords: 'theme dark light system appearance mode',
+      keywords: 'theme dark light system appearance mode থিম',
       icon: SunMoon,
       onSelect: closeAndRun(() => triggerQuickAction('toggle_theme')),
     });
     list.push({
       id: 'qa-focus',
       section: 'Quick Actions',
-      title: prefs.focusMode ? 'Exit Focus Mode' : 'Enter Focus Mode',
-      subtitle: 'Hide sidebar for clean, distraction-free billing',
+      title: prefs.focusMode
+        ? bi('Exit Focus Mode', 'ফোকাস মোড বন্ধ করুন')
+        : bi('Enter Focus Mode', 'ফোকাস মোড চালু করুন'),
+      subtitle: bi('Hide sidebar for clean, distraction-free billing', 'পরিষ্কার বিলিংয়ের জন্য সাইডবার লুকান'),
       shortcut: getShortcutCombo('toggle_focus_mode'),
-      keywords: 'focus mode zen hide sidebar clean',
+      keywords: 'focus mode zen hide sidebar clean ফোকাস',
       icon: Focus,
       onSelect: closeAndRun(() => triggerQuickAction('toggle_focus_mode')),
     });
     list.push({
       id: 'qa-fullscreen',
       section: 'Quick Actions',
-      title: 'Toggle Full Screen',
-      subtitle: 'Expand workspace across entire screen',
+      title: bi('Toggle Full Screen', 'পূর্ণ স্ক্রিন চালু/বন্ধ'),
+      subtitle: bi('Expand workspace across entire screen', 'পুরো স্ক্রিন জুড়ে ওয়ার্কস্পেস দেখুন'),
       shortcut: getShortcutCombo('toggle_fullscreen'),
-      keywords: 'fullscreen expand screen maximize',
+      keywords: 'fullscreen expand screen maximize পূর্ণ স্ক্রিন',
       icon: Maximize2,
       onSelect: closeAndRun(() => triggerQuickAction('toggle_fullscreen')),
     });
     list.push({
       id: 'qa-mute',
       section: 'Quick Actions',
-      title: prefs.sound.muted ? 'Unmute Sound Effects' : 'Mute Sound Effects',
-      subtitle: 'Toggle audio feedback quickly',
-      keywords: 'sound mute audio beep silent',
+      title: prefs.sound.muted
+        ? bi('Unmute Sound Effects', 'সাউন্ড চালু করুন')
+        : bi('Mute Sound Effects', 'সাউন্ড মিউট করুন'),
+      subtitle: bi('Toggle audio feedback quickly', 'দ্রুত অডিও ফিডব্যাক নিয়ন্ত্রণ করুন'),
+      keywords: 'sound mute audio beep silent সাউন্ড',
       icon: prefs.sound.muted ? VolumeX : Volume2,
       onSelect: closeAndRun(() => toggleMute()),
     });
     list.push({
       id: 'qa-sound-prefs',
       section: 'Quick Actions',
-      title: 'Sound, Vibration & Interaction Settings',
-      subtitle: 'Adjust volume, test 8 retail sounds & haptics',
-      keywords: 'sound effects volume vibration haptic preferences settings',
+      title: bi('Sound, Vibration & Interaction Settings', 'সাউন্ড, ভাইব্রেশন ও ইন্টারঅ্যাকশন সেটিংস'),
+      subtitle: bi('Adjust volume, test retail sounds & haptics', 'ভলিউম ও সাউন্ড ইফেক্ট পরীক্ষা করুন'),
+      keywords: 'sound effects volume vibration haptic preferences settings সাউন্ড',
       icon: Settings,
       onSelect: closeAndRun(() => setPreferencesOpen(true)),
     });
     list.push({
       id: 'qa-shortcuts',
       section: 'Quick Actions',
-      title: 'Keyboard Shortcuts & Custom Keys',
-      subtitle: 'View & customize F1–F12, Ctrl+K, Ctrl+S, Ctrl+P',
+      title: bi('Keyboard Shortcuts & Custom Keys', 'কীবোর্ড শর্টকাট ও কাস্টম কী'),
+      subtitle: bi('View & customize F1–F12, Ctrl+K, Ctrl+S, Ctrl+P', 'শর্টকাট কী দেখুন ও পরিবর্তন করুন'),
       shortcut: getShortcutCombo('open_shortcuts_help'),
-      keywords: 'keyboard shortcuts keymap hotkeys help f1',
+      keywords: 'keyboard shortcuts keymap hotkeys help f1 শর্টকাট',
       icon: Keyboard,
       onSelect: closeAndRun(() => setShortcutsHelpOpen(true)),
     });
     list.push({
       id: 'qa-status',
       section: 'Quick Actions',
-      title: 'System, Cloud Sync & Printer Status',
-      subtitle: isOnline ? 'Online · Check Supabase & Printer guidance' : 'Offline Mode',
+      title: bi('System, Cloud Sync & Printer Status', 'সিস্টেম, ক্লাউড সিঙ্ক ও প্রিন্টার অবস্থা'),
+      subtitle: isOnline
+        ? bi('Online · Check cloud sync & thermal printer', 'অনলাইন · ক্লাউড সিঙ্ক ও প্রিন্টার দেখুন')
+        : bi('Offline Mode', 'অফলাইন মোড'),
       shortcut: getShortcutCombo('open_system_status'),
-      keywords: 'system status supabase sync internet printer thermal',
+      keywords: 'system status supabase sync internet printer thermal সিঙ্ক',
       icon: Wifi,
       onSelect: closeAndRun(() => setSystemStatusOpen(true)),
     });
     list.push({
       id: 'qa-sync-now',
       section: 'Quick Actions',
-      title: 'Sync Cloud Data Now',
-      subtitle: 'Refresh Supabase products, sales & orders immediately',
-      keywords: 'sync cloud refresh supabase',
+      title: bi('Sync Cloud Data Now', 'এখনই ক্লাউড তথ্য সিঙ্ক করুন'),
+      subtitle: bi('Refresh products, sales & orders immediately', 'পণ্য, বিক্রয় ও অর্ডার তাৎক্ষণিক রিফ্রেশ করুন'),
+      keywords: 'sync cloud refresh supabase সিঙ্ক রিফ্রেশ',
       icon: RefreshCw,
       onSelect: closeAndRun(async () => {
         const res = await syncNow();
         showToast({
           tone: res.success ? 'success' : 'warning',
-          title: res.success ? 'Cloud Sync Complete' : 'Sync Notice',
+          title: res.success ? bi('Cloud Sync Complete', 'ক্লাউড সিঙ্ক সম্পন্ন') : bi('Sync Notice', 'সিঙ্ক বার্তা'),
           message: res.message,
         });
       }),
     });
 
     // 2. Modules
-    const modules: Array<{ id: string; label: string; desc: string; mod: LegacyAppModule }> = [
-      { id: 'dashboard', label: 'Dashboard', desc: 'Executive KPIs & Charts', mod: 'dashboard' },
-      { id: 'sales', label: 'Sales & Invoices', desc: 'View invoices & receipts', mod: 'sales' },
-      { id: 'products', label: 'Products & Variants', desc: 'Catalog & SKU pricing', mod: 'products' },
-      { id: 'inventory', label: 'Stock & Inventory', desc: 'Stock levels & adjustments', mod: 'stock' },
-      { id: 'reorder', label: 'Smart Reorder Alerts', desc: 'Low-stock replenishment', mod: 'reorder' },
-      { id: 'combos', label: 'Combo & Bundle Offers', desc: 'Custom combos, posters & orders', mod: 'combos' },
-      { id: 'barcodes', label: 'Barcode Label Studio', desc: 'Print 40x30mm barcode & QR labels', mod: 'barcodes' },
-      { id: 'customers', label: 'Customers & Due Ledger', desc: 'Balances & collections', mod: 'customers' },
-      { id: 'suppliers', label: 'Suppliers', desc: 'Vendor accounts & payables', mod: 'suppliers' },
-      { id: 'purchases', label: 'Purchases', desc: 'Purchase orders', mod: 'purchases' },
-      { id: 'accounts', label: 'Expenses & Accounts', desc: 'Cash/Bank & expense entries', mod: 'accounts' },
-      { id: 'reports', label: 'Reports & Analytics', desc: 'Financial & sales reports', mod: 'reports' },
-      { id: 'settings', label: 'Shop Settings', desc: 'Business profile & printer config', mod: 'settings' },
+    const modules: Array<{ id: string; desc: string; mod: LegacyAppModule }> = [
+      { id: 'dashboard', desc: bi('Executive KPIs & Charts', 'মূল পরিসংখ্যান ও চার্ট'), mod: 'dashboard' },
+      { id: 'sales', desc: bi('View invoices & receipts', 'ইনভয়েস ও রসিদ দেখুন'), mod: 'sales' },
+      { id: 'products', desc: bi('Catalog & SKU pricing', 'পণ্য ক্যাটালগ ও মূল্য'), mod: 'products' },
+      { id: 'inventory', desc: bi('Stock levels & adjustments', 'স্টক ও সমন্বয়'), mod: 'stock' },
+      { id: 'reorder', desc: bi('Low-stock replenishment', 'কম স্টকের সতর্কতা'), mod: 'reorder' },
+      { id: 'combos', desc: bi('Custom combos, posters & orders', 'কম্বো অফার, পোস্টার ও অর্ডার'), mod: 'combos' },
+      { id: 'barcodes', desc: bi('Print barcode & QR labels', 'বারকোড ও কিউআর লেবেল প্রিন্ট'), mod: 'barcodes' },
+      { id: 'customers', desc: bi('Balances & collections', 'বাকি হিসাব ও আদায়'), mod: 'customers' },
+      { id: 'suppliers', desc: bi('Vendor accounts & payables', 'সরবরাহকারীর হিসাব'), mod: 'suppliers' },
+      { id: 'purchases', desc: bi('Purchase orders', 'ক্রয় অর্ডার'), mod: 'purchases' },
+      { id: 'accounts', desc: bi('Cash/Bank & expense entries', 'নগদ/ব্যাংক ও খরচ'), mod: 'accounts' },
+      { id: 'reports', desc: bi('Financial & sales reports', 'আর্থিক ও বিক্রয় রিপোর্ট'), mod: 'reports' },
+      { id: 'settings', desc: bi('Business profile & printer config', 'ব্যবসার তথ্য ও প্রিন্টার সেটিংস'), mod: 'settings' },
     ];
 
     modules.forEach(m => {
       if (!canAccess(m.mod)) return;
+      const navItem = getNavItemById(m.id);
+      const localizedName = navItem ? getNavLabel(navItem, t) : m.id;
       list.push({
         id: `mod-${m.id}`,
         section: 'Modules',
-        title: `Go to ${m.label}`,
+        title: localizedName,
         subtitle: m.desc,
-        keywords: `${m.label} ${m.desc} ${m.id} navigate open`,
+        keywords: `${localizedName} ${m.desc} ${m.id} navigate open`,
         icon: ArrowRight,
         onSelect: closeAndRun(() => navigationHandlers.onNavigateTab(m.id)),
       });
@@ -332,7 +344,7 @@ export const CommandPaletteModal: React.FC = () => {
             id: `prod-${p.id}`,
             section: 'Inventory Products',
             title: p.name,
-            subtitle: `SKU: ${p.code} · Stock: ${p.currentStock} ${p.unit} · ${formatCurrency(p.salePrice, settings.language)}`,
+            subtitle: `SKU: ${p.code} · ${bi('Stock', 'স্টক')}: ${formatNum(p.currentStock)} ${p.unit} · ${formatMoney(p.salePrice)}`,
             keywords: `${p.name} ${p.code} ${p.barcode || ''} ${p.category}`,
             icon: Boxes,
             onSelect: closeAndRun(() => {
@@ -369,7 +381,10 @@ export const CommandPaletteModal: React.FC = () => {
     products,
     query,
     recentFeed,
-    settings.language,
+    language,
+    bi,
+    formatMoney,
+    formatNum,
     getShortcutCombo,
     navigationHandlers,
     triggerQuickAction,
@@ -452,7 +467,10 @@ export const CommandPaletteModal: React.FC = () => {
               setQuery(e.target.value);
               setSelectedIndex(0);
             }}
-            placeholder="Type a command, quick action, page, or product name / barcode..."
+            placeholder={bi(
+              'Type a command, quick action, page, or product name / barcode...',
+              'কমান্ড, পেজ বা পণ্যের নাম / বারকোড লিখে খুঁজুন...'
+            )}
             className="flex-1 bg-transparent text-sm font-medium focus:outline-none placeholder:text-slate-400"
           />
           <button
@@ -476,7 +494,7 @@ export const CommandPaletteModal: React.FC = () => {
               className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#FF9D32] text-[#101B3F] text-[11px] font-bold whitespace-nowrap shrink-0 cursor-pointer"
             >
               <ShoppingCart className="w-3.5 h-3.5" />
-              <span>POS</span>
+              <span>{bi('POS', 'পস')}</span>
             </button>
           )}
           {canAccess('products') && hasPermission('product_management', 'create') && (
@@ -489,7 +507,7 @@ export const CommandPaletteModal: React.FC = () => {
               className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white dark:bg-[#182954] border border-[#E2E8F0] dark:border-[#243B70] text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5 text-[#087F8C]" />
-              <span>Product</span>
+              <span>{bi('Product', 'পণ্য')}</span>
             </button>
           )}
           {canAccess('customers') && hasPermission('customer_management', 'create') && (
@@ -502,7 +520,7 @@ export const CommandPaletteModal: React.FC = () => {
               className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white dark:bg-[#182954] border border-[#E2E8F0] dark:border-[#243B70] text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5 text-emerald-600" />
-              <span>Customer</span>
+              <span>{bi('Customer', 'ক্রেতা')}</span>
             </button>
           )}
           {canAccess('purchases') && hasPermission('purchase_management', 'create') && (
@@ -515,7 +533,7 @@ export const CommandPaletteModal: React.FC = () => {
               className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white dark:bg-[#182954] border border-[#E2E8F0] dark:border-[#243B70] text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5 text-blue-600" />
-              <span>Purchase</span>
+              <span>{bi('Purchase', 'ক্রয়')}</span>
             </button>
           )}
           {canAccess('accounts') && hasPermission('expense_management', 'create') && (
@@ -528,7 +546,7 @@ export const CommandPaletteModal: React.FC = () => {
               className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white dark:bg-[#182954] border border-[#E2E8F0] dark:border-[#243B70] text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5 text-rose-500" />
-              <span>Expense</span>
+              <span>{bi('Expense', 'খরচ')}</span>
             </button>
           )}
         </div>
@@ -537,11 +555,22 @@ export const CommandPaletteModal: React.FC = () => {
         <div className="flex-1 overflow-y-auto p-2 space-y-3">
           {filteredItems.length === 0 ? (
             <div className="py-12 text-center text-xs text-[#64748B] dark:text-slate-400">
-              No matching commands, modules, or products for &ldquo;{query}&rdquo;.
+              {bi(
+                `No matching commands, modules, or products for "${query}".`,
+                `"${query}"-এর জন্য কোনো কমান্ড, মডিউল বা পণ্য পাওয়া যায়নি।`
+              )}
             </div>
           ) : (
             groupedSections.map(section => {
               const sectionItems = filteredItems.filter(i => i.section === section);
+              const sectionLabel =
+                section === 'Quick Actions'
+                  ? bi('Quick Actions', 'দ্রুত কার্যক্রম')
+                  : section === 'Modules'
+                  ? bi('Modules', 'মডিউলসমূহ')
+                  : section === 'Inventory Products'
+                  ? bi('Inventory Products', 'স্টক পণ্য')
+                  : bi('Recent Activities', 'সাম্প্রতিক কার্যক্রম');
               return (
                 <div key={section}>
                   <div className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-[#64748B] dark:text-slate-400 flex items-center gap-1.5">
@@ -552,7 +581,7 @@ export const CommandPaletteModal: React.FC = () => {
                     ) : (
                       <Receipt className="w-3 h-3" />
                     )}
-                    <span>{section}</span>
+                    <span>{sectionLabel}</span>
                   </div>
                   <div className="space-y-0.5 mt-1">
                     {sectionItems.map(item => {
@@ -606,9 +635,9 @@ export const CommandPaletteModal: React.FC = () => {
         {/* Footer Hints */}
         <div className="px-4 py-2 border-t border-[#E2E8F0] dark:border-[#243B70] bg-[#F8FAFC] dark:bg-[#0D1736] flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#64748B] dark:text-slate-400">
           <div className="flex items-center gap-3">
-            <span>↑↓ Navigate</span>
-            <span>Enter Select</span>
-            <span>Esc Close</span>
+            <span>{bi('↑↓ Navigate', '↑↓ নির্বাচন')}</span>
+            <span>{bi('Enter Select', 'Enter চালু করুন')}</span>
+            <span>{bi('Esc Close', 'Esc বন্ধ করুন')}</span>
           </div>
           <button
             type="button"
@@ -618,7 +647,7 @@ export const CommandPaletteModal: React.FC = () => {
             }}
             className="font-semibold text-[#087F8C] dark:text-[#FF9D32] hover:underline cursor-pointer"
           >
-            All Keyboard Shortcuts ({getShortcutCombo('open_shortcuts_help')})
+            {bi('All Keyboard Shortcuts', 'সব কীবোর্ড শর্টকাট')} ({getShortcutCombo('open_shortcuts_help')})
           </button>
         </div>
       </div>

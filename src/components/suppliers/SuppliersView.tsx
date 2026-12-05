@@ -3,13 +3,14 @@ import { useApp } from '../../context/AppContext';
 import { useActionFeedback } from '../../context/ActionFeedbackContext';
 import { resolveBusinessProfile } from '../../config/appIdentity';
 import { Supplier, PaymentMethod } from '../../types';
-import { formatCurrency, formatDate, toBnNumber } from '../../utils/formatters';
+import { useTranslation } from '../../i18n';
+import { formatCurrency, formatDate } from '../../utils/formatters';
 import { getShopLogo, printSupplierStatement } from '../../utils/printEngine';
 import { Module2DIcon } from '../icons/Protiva2DIcons';
+import { PageHeader, KpiCard, ActionButton, FilterBar, SearchInput } from '../ui';
 import {
   Building,
   Plus,
-  Search,
   CreditCard,
   X,
   FileText,
@@ -21,10 +22,10 @@ import {
 export const SuppliersView: React.FC = () => {
   const { suppliers, supplierTransactions, addSupplier, updateSupplier, deleteSupplier, isAdmin, paySupplierDue, accounts, settings, branches, activeBranchId, hasPermission } = useApp();
   const feedback = useActionFeedback();
+  const { language: lang, bi, formatNum, formatMoney, paymentLabel } = useTranslation();
   const canPaySupplierDue = isAdmin || hasPermission('due_collection', 'create');
   const canEditSupplier = isAdmin || hasPermission('supplier_management', 'edit');
   const canDeleteSupplier = isAdmin || hasPermission('supplier_management', 'delete');
-  const lang = settings.language;
   const activeBranch = branches.find(b => b.id === activeBranchId) || branches[0];
   const biz = resolveBusinessProfile(settings, activeBranch);
   const shopLogo = getShopLogo(settings);
@@ -88,20 +89,23 @@ export const SuppliersView: React.FC = () => {
     e.preventDefault();
     if (isSubmitting) return;
     if (!name.trim() || !company.trim() || !mobile.trim()) {
-      feedback.showWarning('Required Fields Missing', 'Company name, contact person, and mobile number are required.');
+      feedback.showWarning(
+        bi('Required Fields Missing', 'প্রয়োজনীয় তথ্য অনুপস্থিত'),
+        bi('Company name, contact person, and mobile number are required.', 'কোম্পানির নাম, যোগাযোগের ব্যক্তি এবং মোবাইল নম্বর আবশ্যক।')
+      );
       return;
     }
 
     const parsedOpeningDue = openingDue === '' ? 0 : Number(openingDue);
     if (parsedOpeningDue < 0) {
-      feedback.showWarning('Invalid Value', 'Opening due cannot be negative.');
+      feedback.showWarning(bi('Invalid Value', 'অবৈধ মান'), bi('Opening due cannot be negative.', 'প্রারম্ভিক বকেয়া ঋণাত্মক হতে পারে না।'));
       return;
     }
 
     setIsSubmitting(true);
     const toastId = editingSupplier ? `supp_update_${editingSupplier.id}` : 'supp_create';
     feedback.showLoading(
-      editingSupplier ? 'Updating supplier...' : 'Adding supplier...',
+      editingSupplier ? bi('Updating supplier...', 'সরবরাহকারী আপডেট হচ্ছে...') : bi('Adding supplier...', 'সরবরাহকারী যোগ করা হচ্ছে...'),
       company.trim(),
       toastId
     );
@@ -114,7 +118,11 @@ export const SuppliersView: React.FC = () => {
           address: address.trim() || undefined,
           email: email.trim() || undefined,
         });
-        feedback.showSuccess('Supplier Updated', `${company.trim()} saved cleanly.`, toastId);
+        feedback.showSuccess(
+          bi('Supplier Updated', 'সরবরাহকারী আপডেট সম্পন্ন'),
+          bi(`${company.trim()} saved cleanly.`, `${company.trim()} সফলভাবে সংরক্ষিত হয়েছে।`),
+          toastId
+        );
       } else {
         await addSupplier({
           name: name.trim(),
@@ -124,12 +132,16 @@ export const SuppliersView: React.FC = () => {
           email: email.trim() || undefined,
           openingDue: parsedOpeningDue,
         });
-        feedback.showSuccess('Supplier Added!', `${company.trim()} added cleanly.`, toastId);
+        feedback.showSuccess(
+          bi('Supplier Added!', 'সরবরাহকারী যোগ হয়েছে!'),
+          bi(`${company.trim()} added cleanly.`, `${company.trim()} সফলভাবে যুক্ত হয়েছে।`),
+          toastId
+        );
       }
 
       setIsModalOpen(false);
     } catch (err: any) {
-      feedback.showError('Supplier save failed', err?.message || 'Database error', { id: toastId });
+      feedback.showError(bi('Supplier save failed', 'সরবরাহকারী সংরক্ষণ ব্যর্থ'), err?.message || bi('Database error', 'ডাটাবেস ত্রুটি'), { id: toastId });
     } finally {
       setIsSubmitting(false);
     }
@@ -140,7 +152,7 @@ export const SuppliersView: React.FC = () => {
     setPayAmount(s.currentDue);
     setPayMethod('cash');
     setPayAccountId(accounts[0]?.id || '');
-    setPayNote('Supplier due payment');
+    setPayNote(bi('Supplier due payment', 'সরবরাহকারীর বকেয়া পরিশোধ'));
   };
 
   const handleSubmitPay = async (e: React.FormEvent) => {
@@ -149,24 +161,37 @@ export const SuppliersView: React.FC = () => {
 
     const amount = Number(payAmount);
     if (!amount || amount <= 0) {
-      feedback.showWarning('Invalid Amount', 'Please enter a valid payment amount greater than 0.');
+      feedback.showWarning(bi('Invalid Amount', 'অবৈধ পরিমাণ'), bi('Please enter a valid payment amount greater than 0.', 'দয়া করে ০-এর বেশি একটি বৈধ পরিমাণ লিখুন।'));
       return;
     }
     if (amount > payingSupplier.currentDue) {
-      feedback.showWarning('Invalid Amount', `Payment amount cannot exceed payable due balance (৳${payingSupplier.currentDue}).`);
+      feedback.showWarning(
+        bi('Invalid Amount', 'অবৈধ পরিমাণ'),
+        bi(
+          `Payment amount cannot exceed payable due balance (${formatMoney(payingSupplier.currentDue)}).`,
+          `পরিশোধের পরিমাণ প্রদেয় বকেয়া (${formatMoney(payingSupplier.currentDue)})-এর বেশি হতে পারবে না।`
+        )
+      );
       return;
     }
 
     const targetAccountId = payAccountId || accounts[0]?.id;
     if (!targetAccountId) {
-      feedback.showWarning('Account Required', 'Please select a valid payment account.');
+      feedback.showWarning(bi('Account Required', 'অ্যাকাউন্ট প্রয়োজন'), bi('Please select a valid payment account.', 'দয়া করে একটি বৈধ পেমেন্ট অ্যাকাউন্ট নির্বাচন করুন।'));
       return;
     }
 
     const targetSupplier = payingSupplier;
     setIsSubmitting(true);
     const toastId = `supp_pay_${targetSupplier.id}`;
-    feedback.showLoading('Recording payment...', `Paying ৳${amount} to ${targetSupplier.company || targetSupplier.name}`, toastId);
+    feedback.showLoading(
+      bi('Recording payment...', 'পেমেন্ট সংরক্ষণ হচ্ছে...'),
+      bi(
+        `Paying ${formatMoney(amount)} to ${targetSupplier.company || targetSupplier.name}`,
+        `${targetSupplier.company || targetSupplier.name}-কে ${formatMoney(amount)} পরিশোধ করা হচ্ছে`
+      ),
+      toastId
+    );
     try {
       await paySupplierDue(
         targetSupplier.id,
@@ -177,9 +202,16 @@ export const SuppliersView: React.FC = () => {
       );
 
       setPayingSupplier(null);
-      feedback.showSuccess('Payment Recorded!', `৳${amount} paid to ${targetSupplier.company || targetSupplier.name}.`, toastId);
+      feedback.showSuccess(
+        bi('Payment Recorded!', 'পেমেন্ট সংরক্ষিত হয়েছে!'),
+        bi(
+          `${formatMoney(amount)} paid to ${targetSupplier.company || targetSupplier.name}.`,
+          `${targetSupplier.company || targetSupplier.name}-কে ${formatMoney(amount)} পরিশোধ সম্পন্ন হয়েছে।`
+        ),
+        toastId
+      );
     } catch (err: any) {
-      feedback.showError('Supplier payment failed', err?.message || 'Database error', { id: toastId });
+      feedback.showError(bi('Supplier payment failed', 'সরবরাহকারীর পেমেন্ট ব্যর্থ'), err?.message || bi('Database error', 'ডাটাবেস ত্রুটি'), { id: toastId });
     } finally {
       setIsSubmitting(false);
     }
@@ -193,66 +225,54 @@ export const SuppliersView: React.FC = () => {
 
   return (
     <div className="space-y-4">
-      {/* Top Banner */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs flex items-center justify-between gap-3">
-          <div>
-            <span className="text-xs text-slate-500 block">{'Total Suppliers'}</span>
-            <span className="text-xl md:text-2xl font-bold font-mono-num text-slate-900 mt-1 block">
-              {toBnNumber(suppliers.length)}
-            </span>
-            <span className="text-[11px] text-slate-500 mt-0.5 block">
-              {'Registered vendors & distributors'}
-            </span>
-          </div>
-          <Module2DIcon moduleId="suppliers" size={38} />
-        </div>
-
-        <div className="bg-white rounded-xl border border-rose-200 bg-rose-50/40 p-4 shadow-xs flex items-center justify-between gap-3">
-          <div>
-            <span className="text-xs text-rose-800 font-semibold block">
-              {'Total Payable Due'}
-            </span>
-            <span className="text-xl md:text-2xl font-bold font-mono-num text-rose-900 mt-1 block">
-              {formatCurrency(totalSupplierDue, lang)}
-            </span>
-            <span className="text-[11px] text-rose-700 mt-0.5 block">
-              {'Outstanding payable liability'}
-            </span>
-          </div>
-          <Module2DIcon moduleId="due-management" size={38} />
-        </div>
-
-        <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs flex items-center justify-between">
-          <div>
-            <span className="text-xs text-slate-500 block">{'Add Supplier'}</span>
-            <span className="text-xs text-slate-700 mt-1 block font-medium">
-              {'Save vendor details'}
-            </span>
-          </div>
-          <button
+      <PageHeader
+        moduleId="suppliers"
+        breadcrumbs={[
+          { label: bi('Partners', 'পার্টনার') },
+          { label: bi('Suppliers', 'সরবরাহকারী') },
+        ]}
+        title={bi('Suppliers & Payables', 'সরবরাহকারী ও প্রদেয় হিসাব')}
+        subtitle={bi(
+          'Manage registered vendors, distributors, statements, and payable dues',
+          'নিবন্ধিত ভেন্ডর, পরিবেশক, বিবরণী এবং প্রদেয় বকেয়া পরিচালনা করুন'
+        )}
+        actions={
+          <ActionButton
+            variant="primary"
             onClick={handleOpenAdd}
-            className="flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#4169E1] hover:brightness-110 rounded-[10px] shadow-xs transition-all cursor-pointer"
+            icon={<Plus className="w-4 h-4" />}
           >
-            <Plus className="w-4 h-4" />
-            <span>{'Add'}</span>
-          </button>
-        </div>
+            {bi('Add Supplier', 'নতুন সরবরাহকারী')}
+          </ActionButton>
+        }
+      />
+
+      {/* KPI Summary */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <KpiCard
+          tone="navy"
+          moduleId="suppliers"
+          label={bi('Total Suppliers', 'মোট সরবরাহকারী')}
+          value={formatNum(suppliers.length)}
+          subtext={bi('Registered vendors & distributors', 'নিবন্ধিত ভেন্ডর ও পরিবেশক')}
+        />
+        <KpiCard
+          tone="danger"
+          moduleId="due-management"
+          label={bi('Total Payable Due', 'মোট প্রদেয় বকেয়া')}
+          value={formatCurrency(totalSupplierDue, lang)}
+          subtext={bi('Outstanding payable liability', 'বকেয়া প্রদেয় দায়')}
+        />
       </div>
 
-      {/* Filter Bar */}
-      <div className="bg-white rounded-xl border border-slate-200 p-3 shadow-xs flex items-center gap-2 text-xs">
-        <div className="relative flex-1">
-          <Search className="w-4 h-4 absolute left-3 top-2 text-slate-400" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder={'Search company, supplier name, phone...'}
-            className="w-full pl-9 pr-3 py-1.5 border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-emerald-500 bg-slate-50/50"
-          />
-        </div>
-      </div>
+      <FilterBar>
+        <SearchInput
+          value={searchQuery}
+          onChange={setSearchQuery}
+          placeholder={bi('Search company, supplier name, phone...', 'কোম্পানি, সরবরাহকারীর নাম বা মোবাইল খুঁজুন...')}
+          containerClassName="w-full"
+        />
+      </FilterBar>
 
       {/* Suppliers List — Mobile Cards (<768px) & Desktop/Tablet Table (768px+) */}
       <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
@@ -271,20 +291,20 @@ export const SuppliersView: React.FC = () => {
                   )}
                 </div>
                 <div className="text-right shrink-0">
-                  <span className="text-[10px] text-slate-500 block">Payable Due</span>
+                  <span className="text-[10px] text-slate-500 block">{bi('Payable Due', 'প্রদেয় বকেয়া')}</span>
                   <span className={`font-mono-num font-bold text-sm ${supplier.currentDue > 0 ? 'text-rose-700' : 'text-slate-400'}`}>
-                    {supplier.currentDue > 0 ? formatCurrency(supplier.currentDue, lang) : '৳0'}
+                    {supplier.currentDue > 0 ? formatCurrency(supplier.currentDue, lang) : formatMoney(0)}
                   </span>
                 </div>
               </div>
 
               <div className="grid grid-cols-2 gap-2 p-2 rounded-lg bg-slate-50 border border-slate-100 text-[11px]">
                 <div>
-                  <span className="text-slate-500 block">Total Purchase</span>
+                  <span className="text-slate-500 block">{bi('Total Purchase', 'মোট ক্রয়')}</span>
                   <span className="font-mono-num font-semibold text-slate-800">{formatCurrency(supplier.totalPurchase, lang)}</span>
                 </div>
                 <div className="text-right">
-                  <span className="text-slate-500 block">Total Paid</span>
+                  <span className="text-slate-500 block">{bi('Total Paid', 'মোট পরিশোধ')}</span>
                   <span className="font-mono-num font-semibold text-emerald-700">{formatCurrency(supplier.totalPaid, lang)}</span>
                 </div>
               </div>
@@ -295,7 +315,7 @@ export const SuppliersView: React.FC = () => {
                   className="flex-1 min-h-[38px] flex items-center justify-center gap-1 px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg font-medium transition-colors"
                 >
                   <FileText className="w-3.5 h-3.5 text-slate-600" />
-                  <span>Statement</span>
+                  <span>{bi('Statement', 'বিবরণী')}</span>
                 </button>
                 {canPaySupplierDue && supplier.currentDue > 0 && (
                   <button
@@ -303,7 +323,7 @@ export const SuppliersView: React.FC = () => {
                     className="flex-1 min-h-[38px] flex items-center justify-center gap-1 px-2.5 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-200 rounded-lg font-semibold transition-colors"
                   >
                     <CreditCard className="w-3.5 h-3.5 text-rose-700" />
-                    <span>Pay Due</span>
+                    <span>{bi('Pay Due', 'বকেয়া দিন')}</span>
                   </button>
                 )}
                 {canEditSupplier && (
@@ -311,7 +331,7 @@ export const SuppliersView: React.FC = () => {
                     onClick={() => handleOpenEdit(supplier)}
                     className="min-h-[38px] px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg font-medium transition-colors"
                   >
-                    Edit
+                    {bi('Edit', 'সম্পাদনা')}
                   </button>
                 )}
                 {canDeleteSupplier && (
@@ -321,7 +341,7 @@ export const SuppliersView: React.FC = () => {
                       setDeleteSupplierError(null);
                     }}
                     className="min-h-[38px] min-w-[38px] flex items-center justify-center text-rose-500 hover:text-rose-700 hover:bg-rose-50 rounded-lg border border-rose-100 transition-colors"
-                    title="Delete Supplier (Authorized Only)"
+                    title={bi('Delete Supplier (Authorized Only)', 'সরবরাহকারী মুছুন (অনুমোদিত মাত্র)')}
                   >
                     <Trash2 className="w-4 h-4" />
                   </button>
@@ -330,7 +350,7 @@ export const SuppliersView: React.FC = () => {
             </div>
           ))}
           {filteredSuppliers.length === 0 && (
-            <div className="py-12 text-center text-slate-400 text-xs">No suppliers found.</div>
+            <div className="py-12 text-center text-slate-400 text-xs">{bi('No suppliers found.', 'কোনো সরবরাহকারী পাওয়া যায়নি।')}</div>
           )}
         </div>
 
@@ -339,13 +359,13 @@ export const SuppliersView: React.FC = () => {
           <table className="w-full text-left text-xs">
             <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
               <tr>
-                <th className="px-4 py-3 font-semibold">{'Company & Supplier'}</th>
-                <th className="px-4 py-3 font-semibold">{'Mobile'}</th>
-                <th className="px-4 py-3 font-semibold">{'Address'}</th>
-                <th className="px-4 py-3 font-semibold text-right">{'Total Purchase'}</th>
-                <th className="px-4 py-3 font-semibold text-right">{'Total Paid'}</th>
-                <th className="px-4 py-3 font-semibold text-right">{'Current Due'}</th>
-                <th className="px-4 py-3 font-semibold text-right">{'Actions'}</th>
+                <th className="px-4 py-3 font-semibold">{bi('Company & Supplier', 'কোম্পানি ও সরবরাহকারী')}</th>
+                <th className="px-4 py-3 font-semibold">{bi('Mobile', 'মোবাইল')}</th>
+                <th className="px-4 py-3 font-semibold">{bi('Address', 'ঠিকানা')}</th>
+                <th className="px-4 py-3 font-semibold text-right">{bi('Total Purchase', 'মোট ক্রয়')}</th>
+                <th className="px-4 py-3 font-semibold text-right">{bi('Total Paid', 'মোট পরিশোধ')}</th>
+                <th className="px-4 py-3 font-semibold text-right">{bi('Current Due', 'বর্তমান বকেয়া')}</th>
+                <th className="px-4 py-3 font-semibold text-right">{bi('Actions', 'কার্যক্রম')}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -369,7 +389,7 @@ export const SuppliersView: React.FC = () => {
                   </td>
                   <td className="px-4 py-3 text-right font-mono-num font-bold">
                     <span className={supplier.currentDue > 0 ? 'text-rose-700 text-sm' : 'text-slate-400'}>
-                      {supplier.currentDue > 0 ? formatCurrency(supplier.currentDue, lang) : '0'}
+                      {supplier.currentDue > 0 ? formatCurrency(supplier.currentDue, lang) : formatNum(0)}
                     </span>
                   </td>
                   <td className="px-4 py-3 text-right whitespace-nowrap">
@@ -377,19 +397,19 @@ export const SuppliersView: React.FC = () => {
                       <button
                         onClick={() => setLedgerSupplier(supplier)}
                         className="flex items-center gap-1 px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded font-medium transition-colors"
-                        title={'View Supplier Statement'}
+                        title={bi('View Supplier Statement', 'সরবরাহকারীর বিবরণী দেখুন')}
                       >
                         <FileText className="w-3.5 h-3.5 text-slate-600" />
-                        <span>{'Statement'}</span>
+                        <span>{bi('Statement', 'বিবরণী')}</span>
                       </button>
                       {canPaySupplierDue && supplier.currentDue > 0 && (
                         <button
                           onClick={() => handleOpenPay(supplier)}
                           className="flex items-center gap-1 px-2.5 py-1 bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-200 rounded font-semibold transition-colors"
-                          title={'Pay Due'}
+                          title={bi('Pay Due', 'বকেয়া পরিশোধ')}
                         >
                           <CreditCard className="w-3.5 h-3.5 text-rose-700" />
-                          <span>{'Pay Due'}</span>
+                          <span>{bi('Pay Due', 'বকেয়া দিন')}</span>
                         </button>
                       )}
                       {canEditSupplier && (
@@ -397,7 +417,7 @@ export const SuppliersView: React.FC = () => {
                           onClick={() => handleOpenEdit(supplier)}
                           className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded font-medium transition-colors"
                         >
-                          {'Edit'}
+                          {bi('Edit', 'সম্পাদনা')}
                         </button>
                       )}
                       {canDeleteSupplier && (
@@ -407,7 +427,7 @@ export const SuppliersView: React.FC = () => {
                             setDeleteSupplierError(null);
                           }}
                           className="p-1 text-rose-500 hover:text-rose-700 hover:bg-rose-50 rounded transition-colors"
-                          title={'Delete Supplier (Authorized Only)'}
+                          title={bi('Delete Supplier (Authorized Only)', 'সরবরাহকারী মুছুন (অনুমোদিত মাত্র)')}
                         >
                           <Trash2 className="w-4 h-4" />
                         </button>
@@ -420,7 +440,7 @@ export const SuppliersView: React.FC = () => {
               {filteredSuppliers.length === 0 && (
                 <tr>
                   <td colSpan={7} className="py-12 text-center text-slate-400 text-xs">
-                    {'No suppliers found.'}
+                    {bi('No suppliers found.', 'কোনো সরবরাহকারী পাওয়া যায়নি।')}
                   </td>
                 </tr>
               )}
@@ -440,10 +460,10 @@ export const SuppliersView: React.FC = () => {
               <div>
                 <h3 className="font-bold text-sm text-slate-900 flex items-center gap-1.5">
                   <CreditCard className="w-4 h-4 text-emerald-600" />
-                  <span>{'Pay Supplier Due'}</span>
+                  <span>{bi('Pay Supplier Due', 'সরবরাহকারীর বকেয়া পরিশোধ')}</span>
                 </h3>
                 <span className="text-[11px] text-slate-500">
-                  {payingSupplier.company} (Due: ৳{payingSupplier.currentDue})
+                  {payingSupplier.company} ({bi('Due', 'বকেয়া')}: {formatMoney(payingSupplier.currentDue)})
                 </span>
               </div>
               <button
@@ -457,7 +477,7 @@ export const SuppliersView: React.FC = () => {
 
             <div className="space-y-3 text-xs">
               <div>
-                <label className="block font-medium text-slate-700 mb-1">{'Payment Amount *'}</label>
+                <label className="block font-medium text-slate-700 mb-1">{bi('Payment Amount *', 'পরিশোধের পরিমাণ *')}</label>
                 <input
                   type="number"
                   required
@@ -472,29 +492,29 @@ export const SuppliersView: React.FC = () => {
 
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label className="block font-medium text-slate-700 mb-1">{'Method'}</label>
+                  <label className="block font-medium text-slate-700 mb-1">{bi('Method', 'মাধ্যম')}</label>
                   <select
-                    aria-label={'Method'}
+                    aria-label={bi('Method', 'মাধ্যম')}
                     value={payMethod}
                     onChange={(e) => setPayMethod(e.target.value as any)}
-                    className="w-full p-2 border border-slate-200 rounded-lg bg-white capitalize"
+                    className="w-full p-2 border border-slate-200 rounded-lg bg-white"
                   >
-                    <option value="cash">Cash</option>
-                    <option value="bank">Bank</option>
-                    <option value="bkash">bKash</option>
+                    <option value="cash">{paymentLabel('cash')}</option>
+                    <option value="bank">{paymentLabel('bank')}</option>
+                    <option value="bkash">{paymentLabel('bkash')}</option>
                   </select>
                 </div>
                 <div>
-                  <label className="block font-medium text-slate-700 mb-1">{'Deduct From'}</label>
+                  <label className="block font-medium text-slate-700 mb-1">{bi('Deduct From', 'যে অ্যাকাউন্ট থেকে কাটবে')}</label>
                   <select
-                    aria-label={'Deduct From Account'}
+                    aria-label={bi('Deduct From Account', 'অ্যাকাউন্ট নির্বাচন')}
                     value={payAccountId}
                     onChange={(e) => setPayAccountId(e.target.value)}
                     className="w-full p-2 border border-slate-200 rounded-lg bg-white"
                   >
                     {accounts.map(a => (
                       <option key={a.id} value={a.id}>
-                        {a.name} (Balance: ৳{a.balance})
+                        {a.name} ({bi('Balance', 'ব্যালেন্স')}: {formatMoney(a.balance)})
                       </option>
                     ))}
                   </select>
@@ -502,12 +522,12 @@ export const SuppliersView: React.FC = () => {
               </div>
 
               <div>
-                <label className="block font-medium text-slate-700 mb-1">{'Note'}</label>
+                <label className="block font-medium text-slate-700 mb-1">{bi('Note', 'নোট')}</label>
                 <input
                   type="text"
                   value={payNote}
                   onChange={(e) => setPayNote(e.target.value)}
-                  placeholder="Payment for previous dues"
+                  placeholder={bi('Payment for previous dues', 'পূর্বের বকেয়া পরিশোধ')}
                   className="w-full p-2 border border-slate-200 rounded-lg"
                 />
               </div>
@@ -519,14 +539,14 @@ export const SuppliersView: React.FC = () => {
                 onClick={() => setPayingSupplier(null)}
                 className="px-3 py-1.5 text-xs text-slate-600 hover:bg-slate-100 rounded-lg"
               >
-                {'Cancel'}
+                {bi('Cancel', 'বাতিল')}
               </button>
               <button
                 type="submit"
                 disabled={isSubmitting}
                 className="px-4 py-1.5 text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 disabled:opacity-60 rounded-lg shadow-xs"
               >
-                {isSubmitting ? 'Processing...' : 'Confirm Payment'}
+                {isSubmitting ? bi('Processing...', 'প্রক্রিয়াধীন...') : bi('Confirm Payment', 'পেমেন্ট নিশ্চিত করুন')}
               </button>
             </div>
           </form>
@@ -543,7 +563,7 @@ export const SuppliersView: React.FC = () => {
             <div className="flex items-center justify-between border-b pb-2">
               <h3 className="font-bold text-sm text-slate-900 flex items-center gap-2">
                 <Building className="w-4 h-4 text-emerald-600" />
-                <span>{editingSupplier ? ('Edit Supplier') : ('Add Supplier')}</span>
+                <span>{editingSupplier ? bi('Edit Supplier', 'সরবরাহকারী সম্পাদনা') : bi('Add Supplier', 'সরবরাহকারী যোগ করুন')}</span>
               </h3>
               <button
                 type="button"
@@ -556,7 +576,7 @@ export const SuppliersView: React.FC = () => {
 
             <div className="space-y-3 text-xs">
               <div>
-                <label className="block font-medium text-slate-700 mb-1">{'Company Name *'}</label>
+                <label className="block font-medium text-slate-700 mb-1">{bi('Company Name *', 'কোম্পানির নাম *')}</label>
                 <input
                   type="text"
                   required
@@ -568,7 +588,7 @@ export const SuppliersView: React.FC = () => {
               </div>
 
               <div>
-                <label className="block font-medium text-slate-700 mb-1">{'Contact Person *'}</label>
+                <label className="block font-medium text-slate-700 mb-1">{bi('Contact Person *', 'যোগাযোগের ব্যক্তি *')}</label>
                 <input
                   type="text"
                   required
@@ -580,7 +600,7 @@ export const SuppliersView: React.FC = () => {
               </div>
 
               <div>
-                <label className="block font-medium text-slate-700 mb-1">{'Phone *'}</label>
+                <label className="block font-medium text-slate-700 mb-1">{bi('Phone *', 'মোবাইল *')}</label>
                 <input
                   type="text"
                   required
@@ -593,7 +613,7 @@ export const SuppliersView: React.FC = () => {
 
               {!editingSupplier && (
                 <div>
-                  <label className="block font-medium text-slate-700 mb-1">{'Opening Due'}</label>
+                  <label className="block font-medium text-slate-700 mb-1">{bi('Opening Due', 'প্রারম্ভিক বকেয়া')}</label>
                   <input
                     type="number"
                     min="0"
@@ -606,7 +626,7 @@ export const SuppliersView: React.FC = () => {
               )}
 
               <div>
-                <label className="block font-medium text-slate-700 mb-1">{'Address'}</label>
+                <label className="block font-medium text-slate-700 mb-1">{bi('Address', 'ঠিকানা')}</label>
                 <input
                   type="text"
                   value={address}
@@ -623,14 +643,14 @@ export const SuppliersView: React.FC = () => {
                 onClick={() => setIsModalOpen(false)}
                 className="px-3 py-1.5 text-xs text-slate-600 hover:bg-slate-100 rounded-lg"
               >
-                {'Cancel'}
+                {bi('Cancel', 'বাতিল')}
               </button>
               <button
                 type="submit"
                 disabled={isSubmitting}
                 className="px-4 py-1.5 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 rounded-lg"
               >
-                {isSubmitting ? 'Saving...' : 'Save Supplier'}
+                {isSubmitting ? bi('Saving...', 'সংরক্ষণ হচ্ছে...') : bi('Save Supplier', 'সরবরাহকারী সংরক্ষণ করুন')}
               </button>
             </div>
           </form>
@@ -648,7 +668,7 @@ export const SuppliersView: React.FC = () => {
                 </div>
                 <div>
                   <h3 className="font-bold text-sm text-slate-900">
-                    {'Delete Supplier?'}
+                    {bi('Delete Supplier?', 'সরবরাহকারী মুছে ফেলবেন?')}
                   </h3>
                   <span className="text-[11px] text-slate-500 font-mono">
                     {supplierToDelete.name} ({supplierToDelete.company})
@@ -666,31 +686,37 @@ export const SuppliersView: React.FC = () => {
 
             <div className="space-y-2 text-xs text-slate-700">
               <p className="font-medium text-slate-800">
-                {'Are you sure you want to permanently delete this supplier record?'}
+                {bi(
+                  'Are you sure you want to permanently delete this supplier record?',
+                  'আপনি কি নিশ্চিত এই সরবরাহকারীর রেকর্ড স্থায়ীভাবে মুছে ফেলতে চান?'
+                )}
               </p>
 
               {supplierToDelete.currentDue > 0 ? (
                 <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl space-y-1 text-rose-900 text-xs">
                   <div className="flex items-center gap-1.5 font-bold text-rose-800">
                     <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
-                    <span>{'Warning: Outstanding Due Balance!'}</span>
+                    <span>{bi('Warning: Outstanding Due Balance!', 'সতর্কতা: বকেয়া ব্যালেন্স রয়েছে!')}</span>
                   </div>
                   <p>
-                    {`This supplier has an outstanding due balance of ৳${supplierToDelete.currentDue}. Please settle the due balance before deletion.`}
+                    {bi(
+                      `This supplier has an outstanding due balance of ${formatMoney(supplierToDelete.currentDue)}. Please settle the due balance before deletion.`,
+                      `এই সরবরাহকারীর ${formatMoney(supplierToDelete.currentDue)} বকেয়া রয়েছে। মুছে ফেলার আগে দয়া করে বকেয়া নিষ্পত্তি করুন।`
+                    )}
                   </p>
                 </div>
               ) : (
                 <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-1 text-slate-700 text-xs">
                   <div className="flex justify-between">
-                    <span>{'Total Purchases'}:</span>
+                    <span>{bi('Total Purchases', 'মোট ক্রয়')}:</span>
                     <span className="font-mono-num font-bold">{formatCurrency(supplierToDelete.totalPurchase, lang)}</span>
                   </div>
                   <div className="flex justify-between text-emerald-700">
-                    <span>{'Total Paid'}:</span>
+                    <span>{bi('Total Paid', 'মোট পরিশোধ')}:</span>
                     <span className="font-mono-num font-bold">{formatCurrency(supplierToDelete.totalPaid, lang)}</span>
                   </div>
                   <p className="pt-1 text-[11px] text-slate-500">
-                    {'This action will be recorded in the audit logs.'}
+                    {bi('This action will be recorded in the audit logs.', 'এই কার্যক্রম অডিট লগে সংরক্ষিত হবে।')}
                   </p>
                 </div>
               )}
@@ -708,7 +734,7 @@ export const SuppliersView: React.FC = () => {
                 onClick={() => setSupplierToDelete(null)}
                 className="px-3 py-1.5 text-xs text-slate-600 hover:bg-slate-100 rounded-lg font-medium"
               >
-                {'Cancel'}
+                {bi('Cancel', 'বাতিল')}
               </button>
               <button
                 type="button"
@@ -716,21 +742,25 @@ export const SuppliersView: React.FC = () => {
                 onClick={async () => {
                   const target = supplierToDelete;
                   const toastId = `delete_supp_${target.id}`;
-                  feedback.showLoading('Deleting supplier...', target.company || target.name, toastId);
+                  feedback.showLoading(bi('Deleting supplier...', 'সরবরাহকারী মুছে ফেলা হচ্ছে...'), target.company || target.name, toastId);
                   try {
                     const res = await deleteSupplier(target.id);
                     if (res.success) {
                       setSupplierToDelete(null);
-                      feedback.showSuccess('Supplier Deleted', `${target.company || target.name} removed cleanly.`, toastId);
+                      feedback.showSuccess(
+                        bi('Supplier Deleted', 'সরবরাহকারী মুছে ফেলা হয়েছে'),
+                        bi(`${target.company || target.name} removed cleanly.`, `${target.company || target.name} সফলভাবে সরানো হয়েছে।`),
+                        toastId
+                      );
                     } else {
-                      const msg = res.message || 'Error deleting supplier';
+                      const msg = res.message || bi('Error deleting supplier', 'সরবরাহকারী মুছতে ত্রুটি');
                       setDeleteSupplierError(msg);
-                      feedback.showWarning('Cannot Delete Supplier', msg, toastId);
+                      feedback.showWarning(bi('Cannot Delete Supplier', 'সরবরাহকারী মুছা যাবে না'), msg, toastId);
                     }
                   } catch (err: any) {
-                    const msg = err?.message || 'Error deleting supplier from database';
+                    const msg = err?.message || bi('Error deleting supplier from database', 'ডাটাবেস থেকে সরবরাহকারী মুছতে ত্রুটি');
                     setDeleteSupplierError(msg);
-                    feedback.showError('Delete failed', msg, { id: toastId });
+                    feedback.showError(bi('Delete failed', 'মুছে ফেলা ব্যর্থ'), msg, { id: toastId });
                   }
                 }}
                 className={`px-4 py-1.5 text-xs font-bold text-white rounded-lg flex items-center gap-1.5 shadow-xs transition-colors ${
@@ -740,7 +770,7 @@ export const SuppliersView: React.FC = () => {
                 }`}
               >
                 <Trash2 className="w-3.5 h-3.5" />
-                <span>{'Delete Supplier'}</span>
+                <span>{bi('Delete Supplier', 'সরবরাহকারী মুছুন')}</span>
               </button>
             </div>
           </div>
@@ -763,10 +793,10 @@ export const SuppliersView: React.FC = () => {
                 <div className="min-w-0">
                   <div className="font-bold text-slate-900 text-sm">{biz.shopName}</div>
                   {biz.branchName && (
-                    <div className="text-[11px] font-semibold text-emerald-700">Branch: {biz.branchName}</div>
+                    <div className="text-[11px] font-semibold text-emerald-700">{bi('Branch', 'শাখা')}: {biz.branchName}</div>
                   )}
                   <div className="text-[11px] text-slate-600 truncate">
-                    {[biz.address, biz.mobile ? `Tel: ${biz.mobile}` : '', biz.vatRegistrationNo ? `BIN: ${biz.vatRegistrationNo}` : '']
+                    {[biz.address, biz.mobile ? `${bi('Tel', 'ফোন')}: ${biz.mobile}` : '', biz.vatRegistrationNo ? `BIN: ${biz.vatRegistrationNo}` : '']
                       .filter(Boolean)
                       .join(' · ')}
                   </div>
@@ -789,38 +819,38 @@ export const SuppliersView: React.FC = () => {
                 </p>
               </div>
               <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">
-                Supplier Statement
+                {bi('Supplier Statement', 'সরবরাহকারী বিবরণী')}
               </span>
             </div>
 
             <div className="grid grid-cols-3 gap-2 p-3 bg-slate-50 rounded-xl border text-center text-xs">
               <div>
-                <span className="text-slate-500 block">Total Purchases</span>
+                <span className="text-slate-500 block">{bi('Total Purchases', 'মোট ক্রয়')}</span>
                 <span className="font-bold text-slate-900 font-mono-num">{formatCurrency(ledgerSupplier.totalPurchase, lang)}</span>
               </div>
               <div>
-                <span className="text-slate-500 block">Total Paid</span>
+                <span className="text-slate-500 block">{bi('Total Paid', 'মোট পরিশোধ')}</span>
                 <span className="font-bold text-emerald-700 font-mono-num">{formatCurrency(ledgerSupplier.totalPaid, lang)}</span>
               </div>
               <div>
-                <span className="text-slate-500 block">Payable Due</span>
+                <span className="text-slate-500 block">{bi('Payable Due', 'প্রদেয় বকেয়া')}</span>
                 <span className="font-bold text-rose-700 font-mono-num">{formatCurrency(ledgerSupplier.currentDue, lang)}</span>
               </div>
             </div>
 
             <div className="space-y-2">
-              <span className="font-bold text-xs text-slate-800 block">Transaction History</span>
+              <span className="font-bold text-xs text-slate-800 block">{bi('Transaction History', 'লেনদেনের ইতিহাস')}</span>
               <div className="max-h-60 overflow-y-auto border rounded-xl divide-y text-xs">
                 {supplierTransactions.filter(t => t.supplierId === ledgerSupplier.id).map(t => {
                   const isCredit = t.type === 'due_payment' || t.type === 'return_adjustment';
                   const typeLabel =
                     t.type === 'due_payment'
-                      ? 'Due Payment'
+                      ? bi('Due Payment', 'বকেয়া পরিশোধ')
                       : t.type === 'return_adjustment'
-                      ? 'Return Adjustment'
+                      ? bi('Return Adjustment', 'ফেরত সমন্বয়')
                       : t.type === 'opening'
-                      ? 'Opening Due'
-                      : 'Purchase Due';
+                      ? bi('Opening Due', 'প্রারম্ভিক বকেয়া')
+                      : bi('Purchase Due', 'ক্রয় বকেয়া');
                   return (
                     <div key={t.id} className="p-2.5 flex items-center justify-between">
                       <div>
@@ -834,14 +864,14 @@ export const SuppliersView: React.FC = () => {
                         <span className={`font-bold font-mono-num ${isCredit ? 'text-emerald-700' : 'text-rose-700'}`}>
                           {isCredit ? `-${formatCurrency(t.amount, lang)}` : `+${formatCurrency(t.amount, lang)}`}
                         </span>
-                        <span className="text-[10px] text-slate-500 block">Balance: ৳{t.balanceAfter}</span>
+                        <span className="text-[10px] text-slate-500 block">{bi('Balance', 'ব্যালেন্স')}: {formatMoney(t.balanceAfter)}</span>
                       </div>
                     </div>
                   );
                 })}
                 {supplierTransactions.filter(t => t.supplierId === ledgerSupplier.id).length === 0 && (
                   <div className="py-8 text-center text-slate-400 text-xs">
-                    No previous transaction records found.
+                    {bi('No previous transaction records found.', 'পূর্বের কোনো লেনদেনের রেকর্ড পাওয়া যায়নি।')}
                   </div>
                 )}
               </div>
@@ -854,26 +884,33 @@ export const SuppliersView: React.FC = () => {
                   const res = printSupplierStatement(
                     ledgerSupplier,
                     supplierTransactions.filter(t => t.supplierId === ledgerSupplier.id),
-                    settings,
+                    { ...settings, language: lang },
                     activeBranch
                   );
                   if (res?.opened) {
-                    feedback.showInfo('Print dialog opened', `Statement for ${ledgerSupplier.company || ledgerSupplier.name}`, 'supp_stmt_print');
+                    feedback.showInfo(
+                      bi('Print dialog opened', 'প্রিন্ট ডায়ালগ খোলা হয়েছে'),
+                      `${bi('Statement for', 'বিবরণী:')} ${ledgerSupplier.company || ledgerSupplier.name}`,
+                      'supp_stmt_print'
+                    );
                   } else if (res && !res.cancelled) {
-                    feedback.showError('Print failed', res.error || 'Could not open system print dialog.');
+                    feedback.showError(
+                      bi('Print failed', 'প্রিন্ট ব্যর্থ হয়েছে'),
+                      res.error || bi('Could not open system print dialog.', 'সিস্টেম প্রিন্ট ডায়ালগ খোলা যায়নি।')
+                    );
                   }
                 }}
                 className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 active:scale-95 rounded-lg transition-all cursor-pointer"
               >
                 <Printer className="w-3.5 h-3.5" />
-                <span>Print Statement</span>
+                <span>{bi('Print Statement', 'বিবরণী প্রিন্ট করুন')}</span>
               </button>
               <button
                 type="button"
                 onClick={() => setLedgerSupplier(null)}
                 className="px-4 py-1.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg"
               >
-                Close
+                {bi('Close', 'বন্ধ করুন')}
               </button>
             </div>
           </div>

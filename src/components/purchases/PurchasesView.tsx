@@ -3,7 +3,8 @@ import { useApp } from '../../context/AppContext';
 import { useActionFeedback } from '../../context/ActionFeedbackContext';
 import { resolveBusinessProfile } from '../../config/appIdentity';
 import { Purchase, PurchaseItem, PaymentMethod } from '../../types';
-import { formatCurrency, formatDate, toBnNumber } from '../../utils/formatters';
+import { useTranslation } from '../../i18n';
+import { formatCurrency, formatDate } from '../../utils/formatters';
 import { getShopLogo, printPurchaseOrder } from '../../utils/printEngine';
 import { ComboboxOption, SearchableCombobox } from '../common/SearchableCombobox';
 import { ProductThumbnail } from '../common/ProductThumbnail';
@@ -29,9 +30,9 @@ interface PurchasesViewProps {
 export const PurchasesView: React.FC<PurchasesViewProps> = ({ isAddModalOpen: propIsAddModalOpen, onCloseAddModal: propOnCloseAddModal }) => {
   const { purchases, suppliers, products, recordPurchase, updatePurchase, deletePurchase, isAdmin, settings, branches, activeBranchId, hasPermission } = useApp();
   const feedback = useActionFeedback();
+  const { language: lang, bi, formatNum, formatMoney, paymentLabel } = useTranslation();
   const canEditPurchase = isAdmin || hasPermission('purchase_management', 'edit');
   const canDeletePurchase = isAdmin || hasPermission('purchase_management', 'delete');
-  const lang = settings.language;
   const activeBranch = branches.find(b => b.id === activeBranchId) || branches[0];
   const biz = resolveBusinessProfile(settings, activeBranch);
   const shopLogo = getShopLogo(settings);
@@ -105,11 +106,11 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({ isAddModalOpen: pr
             ? `${s.company} (${s.name})`
             : s.company
           : s.name,
-        sublabel: s.mobile ? `Phone: ${s.mobile}` : undefined,
-        badge: `Due: ৳${s.currentDue}`,
+        sublabel: s.mobile ? `${bi('Phone', 'মোবাইল')}: ${s.mobile}` : undefined,
+        badge: `${bi('Due', 'বকেয়া')}: ${formatMoney(s.currentDue)}`,
         searchText: [s.company, s.name, s.mobile, s.email].filter(Boolean).join(' '),
       })),
-    [suppliers]
+    [suppliers, bi, formatMoney]
   );
 
   const productOptions = useMemo<ComboboxOption[]>(
@@ -120,12 +121,12 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({ isAddModalOpen: pr
         sublabel: [p.code ? `SKU: ${p.code}` : '', p.category || '', p.brand || '']
           .filter(Boolean)
           .join(' · '),
-        badge: `Stock: ${p.currentStock} | ৳${p.purchasePrice}`,
+        badge: `${bi('Stock', 'স্টক')}: ${formatNum(p.currentStock)} | ${formatMoney(p.purchasePrice)}`,
         searchText: [p.name, p.code, p.barcode, p.category, p.brand]
           .filter(Boolean)
           .join(' '),
       })),
-    [activeProducts]
+    [activeProducts, bi, formatNum, formatMoney]
   );
 
   const [discount, setDiscount] = useState<number>(0);
@@ -242,27 +243,33 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({ isAddModalOpen: pr
   const handleSubmitPurchase = async (e: React.FormEvent) => {
     e.preventDefault();
     if (isSubmittingPurchase || !supplierId || items.length === 0) {
-      if (!supplierId) feedback.showWarning('Supplier Required', 'Please select a supplier!');
+      if (!supplierId) feedback.showWarning(bi('Supplier Required', 'সরবরাহকারী নির্বাচন করুন'), bi('Please select a supplier!', 'দয়া করে একজন সরবরাহকারী নির্বাচন করুন!'));
       return;
     }
 
     const supp = suppliers.find(s => s.id === supplierId);
     if (!supp) {
-      feedback.showWarning('Invalid Supplier', 'Selected supplier was not found.');
+      feedback.showWarning(bi('Invalid Supplier', 'অবৈধ সরবরাহকারী'), bi('Selected supplier was not found.', 'নির্বাচিত সরবরাহকারী খুঁজে পাওয়া যায়নি।'));
       return;
     }
 
     const invalidItem = items.find(it => !it.productId || Number(it.quantity) <= 0 || Number(it.purchasePrice) < 0);
     if (invalidItem) {
-      feedback.showWarning('Invalid Purchase Line', 'Each purchase item must have a valid product, quantity >= 1, and non-negative unit price.');
+      feedback.showWarning(
+        bi('Invalid Purchase Line', 'ক্রয় লাইন সঠিক নয়'),
+        bi('Each purchase item must have a valid product, quantity >= 1, and non-negative unit price.', 'প্রতিটি ক্রয় আইটেমে সঠিক পণ্য, পরিমাণ কমপক্ষে ১ এবং বৈধ মূল্য থাকতে হবে।')
+      );
       return;
     }
 
     setIsSubmittingPurchase(true);
     const toastId = editingPurchase ? `purchase_update_${editingPurchase.id}` : 'purchase_create';
     feedback.showLoading(
-      editingPurchase ? 'Updating purchase...' : 'Saving purchase...',
-      `Updating stock & supplier ledger for ${supp.company || supp.name}`,
+      editingPurchase ? bi('Updating purchase...', 'ক্রয় আপডেট হচ্ছে...') : bi('Saving purchase...', 'ক্রয় সংরক্ষণ হচ্ছে...'),
+      bi(
+        `Updating stock & supplier ledger for ${supp.company || supp.name}`,
+        `${supp.company || supp.name}-এর স্টক ও লেজার আপডেট হচ্ছে`
+      ),
       toastId
     );
     const payload = {
@@ -296,16 +303,27 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({ isAddModalOpen: pr
           ...payload,
           invoiceNumber: payload.invoiceNumber || editingPurchase.invoiceNumber,
         });
-        feedback.showSuccess('Purchase Updated', `Purchase order for ${supp.company || supp.name} updated cleanly.`, toastId);
+        feedback.showSuccess(
+          bi('Purchase Updated', 'ক্রয় আপডেট সম্পন্ন'),
+          bi(
+            `Purchase order for ${supp.company || supp.name} updated cleanly.`,
+            `${supp.company || supp.name}-এর ক্রয় অর্ডার সফলভাবে আপডেট হয়েছে।`
+          ),
+          toastId
+        );
       } else {
         await recordPurchase(payload);
-        feedback.showSuccess('Purchase Recorded!', 'Inventory stock & supplier balance updated.', toastId);
+        feedback.showSuccess(
+          bi('Purchase Recorded!', 'ক্রয় সংরক্ষিত হয়েছে!'),
+          bi('Inventory stock & supplier balance updated.', 'স্টক এবং সরবরাহকারীর ব্যালেন্স আপডেট হয়েছে।'),
+          toastId
+        );
       }
       speakVoiceEvent('purchase_success', { followUpEvent: 'stock_updated' });
       closeModal();
     } catch (err: any) {
-      const msg = err?.message || 'Database transaction error';
-      feedback.showError('Failed to save purchase', msg, { id: toastId });
+      const msg = err?.message || bi('Database transaction error', 'ডাটাবেস ট্রানজেকশন ত্রুটি');
+      feedback.showError(bi('Failed to save purchase', 'ক্রয় সংরক্ষণ ব্যর্থ'), msg, { id: toastId });
     } finally {
       setIsSubmittingPurchase(false);
     }
@@ -324,10 +342,13 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({ isAddModalOpen: pr
           <Module2DIcon moduleId="purchases" size="header" />
           <div>
             <h2 className="text-lg font-bold text-slate-900 tracking-tight">
-              {'Purchase Invoices'}
+              {bi('Purchase Invoices', 'ক্রয় ইনভয়েস')}
             </h2>
             <p className="text-xs text-slate-600 mt-0.5">
-              {'Receiving purchases automatically increments stock & logs supplier dues'}
+              {bi(
+                'Receiving purchases automatically increments stock & logs supplier dues',
+                'ক্রয় গ্রহণ করলে স্বয়ংক্রিয়ভাবে স্টক বাড়ে এবং সরবরাহকারীর বকেয়া হিসাব যুক্ত হয়'
+              )}
             </p>
           </div>
         </div>
@@ -337,7 +358,7 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({ isAddModalOpen: pr
           className="flex items-center gap-2 px-3.5 py-2 text-xs md:text-sm font-semibold text-white bg-[#4169E1] hover:brightness-110 rounded-[10px] shadow-xs transition-all self-start md:self-auto cursor-pointer"
         >
           <Plus className="w-4 h-4" />
-          <span>{'New Purchase'}</span>
+          <span>{bi('New Purchase', 'নতুন ক্রয়')}</span>
         </button>
       </div>
 
@@ -349,7 +370,7 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({ isAddModalOpen: pr
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder={'Search invoice or supplier...'}
+            placeholder={bi('Search invoice or supplier...', 'ইনভয়েস বা সরবরাহকারী খুঁজুন...')}
             className="w-full pl-9 pr-3 py-1.5 border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-emerald-500 bg-slate-50/50"
           />
         </div>
@@ -366,7 +387,7 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({ isAddModalOpen: pr
                   <div className="font-mono font-bold text-slate-900">{purchase.invoiceNumber}</div>
                   <div className="font-semibold text-slate-800 truncate mt-0.5">{purchase.supplierName}</div>
                   <div className="text-[11px] text-slate-500">
-                    {formatDate(purchase.date, lang)} · {toBnNumber(purchase.items.length)} items · <span className="capitalize">{purchase.paymentMethod}</span>
+                    {formatDate(purchase.date, lang)} · {formatNum(purchase.items.length)} {bi('items', 'আইটেম')} · <span>{paymentLabel(purchase.paymentMethod)}</span>
                   </div>
                 </div>
                 <div className="text-right shrink-0">
@@ -375,7 +396,7 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({ isAddModalOpen: pr
                   </span>
                   {purchase.due > 0 && (
                     <span className="font-mono-num text-[11px] font-bold text-rose-700">
-                      Due: {formatCurrency(purchase.due, lang)}
+                      {bi('Due', 'বকেয়া')}: {formatCurrency(purchase.due, lang)}
                     </span>
                   )}
                 </div>
@@ -386,13 +407,13 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({ isAddModalOpen: pr
                   className="min-h-[38px] px-3 inline-flex items-center gap-1 text-slate-700 bg-slate-100 rounded-lg font-semibold cursor-pointer"
                 >
                   <Eye className="w-3.5 h-3.5" />
-                  <span>View</span>
+                  <span>{bi('View', 'দেখুন')}</span>
                 </button>
                 {canEditPurchase && (
                   <button
                     onClick={() => handleOpenEdit(purchase)}
                     className="min-w-[38px] min-h-[38px] inline-flex items-center justify-center text-slate-700 bg-slate-100 rounded-lg cursor-pointer"
-                    aria-label={`Edit purchase ${purchase.invoiceNumber}`}
+                    aria-label={`${bi('Edit purchase', 'ক্রয় সম্পাদনা')} ${purchase.invoiceNumber}`}
                   >
                     <Edit2 className="w-3.5 h-3.5" />
                   </button>
@@ -401,7 +422,7 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({ isAddModalOpen: pr
                   <button
                     onClick={() => setPurchaseToDelete(purchase)}
                     className="min-w-[38px] min-h-[38px] inline-flex items-center justify-center text-rose-600 bg-rose-50 border border-rose-200 rounded-lg cursor-pointer"
-                    aria-label={`Delete purchase ${purchase.invoiceNumber}`}
+                    aria-label={`${bi('Delete purchase', 'ক্রয় মুছুন')} ${purchase.invoiceNumber}`}
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                   </button>
@@ -411,7 +432,7 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({ isAddModalOpen: pr
           ))}
           {filteredPurchases.length === 0 && (
             <div className="py-10 text-center text-slate-400 text-xs">
-              {'No purchase records found.'}
+              {bi('No purchase records found.', 'কোনো ক্রয় রেকর্ড পাওয়া যায়নি।')}
             </div>
           )}
         </div>
@@ -421,15 +442,15 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({ isAddModalOpen: pr
           <table className="w-full text-left text-xs">
             <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
               <tr>
-                <th className="px-4 py-3 font-semibold">{'Invoice #'}</th>
-                <th className="px-4 py-3 font-semibold">{'Date'}</th>
-                <th className="px-4 py-3 font-semibold">{'Supplier'}</th>
-                <th className="px-4 py-3 font-semibold text-center">{'Items'}</th>
-                <th className="px-4 py-3 font-semibold text-right">{'Total'}</th>
-                <th className="px-4 py-3 font-semibold text-right">{'Paid'}</th>
-                <th className="px-4 py-3 font-semibold text-right">{'Due'}</th>
-                <th className="px-4 py-3 font-semibold">{'Method'}</th>
-                <th className="px-4 py-3 font-semibold text-right">{'Actions'}</th>
+                <th className="px-4 py-3 font-semibold">{bi('Invoice #', 'ইনভয়েস নং')}</th>
+                <th className="px-4 py-3 font-semibold">{bi('Date', 'তারিখ')}</th>
+                <th className="px-4 py-3 font-semibold">{bi('Supplier', 'সরবরাহকারী')}</th>
+                <th className="px-4 py-3 font-semibold text-center">{bi('Items', 'আইটেম')}</th>
+                <th className="px-4 py-3 font-semibold text-right">{bi('Total', 'মোট')}</th>
+                <th className="px-4 py-3 font-semibold text-right">{bi('Paid', 'পরিশোধিত')}</th>
+                <th className="px-4 py-3 font-semibold text-right">{bi('Due', 'বকেয়া')}</th>
+                <th className="px-4 py-3 font-semibold">{bi('Method', 'মাধ্যম')}</th>
+                <th className="px-4 py-3 font-semibold text-right">{bi('Actions', 'কার্যক্রম')}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -445,7 +466,7 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({ isAddModalOpen: pr
                     {purchase.supplierName}
                   </td>
                   <td className="px-4 py-3 text-center font-mono-num text-slate-700">
-                    {toBnNumber(purchase.items.length)}
+                    {formatNum(purchase.items.length)}
                   </td>
                   <td className="px-4 py-3 text-right font-mono-num font-bold text-slate-900">
                     {formatCurrency(purchase.total, lang)}
@@ -458,27 +479,27 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({ isAddModalOpen: pr
                       {purchase.due > 0 ? formatCurrency(purchase.due, lang) : '—'}
                     </span>
                   </td>
-                  <td className="px-4 py-3 capitalize text-slate-700">
-                    {purchase.paymentMethod}
+                  <td className="px-4 py-3 text-slate-700">
+                    {paymentLabel(purchase.paymentMethod)}
                   </td>
                   <td className="px-4 py-3 text-right whitespace-nowrap">
                     <div className="flex items-center justify-end gap-1.5">
                       <button
                         onClick={() => setSelectedPurchase(purchase)}
                         className="flex items-center gap-1 px-2 py-1 text-slate-700 bg-slate-100 hover:bg-slate-200 active:scale-95 rounded font-medium transition-all cursor-pointer"
-                        title={'View Bill Details'}
-                        aria-label={`View purchase ${purchase.invoiceNumber}`}
+                        title={bi('View Bill Details', 'বিলের বিস্তারিত দেখুন')}
+                        aria-label={`${bi('View purchase', 'ক্রয় দেখুন')} ${purchase.invoiceNumber}`}
                       >
                         <Eye className="w-3.5 h-3.5" />
-                        <span>{'View'}</span>
+                        <span>{bi('View', 'দেখুন')}</span>
                       </button>
 
                       {canEditPurchase && (
                         <button
                           onClick={() => handleOpenEdit(purchase)}
                           className="p-1 text-slate-500 hover:text-[#4169E1] hover:bg-indigo-50 active:scale-95 rounded transition-all cursor-pointer"
-                          title={'Edit Purchase Bill'}
-                          aria-label={`Edit purchase ${purchase.invoiceNumber}`}
+                          title={bi('Edit Purchase Bill', 'ক্রয় বিল সম্পাদনা করুন')}
+                          aria-label={`${bi('Edit purchase', 'ক্রয় সম্পাদনা')} ${purchase.invoiceNumber}`}
                         >
                           <Edit2 className="w-3.5 h-3.5" />
                         </button>
@@ -488,8 +509,8 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({ isAddModalOpen: pr
                         <button
                           onClick={() => setPurchaseToDelete(purchase)}
                           className="p-1 text-rose-500 hover:text-rose-700 hover:bg-rose-50 active:scale-95 rounded transition-all cursor-pointer"
-                          title={'Delete Purchase (Authorized Only)'}
-                          aria-label={`Delete purchase ${purchase.invoiceNumber}`}
+                          title={bi('Delete Purchase (Authorized Only)', 'ক্রয় মুছুন (অনুমোদিত মাত্র)')}
+                          aria-label={`${bi('Delete purchase', 'ক্রয় মুছুন')} ${purchase.invoiceNumber}`}
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
@@ -502,7 +523,7 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({ isAddModalOpen: pr
               {filteredPurchases.length === 0 && (
                 <tr>
                   <td colSpan={9} className="py-12 text-center text-slate-400 text-xs">
-                    {'No purchase records found.'}
+                    {bi('No purchase records found.', 'কোনো ক্রয় রেকর্ড পাওয়া যায়নি।')}
                   </td>
                 </tr>
               )}
@@ -518,7 +539,7 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({ isAddModalOpen: pr
             <div className="p-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
               <h3 className="font-bold text-sm md:text-base text-slate-900 flex items-center gap-2">
                 <Truck className="w-5 h-5 text-[#4169E1]" />
-                <span>{editingPurchase ? 'Edit Purchase Order' : 'New Purchase Order'}</span>
+                <span>{editingPurchase ? bi('Edit Purchase Order', 'ক্রয় অর্ডার সম্পাদনা') : bi('New Purchase Order', 'নতুন ক্রয় অর্ডার')}</span>
               </h3>
               <button
                 onClick={closeModal}
@@ -531,20 +552,20 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({ isAddModalOpen: pr
             <form onSubmit={handleSubmitPurchase} className="p-5 space-y-4 max-h-[75vh] overflow-y-auto text-xs">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-medium text-slate-700 mb-1">{'Supplier *'}</label>
+                  <label className="block font-medium text-slate-700 mb-1">{bi('Supplier *', 'সরবরাহকারী *')}</label>
                   <SearchableCombobox
-                    ariaLabel={'Select Supplier'}
+                    ariaLabel={bi('Select Supplier', 'সরবরাহকারী নির্বাচন')}
                     options={supplierOptions}
                     value={supplierId}
                     onChange={setSupplierId}
-                    placeholder={'Type to search supplier...'}
-                    emptyMessage={'No matching suppliers found'}
+                    placeholder={bi('Type to search supplier...', 'সরবরাহকারী খুঁজতে লিখুন...')}
+                    emptyMessage={bi('No matching suppliers found', 'কোনো মিল থাকা সরবরাহকারী পাওয়া যায়নি')}
                     size="md"
                   />
                 </div>
 
                 <div>
-                  <label className="block font-medium text-slate-700 mb-1">{'Bill / Invoice #'}</label>
+                  <label className="block font-medium text-slate-700 mb-1">{bi('Bill / Invoice #', 'বিল / ইনভয়েস নং')}</label>
                   <input
                     type="text"
                     value={invoiceNumber}
@@ -558,14 +579,14 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({ isAddModalOpen: pr
               {/* Items Table */}
               <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-2">
                 <div className="flex items-center justify-between pb-1 border-b">
-                  <span className="font-bold text-slate-800">{'Purchase Items'}</span>
+                  <span className="font-bold text-slate-800">{bi('Purchase Items', 'ক্রয়ের পণ্যসমূহ')}</span>
                   <button
                     type="button"
                     onClick={addItemRow}
                     className="text-xs font-semibold text-emerald-700 hover:underline flex items-center gap-1"
                   >
                     <Plus className="w-3.5 h-3.5" />
-                    <span>{'+ Add Item'}</span>
+                    <span>{bi('+ Add Item', '+ আইটেম যোগ করুন')}</span>
                   </button>
                 </div>
 
@@ -589,12 +610,12 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({ isAddModalOpen: pr
                           />
                           <div className="flex-1 min-w-0">
                             <SearchableCombobox
-                              ariaLabel={'Select Product'}
+                              ariaLabel={bi('Select Product', 'পণ্য নির্বাচন')}
                               options={productOptions}
                               value={item.productId}
                               onChange={(selectedProdId) => handleItemChange(idx, 'productId', selectedProdId)}
-                              placeholder={'Type to search product...'}
-                              emptyMessage={'No matching products found'}
+                              placeholder={bi('Type to search product...', 'পণ্য খুঁজতে লিখুন...')}
+                              emptyMessage={bi('No matching products found', 'কোনো মিল থাকা পণ্য পাওয়া যায়নি')}
                               size="sm"
                             />
                           </div>
@@ -604,7 +625,7 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({ isAddModalOpen: pr
                         <input
                           type="number"
                           min="1"
-                          placeholder="Qty"
+                          placeholder={bi('Qty', 'পরিমাণ')}
                           value={item.quantity}
                           onChange={(e) => handleItemChange(idx, 'quantity', e.target.value)}
                           className="w-full p-1.5 border border-slate-200 rounded text-xs font-mono-num text-center"
@@ -615,7 +636,7 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({ isAddModalOpen: pr
                         <input
                           type="number"
                           min="0"
-                          placeholder="Rate"
+                          placeholder={bi('Rate', 'দর')}
                           value={item.purchasePrice}
                           onChange={(e) => handleItemChange(idx, 'purchasePrice', e.target.value)}
                           className="w-full p-1.5 border border-slate-200 rounded text-xs font-mono-num text-right"
@@ -646,11 +667,11 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({ isAddModalOpen: pr
               {/* Direct Purchase Costs Breakdown & Discount */}
               <div className="space-y-2">
                 <span className="text-[11px] font-bold text-slate-800 block">
-                  Direct Purchase Costs (Landed Cost Allocation)
+                  {bi('Direct Purchase Costs (Landed Cost Allocation)', 'সরাসরি ক্রয় খরচ (ল্যান্ডেড কস্ট বিভাজন)')}
                 </span>
                 <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2">
                   <div>
-                    <label className="block text-[10px] font-medium text-slate-600 mb-1">{'Discount (৳)'}</label>
+                    <label className="block text-[10px] font-medium text-slate-600 mb-1">{bi('Discount (৳)', 'ছাড় (৳)')}</label>
                     <input
                       type="number"
                       min="0"
@@ -660,7 +681,7 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({ isAddModalOpen: pr
                     />
                   </div>
                   <div>
-                    <label className="block text-[10px] font-medium text-slate-600 mb-1">{'Transport Cost (৳)'}</label>
+                    <label className="block text-[10px] font-medium text-slate-600 mb-1">{bi('Transport Cost (৳)', 'পরিবহন খরচ (৳)')}</label>
                     <input
                       type="number"
                       min="0"
@@ -670,7 +691,7 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({ isAddModalOpen: pr
                     />
                   </div>
                   <div>
-                    <label className="block text-[10px] font-medium text-slate-600 mb-1">{'Loading/Unloading (৳)'}</label>
+                    <label className="block text-[10px] font-medium text-slate-600 mb-1">{bi('Loading/Unloading (৳)', 'লোডিং/আনলোডিং (৳)')}</label>
                     <input
                       type="number"
                       min="0"
@@ -680,7 +701,7 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({ isAddModalOpen: pr
                     />
                   </div>
                   <div>
-                    <label className="block text-[10px] font-medium text-slate-600 mb-1">{'Packaging/Tags (৳)'}</label>
+                    <label className="block text-[10px] font-medium text-slate-600 mb-1">{bi('Packaging/Tags (৳)', 'প্যাকেজিং/ট্যাগ (৳)')}</label>
                     <input
                       type="number"
                       min="0"
@@ -690,7 +711,7 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({ isAddModalOpen: pr
                     />
                   </div>
                   <div>
-                    <label className="block text-[10px] font-medium text-slate-600 mb-1">{'Other Costs (৳)'}</label>
+                    <label className="block text-[10px] font-medium text-slate-600 mb-1">{bi('Other Costs (৳)', 'অন্যান্য খরচ (৳)')}</label>
                     <input
                       type="number"
                       min="0"
@@ -705,16 +726,16 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({ isAddModalOpen: pr
                 <div className="p-2.5 bg-emerald-50 border border-emerald-200 rounded-xl flex flex-wrap items-center justify-between gap-2 text-xs">
                   <div>
                     <span className="font-bold text-emerald-900 block">
-                      Total Landed Batch Cost: {formatCurrency(landedCost, lang)}
+                      {bi('Total Landed Batch Cost', 'মোট ল্যান্ডেড ব্যাচ খরচ')}: {formatCurrency(landedCost, lang)}
                     </span>
                     <span className="text-[10px] text-emerald-700">
-                      Base items (৳{subtotal.toLocaleString()}) + Direct costs (৳{totalDirectCosts.toLocaleString()})
+                      {bi('Base items', 'মূল পণ্য')} ({formatMoney(subtotal)}) + {bi('Direct costs', 'সরাসরি খরচ')} ({formatMoney(totalDirectCosts)})
                     </span>
                   </div>
                   <div className="text-right">
-                    <span className="text-[10px] text-slate-500 uppercase block font-semibold">Landed Cost / Piece</span>
+                    <span className="text-[10px] text-slate-500 uppercase block font-semibold">{bi('Landed Cost / Piece', 'প্রতি পিস ল্যান্ডেড খরচ')}</span>
                     <span className="font-mono-num font-bold text-sm text-emerald-800">
-                      ৳{landedCostPerUnit.toFixed(2)}
+                      ৳{formatNum(landedCostPerUnit.toFixed(2))}
                     </span>
                   </div>
                 </div>
@@ -723,13 +744,13 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({ isAddModalOpen: pr
               {/* Payment Row */}
               <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-2">
                 <div className="flex justify-between items-center text-sm font-bold text-slate-900">
-                  <span>{'Total Payable:'}</span>
+                  <span>{bi('Total Payable:', 'মোট প্রদেয়:')}</span>
                   <span className="font-mono-num text-emerald-800 text-base">{formatCurrency(total, lang)}</span>
                 </div>
 
                 <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-200">
                   <div>
-                    <label className="block font-medium text-slate-700 mb-1">{'Paid Amount *'}</label>
+                    <label className="block font-medium text-slate-700 mb-1">{bi('Paid Amount *', 'পরিশোধিত টাকা *')}</label>
                     <input
                       type="number"
                       min="0"
@@ -741,23 +762,23 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({ isAddModalOpen: pr
                   </div>
 
                   <div>
-                    <label className="block font-medium text-slate-700 mb-1">{'Payment Method'}</label>
+                    <label className="block font-medium text-slate-700 mb-1">{bi('Payment Method', 'পেমেন্ট মাধ্যম')}</label>
                     <select
-                      aria-label={'Payment Method'}
+                      aria-label={bi('Payment Method', 'পেমেন্ট মাধ্যম')}
                       value={paymentMethod}
                       onChange={(e) => setPaymentMethod(e.target.value as any)}
-                      className="w-full p-2 border border-slate-200 rounded-lg bg-white capitalize"
+                      className="w-full p-2 border border-slate-200 rounded-lg bg-white"
                     >
-                      <option value="cash">Cash</option>
-                      <option value="bank">Bank</option>
-                      <option value="bkash">bKash</option>
+                      <option value="cash">{paymentLabel('cash')}</option>
+                      <option value="bank">{paymentLabel('bank')}</option>
+                      <option value="bkash">{paymentLabel('bkash')}</option>
                     </select>
                   </div>
                 </div>
 
                 {due > 0 && (
                   <div className="flex justify-between text-xs font-bold text-rose-700 bg-rose-50 p-2 rounded-lg">
-                    <span>{'Pending Due:'}</span>
+                    <span>{bi('Pending Due:', 'বাকি বকেয়া:')}</span>
                     <span className="font-mono-num">{formatCurrency(due, lang)}</span>
                   </div>
                 )}
@@ -769,7 +790,7 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({ isAddModalOpen: pr
                   onClick={closeModal}
                   className="px-4 py-2 text-xs font-medium text-slate-600 hover:bg-slate-100 rounded-lg"
                 >
-                  {'Cancel'}
+                  {bi('Cancel', 'বাতিল')}
                 </button>
                 <button
                   type="submit"
@@ -777,10 +798,10 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({ isAddModalOpen: pr
                   className="px-5 py-2 text-xs font-bold text-white bg-[#4169E1] hover:brightness-110 disabled:opacity-50 rounded-[10px] shadow-xs transition-all cursor-pointer"
                 >
                   {isSubmittingPurchase
-                    ? 'Saving...'
+                    ? bi('Saving...', 'সংরক্ষণ হচ্ছে...')
                     : editingPurchase
-                    ? 'Update Purchase'
-                    : 'Confirm Purchase'}
+                    ? bi('Update Purchase', 'ক্রয় আপডেট করুন')
+                    : bi('Confirm Purchase', 'ক্রয় নিশ্চিত করুন')}
                 </button>
               </div>
             </form>
@@ -799,7 +820,7 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({ isAddModalOpen: pr
                 </div>
                 <div>
                   <h3 className="font-bold text-sm text-slate-900">
-                    {'Purchase Bill Details'}
+                    {bi('Purchase Bill Details', 'ক্রয় বিলের বিস্তারিত')}
                   </h3>
                   <span className="text-[11px] text-slate-500 font-mono">
                     {selectedPurchase.invoiceNumber} · {selectedPurchase.supplierName}
@@ -826,11 +847,11 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({ isAddModalOpen: pr
               <div className="min-w-0">
                 <div className="font-bold text-slate-900 text-sm">{biz.shopName}</div>
                 {biz.branchName && (
-                  <div className="text-[11px] font-semibold text-emerald-700">Branch: {biz.branchName}</div>
+                  <div className="text-[11px] font-semibold text-emerald-700">{bi('Branch', 'শাখা')}: {biz.branchName}</div>
                 )}
                 {biz.address && <div className="text-[11px] text-slate-600">{biz.address}</div>}
                 <div className="text-[11px] text-slate-600">
-                  Phone: {biz.mobile || '-'}
+                  {bi('Phone', 'ফোন')}: {biz.mobile || '-'}
                   {biz.vatRegistrationNo ? ` · BIN: ${biz.vatRegistrationNo}` : ''}
                 </div>
               </div>
@@ -838,22 +859,22 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({ isAddModalOpen: pr
 
             <div className="space-y-3 text-xs">
               <div className="flex justify-between text-slate-600">
-                <span>{'Date'}:</span>
+                <span>{bi('Date', 'তারিখ')}:</span>
                 <span className="font-medium text-slate-900">{formatDate(selectedPurchase.date, lang)}</span>
               </div>
               <div className="flex justify-between text-slate-600">
-                <span>{'Payment Method'}:</span>
-                <span className="font-medium text-slate-900 capitalize">{selectedPurchase.paymentMethod}</span>
+                <span>{bi('Payment Method', 'পেমেন্ট মাধ্যম')}:</span>
+                <span className="font-medium text-slate-900">{paymentLabel(selectedPurchase.paymentMethod)}</span>
               </div>
 
               <div className="border rounded-lg overflow-x-auto">
                 <table className="w-full min-w-[420px] text-left text-xs">
                   <thead className="bg-slate-50 border-b text-slate-600">
                     <tr>
-                      <th className="p-2 font-semibold">{'Item'}</th>
-                      <th className="p-2 font-semibold text-center">{'Qty'}</th>
-                      <th className="p-2 font-semibold text-right">{'Price'}</th>
-                      <th className="p-2 font-semibold text-right">{'Total'}</th>
+                      <th className="p-2 font-semibold">{bi('Item', 'পণ্য')}</th>
+                      <th className="p-2 font-semibold text-center">{bi('Qty', 'পরিমাণ')}</th>
+                      <th className="p-2 font-semibold text-right">{bi('Price', 'দর')}</th>
+                      <th className="p-2 font-semibold text-right">{bi('Total', 'মোট')}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
@@ -879,7 +900,7 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({ isAddModalOpen: pr
                               </div>
                             </div>
                           </td>
-                          <td className="p-2 text-center font-mono-num">{toBnNumber(item.quantity)}</td>
+                          <td className="p-2 text-center font-mono-num">{formatNum(item.quantity)}</td>
                           <td className="p-2 text-right font-mono-num">{formatCurrency(item.purchasePrice, lang)}</td>
                           <td className="p-2 text-right font-mono-num font-bold">{formatCurrency(item.total, lang)}</td>
                         </tr>
@@ -898,32 +919,32 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({ isAddModalOpen: pr
                 return (
                   <div className="bg-slate-50 p-3 rounded-xl space-y-1.5 border border-slate-200">
                     <div className="flex justify-between text-slate-600">
-                      <span>{'Items Subtotal'}:</span>
+                      <span>{bi('Items Subtotal', 'পণ্যের উপমোট')}:</span>
                       <span className="font-mono-num">{formatCurrency(selectedPurchase.subtotal, lang)}</span>
                     </div>
                     {selectedPurchase.discount > 0 && (
                       <div className="flex justify-between text-emerald-700">
-                        <span>{'Discount'}:</span>
+                        <span>{bi('Discount', 'ছাড়')}:</span>
                         <span className="font-mono-num">-{formatCurrency(selectedPurchase.discount, lang)}</span>
                       </div>
                     )}
                     {viewDirectCosts > 0 && (
                       <div className="flex justify-between text-slate-600">
-                        <span>{'Direct Costs (Transport/Loading/Packaging)'}:</span>
+                        <span>{bi('Direct Costs (Transport/Loading/Packaging)', 'সরাসরি খরচ (পরিবহন/লোডিং/প্যাকেজিং)')}:</span>
                         <span className="font-mono-num">+{formatCurrency(viewDirectCosts, lang)}</span>
                       </div>
                     )}
                     <div className="flex justify-between text-slate-900 font-bold pt-1 border-t border-slate-200">
-                      <span>{'Total Bill'}:</span>
+                      <span>{bi('Total Bill', 'মোট বিল')}:</span>
                       <span className="font-mono-num">{formatCurrency(selectedPurchase.total, lang)}</span>
                     </div>
                     <div className="flex justify-between text-emerald-700">
-                      <span>{'Paid'}:</span>
+                      <span>{bi('Paid', 'পরিশোধিত')}:</span>
                       <span className="font-mono-num font-bold">{formatCurrency(selectedPurchase.paid, lang)}</span>
                     </div>
                     {selectedPurchase.due > 0 && (
                       <div className="flex justify-between text-rose-700 font-bold">
-                        <span>{'Due'}:</span>
+                        <span>{bi('Due', 'বকেয়া')}:</span>
                         <span className="font-mono-num">{formatCurrency(selectedPurchase.due, lang)}</span>
                       </div>
                     )}
@@ -936,24 +957,31 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({ isAddModalOpen: pr
               <button
                 type="button"
                 onClick={() => {
-                  const res = printPurchaseOrder(selectedPurchase, settings, activeBranch);
+                  const res = printPurchaseOrder(selectedPurchase, { ...settings, language: lang }, activeBranch);
                   if (res?.opened) {
-                    feedback.showInfo('Print dialog opened', `Purchase Order ${selectedPurchase.invoiceNumber}`, 'po_print');
+                    feedback.showInfo(
+                      bi('Print dialog opened', 'প্রিন্ট ডায়ালগ খোলা হয়েছে'),
+                      `${bi('Purchase Order', 'ক্রয় অর্ডার')} ${selectedPurchase.invoiceNumber}`,
+                      'po_print'
+                    );
                   } else if (res && !res.cancelled) {
-                    feedback.showError('Print failed', res.error || 'Could not open system print dialog.');
+                    feedback.showError(
+                      bi('Print failed', 'প্রিন্ট ব্যর্থ হয়েছে'),
+                      res.error || bi('Could not open system print dialog.', 'সিস্টেম প্রিন্ট ডায়ালগ খোলা যায়নি।')
+                    );
                   }
                 }}
                 className="flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 active:scale-95 rounded-lg transition-all cursor-pointer"
               >
                 <Printer className="w-3.5 h-3.5" />
-                <span>{'Print Purchase Order'}</span>
+                <span>{bi('Print Purchase Order', 'ক্রয় অর্ডার প্রিন্ট করুন')}</span>
               </button>
               <button
                 type="button"
                 onClick={() => setSelectedPurchase(null)}
                 className="px-4 py-1.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg"
               >
-                {'Close'}
+                {bi('Close', 'বন্ধ করুন')}
               </button>
             </div>
           </div>
@@ -971,7 +999,7 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({ isAddModalOpen: pr
                 </div>
                 <div>
                   <h3 className="font-bold text-sm text-slate-900">
-                    {'Delete Purchase?'}
+                    {bi('Delete Purchase?', 'ক্রয় মুছে ফেলবেন?')}
                   </h3>
                   <span className="text-[11px] text-slate-500 font-mono">
                     {purchaseToDelete.invoiceNumber} · {purchaseToDelete.supplierName}
@@ -989,25 +1017,31 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({ isAddModalOpen: pr
 
             <div className="space-y-2 text-xs text-slate-700">
               <p className="font-medium text-slate-800">
-                {'Are you sure you want to delete this purchase? Related stock, supplier balance and account transactions may be affected.'}
+                {bi(
+                  'Are you sure you want to delete this purchase? Related stock, supplier balance and account transactions may be affected.',
+                  'আপনি কি নিশ্চিত এই ক্রয়টি মুছে ফেলতে চান? এর ফলে সংশ্লিষ্ট স্টক, সরবরাহকারীর ব্যালেন্স ও অ্যাকাউন্ট লেনদেন প্রভাবিত হতে পারে।'
+                )}
               </p>
               <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl space-y-1 text-rose-900 text-[11px]">
                 <div className="flex justify-between font-semibold">
-                  <span>{'Total Amount'}:</span>
+                  <span>{bi('Total Amount', 'মোট টাকা')}:</span>
                   <span className="font-mono-num">{formatCurrency(purchaseToDelete.total, lang)}</span>
                 </div>
                 <div className="flex justify-between text-emerald-800">
-                  <span>{'Paid to restore to account'}:</span>
+                  <span>{bi('Paid to restore to account', 'অ্যাকাউন্টে ফেরতযোগ্য পরিশোধিত অর্থ')}:</span>
                   <span className="font-mono-num">{formatCurrency(purchaseToDelete.paid, lang)}</span>
                 </div>
                 {purchaseToDelete.due > 0 && (
                   <div className="flex justify-between text-rose-800">
-                    <span>{'Supplier due reduced'}:</span>
+                    <span>{bi('Supplier due reduced', 'সরবরাহকারীর বকেয়া কমবে')}:</span>
                     <span className="font-mono-num">{formatCurrency(purchaseToDelete.due, lang)}</span>
                   </div>
                 )}
                 <p className="pt-1 text-rose-700 text-[10px]">
-                  {'⚠ Purchased items will be deducted from product stock inventory.'}
+                  {bi(
+                    '⚠ Purchased items will be deducted from product stock inventory.',
+                    '⚠ ক্রয়কৃত পণ্যসমূহ স্টক ইনভেন্টরি থেকে বিয়োগ করা হবে।'
+                  )}
                 </p>
               </div>
             </div>
@@ -1019,7 +1053,7 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({ isAddModalOpen: pr
                 onClick={() => setPurchaseToDelete(null)}
                 className="px-3 py-1.5 text-xs text-slate-600 hover:bg-slate-100 rounded-lg font-medium"
               >
-                {'Cancel'}
+                {bi('Cancel', 'বাতিল')}
               </button>
               <button
                 type="button"
@@ -1028,13 +1062,28 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({ isAddModalOpen: pr
                   const target = purchaseToDelete;
                   setIsDeletingPurchase(true);
                   const toastId = `delete_purchase_${target.id}`;
-                  feedback.showLoading('Deleting purchase...', `Reversing stock & ledger for ${target.invoiceNumber}`, toastId);
+                  feedback.showLoading(
+                    bi('Deleting purchase...', 'ক্রয় মুছে ফেলা হচ্ছে...'),
+                    bi(
+                      `Reversing stock & ledger for ${target.invoiceNumber}`,
+                      `${target.invoiceNumber}-এর স্টক ও লেজার সমন্বয় হচ্ছে`
+                    ),
+                    toastId
+                  );
                   try {
                     await deletePurchase(target.id);
                     setPurchaseToDelete(null);
-                    feedback.showSuccess('Purchase Deleted', `${target.invoiceNumber} deleted cleanly.`, toastId);
+                    feedback.showSuccess(
+                      bi('Purchase Deleted', 'ক্রয় মুছে ফেলা হয়েছে'),
+                      bi(`${target.invoiceNumber} deleted cleanly.`, `${target.invoiceNumber} সফলভাবে মুছে ফেলা হয়েছে।`),
+                      toastId
+                    );
                   } catch (err: any) {
-                    feedback.showError('Failed to delete purchase', err?.message || 'Database error', { id: toastId });
+                    feedback.showError(
+                      bi('Failed to delete purchase', 'ক্রয় মুছে ফেলতে ব্যর্থ'),
+                      err?.message || bi('Database error', 'ডাটাবেস ত্রুটি'),
+                      { id: toastId }
+                    );
                   } finally {
                     setIsDeletingPurchase(false);
                   }
@@ -1042,7 +1091,7 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({ isAddModalOpen: pr
                 className="px-4 py-1.5 text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 active:scale-95 disabled:opacity-60 rounded-lg flex items-center gap-1.5 shadow-xs transition-all cursor-pointer"
               >
                 <Trash2 className="w-3.5 h-3.5" />
-                <span>{isDeletingPurchase ? ('Deleting...') : ('Delete Purchase')}</span>
+                <span>{isDeletingPurchase ? bi('Deleting...', 'মুছে ফেলা হচ্ছে...') : bi('Delete Purchase', 'ক্রয় মুছুন')}</span>
               </button>
             </div>
           </div>

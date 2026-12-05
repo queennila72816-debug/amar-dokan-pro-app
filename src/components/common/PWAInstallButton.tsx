@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Download, Share, X } from 'lucide-react';
 import { usePWAInstall } from '../../hooks/usePWAInstall';
 import { APP_IDENTITY } from '../../config/appIdentity';
+import { useTranslation } from '../../i18n';
 
 interface PWAInstallButtonProps {
   forceShowLabel?: boolean;
@@ -10,6 +11,7 @@ interface PWAInstallButtonProps {
 export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ forceShowLabel = false }) => {
   const { canInstall, isIOSDevice, promptInstall } = usePWAInstall();
   const [showIOSGuide, setShowIOSGuide] = useState(false);
+  const { t, bi } = useTranslation();
 
   if (!canInstall && !isIOSDevice) return null;
 
@@ -21,19 +23,23 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ forceShowLab
     }
   };
 
+  const installLabel = bi(`Install ${APP_IDENTITY.name}`, `${APP_IDENTITY.name} ইনস্টল করুন`);
+
   return (
     <>
       <button
         type="button"
         onClick={handleClick}
-        title={`Install ${APP_IDENTITY.name} App`}
-        aria-label={`Install ${APP_IDENTITY.name} App`}
+        title={installLabel}
+        aria-label={installLabel}
         className={`flex items-center gap-1.5 px-2.5 py-2 text-xs font-semibold rounded-[10px] bg-[#243B70]/70 hover:bg-[#243B70] text-white border border-[#FF9D32]/40 transition-colors whitespace-nowrap cursor-pointer ${
           forceShowLabel ? 'w-full justify-center' : ''
         }`}
       >
         <Download className="w-3.5 h-3.5 text-[#FF9D32]" />
-        <span className={forceShowLabel ? 'inline' : 'hidden 2xl:inline'}>Install App</span>
+        <span className={forceShowLabel ? 'inline' : 'hidden 2xl:inline'}>
+          {bi('Install App', 'অ্যাপ ইনস্টল')}
+        </span>
       </button>
 
       {showIOSGuide && (
@@ -55,9 +61,9 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ forceShowLab
                   />
                 </div>
                 <div>
-                  <h3 className="text-sm font-bold">Install {APP_IDENTITY.name}</h3>
+                  <h3 className="text-sm font-bold">{installLabel}</h3>
                   <p className="text-[11px] text-[#64748B] dark:text-slate-300">
-                    {APP_IDENTITY.subtitle}
+                    {t('common.tagline')}
                   </p>
                 </div>
               </div>
@@ -65,24 +71,28 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ forceShowLab
                 type="button"
                 onClick={() => setShowIOSGuide(false)}
                 className="p-1.5 rounded-[8px] text-slate-400 hover:text-[#101B3F] dark:hover:text-white cursor-pointer"
-                aria-label="Close"
+                aria-label={t('common.close')}
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
             <p className="text-xs text-[#475569] dark:text-slate-300 leading-relaxed">
-              Add {APP_IDENTITY.name} to your iPhone or iPad Home Screen for fast full-screen access:
+              {bi(
+                `Add ${APP_IDENTITY.name} to your iPhone or iPad Home Screen for fast full-screen access:`,
+                `দ্রুত ব্যবহারের জন্য আপনার আইফোন বা আইপ্যাডের হোম স্ক্রিনে ${APP_IDENTITY.name} যোগ করুন:`
+              )}
             </p>
             <ol className="space-y-1.5 text-xs text-[#172033] dark:text-slate-200 list-decimal pl-4">
               <li>
-                Tap the <Share className="w-3.5 h-3.5 inline-block mx-0.5 text-[#243B70] dark:text-[#FF9D32]" />{' '}
-                <strong>Share</strong> button in Safari.
+                {bi('Tap the', 'ট্যাপ করুন')}{' '}
+                <Share className="w-3.5 h-3.5 inline-block mx-0.5 text-[#243B70] dark:text-[#FF9D32]" />{' '}
+                <strong>{bi('Share button in Safari.', 'সাফারিতে শেয়ার বাটন।')}</strong>
               </li>
               <li>
-                Scroll down and select <strong>Add to Home Screen</strong>.
+                {bi('Scroll down and select Add to Home Screen.', 'নিচে স্ক্রল করে Add to Home Screen বেছে নিন।')}
               </li>
               <li>
-                Tap <strong>Add</strong> in the top-right corner.
+                {bi('Tap Add in the top-right corner.', 'উপরে ডানদিকে Add ট্যাপ করুন।')}
               </li>
             </ol>
             <button
@@ -90,7 +100,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ forceShowLab
               onClick={() => setShowIOSGuide(false)}
               className="w-full py-2.5 rounded-[10px] bg-[#101B3F] hover:bg-[#243B70] text-white text-xs font-bold cursor-pointer transition-colors"
             >
-              Got It
+              {bi('Got It', 'বুঝেছি')}
             </button>
           </div>
         </div>

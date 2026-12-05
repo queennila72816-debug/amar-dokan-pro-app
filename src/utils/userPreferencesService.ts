@@ -1,13 +1,16 @@
 import {
+  AppLanguage,
   DashboardWidgetId,
   ThemePreference,
   UserProductivityPreferences,
 } from '../types';
+import { normalizeAppLanguage } from '../i18n/types';
 import { DEFAULT_SOUND_PREFERENCES } from './soundEngine';
 import { DEFAULT_VOICE_SETTINGS, normalizeVoiceSettings } from './voiceAssistant';
 import { supabase, isSupabaseConfigured, sanitizeUuid } from '../lib/supabase';
 
 const USER_PREFS_STORAGE_PREFIX = 'PROTIVA_USER_PREFS_V1';
+const USER_LANG_STORAGE_PREFIX = 'PROTIVA_USER_LANG_V1';
 
 export const DEFAULT_WIDGET_ORDER: DashboardWidgetId[] = [
   'quick_actions',
@@ -23,6 +26,7 @@ export function getDefaultProductivityPreferences(
   themeMode: ThemePreference = 'light'
 ): UserProductivityPreferences {
   return {
+    language: undefined,
     themeMode,
     sound: {
       ...DEFAULT_SOUND_PREFERENCES,
@@ -86,6 +90,7 @@ export function mergeProductivityPreferences(
   }
 
   return {
+    language: obj.language ? normalizeAppLanguage(obj.language) : undefined,
     themeMode: validTheme,
     sound: {
       enabled: soundObj.enabled !== undefined ? Boolean(soundObj.enabled) : base.sound.enabled,
@@ -129,6 +134,52 @@ function getStorageKey(userId?: string | null): string {
   return `${USER_PREFS_STORAGE_PREFIX}_${userId || 'guest'}`;
 }
 
+function getLangStorageKey(userId?: string | null): string {
+  return `${USER_LANG_STORAGE_PREFIX}_${userId || 'guest'}`;
+}
+
+/**
+ * Strictly isolated per-user language reader. Never leaks User A's preference to User B.
+ */
+export function loadLocalUserLanguage(userId?: string | null): AppLanguage | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const direct = localStorage.getItem(getLangStorageKey(userId));
+    if (direct) return normalizeAppLanguage(direct);
+
+    const rawPrefs = localStorage.getItem(getStorageKey(userId));
+    if (rawPrefs) {
+      const parsed = JSON.parse(rawPrefs);
+      if (parsed && typeof parsed.language === 'string') {
+        return normalizeAppLanguage(parsed.language);
+      }
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveLocalUserLanguage(lang: AppLanguage, userId?: string | null): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const normalized = normalizeAppLanguage(lang);
+    localStorage.setItem(getLangStorageKey(userId), normalized);
+    const existingRaw = localStorage.getItem(getStorageKey(userId));
+    const basePrefs = existingRaw
+      ? mergeProductivityPreferences(JSON.parse(existingRaw))
+      : getDefaultProductivityPreferences();
+    const updated = {
+      ...basePrefs,
+      language: normalized,
+      updatedAt: new Date().toISOString(),
+    };
+    localStorage.setItem(getStorageKey(userId), JSON.stringify(updated));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
 export function loadLocalUserPreferences(
   userId?: string | null,
   fallbackTheme: ThemePreference = 'light'
@@ -137,9 +188,12 @@ export function loadLocalUserPreferences(
   try {
     const raw =
       localStorage.getItem(getStorageKey(userId)) ||
-      localStorage.getItem(getStorageKey(null));
+      (userId ? null : localStorage.getItem(getStorageKey(null)));
     if (!raw) return getDefaultProductivityPreferences(fallbackTheme);
-    return mergeProductivityPreferences(JSON.parse(raw), fallbackTheme);
+    const merged = mergeProductivityPreferences(JSON.parse(raw), fallbackTheme);
+    const directLang = localStorage.getItem(getLangStorageKey(userId));
+    if (directLang) merged.language = normalizeAppLanguage(directLang);
+    return merged;
   } catch {
     return getDefaultProductivityPreferences(fallbackTheme);
   }
@@ -151,9 +205,20 @@ export function saveLocalUserPreferences(
 ): void {
   if (typeof window === 'undefined') return;
   try {
-    const serialized = JSON.stringify({ ...prefs, updatedAt: new Date().toISOString() });
+    const existingLang = loadLocalUserLanguage(userId);
+    const resolvedLang = prefs.language || existingLang || undefined;
+    const serialized = JSON.stringify({
+      ...prefs,
+      ...(resolvedLang ? { language: resolvedLang } : {}),
+      updatedAt: new Date().toISOString(),
+    });
     localStorage.setItem(getStorageKey(userId), serialized);
-    localStorage.setItem(getStorageKey(null), serialized);
+    if (resolvedLang) {
+      localStorage.setItem(getLangStorageKey(userId), resolvedLang);
+    }
+    if (!userId) {
+      localStorage.setItem(getStorageKey(null), serialized);
+    }
   } catch {
     // ignore storage quota errors
   }
@@ -197,6 +262,66 @@ export async function loadUserPreferencesFromSupabase(
   }
 }
 
+export async function saveUserLanguageToSupabase(
+  userId: string,
+  lang: AppLanguage
+): Promise<{ saved: boolean; remoteSupported: boolean }> {
+  const safeId = sanitizeUuid(userId);
+  const normalized = normalizeAppLanguage(lang);
+  if (!safeId || !isSupabaseConfigured) {
+    return { saved: false, remoteSupported: false };
+  }
+
+  try {
+    const { data, error: readErr } = await supabase
+      .from('user_profiles')
+      .select('ui_preferences')
+      .eq('id', safeId)
+      .maybeSingle();
+
+    if (readErr) {
+      const code = String(readErr.code || '');
+      const msg = String(readErr.message || '').toLowerCase();
+      if (code === '42703' || code === 'PGRST204' || msg.includes('ui_preferences')) {
+        return { saved: false, remoteSupported: false };
+      }
+    }
+
+    const existingObj =
+      data?.ui_preferences && typeof data.ui_preferences === 'object'
+        ? (data.ui_preferences as Record<string, any>)
+        : {};
+    const localPrefs = loadLocalUserPreferences(userId);
+    const mergedPayload = {
+      ...localPrefs,
+      ...existingObj,
+      language: normalized,
+      updatedAt: new Date().toISOString(),
+    };
+
+    const { error } = await supabase
+      .from('user_profiles')
+      .update({
+        ui_preferences: mergedPayload,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', safeId);
+
+    if (error) {
+      const code = String(error.code || '');
+      const msg = String(error.message || '').toLowerCase();
+      if (code === '42703' || code === 'PGRST204' || msg.includes('ui_preferences')) {
+        return { saved: false, remoteSupported: false };
+      }
+      return { saved: false, remoteSupported: true };
+    }
+
+    return { saved: true, remoteSupported: true };
+  } catch {
+    return { saved: false, remoteSupported: true };
+  }
+}
+
 export async function saveUserPreferencesToSupabase(
   userId: string,
   prefs: UserProductivityPreferences
@@ -207,8 +332,10 @@ export async function saveUserPreferencesToSupabase(
   }
 
   try {
+    const localLang = loadLocalUserLanguage(userId);
     const payload = {
       ...prefs,
+      ...(prefs.language || localLang ? { language: prefs.language || localLang } : {}),
       updatedAt: new Date().toISOString(),
     };
     const { error } = await supabase

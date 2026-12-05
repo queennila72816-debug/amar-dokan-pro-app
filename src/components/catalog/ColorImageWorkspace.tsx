@@ -19,6 +19,7 @@ import {
   AlertCircle,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { useTranslation } from '../../i18n';
 import { Product, ProductColor, ProductColorImage } from '../../types';
 import { SearchableCombobox, ComboboxOption } from '../common/SearchableCombobox';
 import { ProductThumbnail } from '../common/ProductThumbnail';
@@ -79,6 +80,7 @@ export const ColorImageWorkspace: React.FC<ColorImageWorkspaceProps> = ({
     reassignProductImageColor,
     deleteProductColorImage,
   } = useApp();
+  const { bi, formatNum } = useTranslation();
 
   const canCreateOrEdit = isAdmin || hasPermission('product_management', 'create') || hasPermission('product_management', 'edit');
   const canDelete = isAdmin || hasPermission('product_management', 'delete') || hasPermission('product_management', 'edit');
@@ -167,12 +169,15 @@ export const ColorImageWorkspace: React.FC<ColorImageWorkspaceProps> = ({
         return {
           id: p.id,
           label: `${p.name} (${p.code})`,
-          sublabel: `${p.category} · ${colors.length} color${colors.length === 1 ? '' : 's'} · ${imgsCount} photo${imgsCount === 1 ? '' : 's'}`,
+          sublabel: bi(
+            `${p.category} · ${formatNum(colors.length)} color${colors.length === 1 ? '' : 's'} · ${formatNum(imgsCount)} photo${imgsCount === 1 ? '' : 's'}`,
+            `${p.category} · ${formatNum(colors.length)}টি রঙ · ${formatNum(imgsCount)}টি ছবি`
+          ),
           badge: p.barcode ? p.barcode.slice(-6) : p.code,
           searchText: `${p.name} ${p.code} ${p.barcode} ${p.category} ${(p.variants || []).map(v => `${v.sku} ${v.color || ''}`).join(' ')}`,
         };
       }),
-    [activeProducts]
+    [activeProducts, bi, formatNum]
   );
 
   const showToast = (type: 'success' | 'error', message: string) => {
@@ -187,7 +192,7 @@ export const ColorImageWorkspace: React.FC<ColorImageWorkspaceProps> = ({
    * Handles unsynced local-color-* items seamlessly so upload always links to a real color_id.
    */
   const ensurePersistedColorId = async (color: ProductColor): Promise<string> => {
-    if (!selectedProduct) throw new Error('Select a product first.');
+    if (!selectedProduct) throw new Error(bi('Select a product first.', 'প্রথমে একটি পণ্য নির্বাচন করুন।'));
     if (!color.id.startsWith('local-color-')) {
       return color.id;
     }
@@ -201,7 +206,7 @@ export const ColorImageWorkspace: React.FC<ColorImageWorkspaceProps> = ({
     if (!selectedProduct || !canCreateOrEdit) return;
     const clean = newColorName.trim();
     if (!clean) {
-      showToast('error', 'Please enter a color name.');
+      showToast('error', bi('Please enter a color name.', 'অনুগ্রহ করে রঙের নাম লিখুন।'));
       return;
     }
 
@@ -212,7 +217,7 @@ export const ColorImageWorkspace: React.FC<ColorImageWorkspaceProps> = ({
       setSelectedColorId(dup.id);
       setIsAddingColor(false);
       setNewColorName('');
-      showToast('success', `Selected existing color "${dup.colorName}".`);
+      showToast('success', bi(`Selected existing color "${dup.colorName}".`, `বিদ্যমান রঙ "${dup.colorName}" নির্বাচন করা হয়েছে।`));
       return;
     }
 
@@ -222,9 +227,12 @@ export const ColorImageWorkspace: React.FC<ColorImageWorkspaceProps> = ({
       setSelectedColorId(created.id);
       setNewColorName('');
       setIsAddingColor(false);
-      showToast('success', `Added color "${created.colorName}" (ID linked to ${selectedProduct.code}).`);
+      showToast('success', bi(
+        `Added color "${created.colorName}" (ID linked to ${selectedProduct.code}).`,
+        `"${created.colorName}" রঙ যোগ করা হয়েছে (${selectedProduct.code}-এর সাথে যুক্ত)।`
+      ));
     } catch (err: any) {
-      showToast('error', err?.message || 'Failed to add color.');
+      showToast('error', err?.message || bi('Failed to add color.', 'রঙ যোগ করতে ব্যর্থ।'));
     } finally {
       setSavingColorAction(false);
     }
@@ -234,7 +242,7 @@ export const ColorImageWorkspace: React.FC<ColorImageWorkspaceProps> = ({
     if (!selectedProduct || !canCreateOrEdit) return;
     const clean = editingColorName.trim();
     if (!clean) {
-      showToast('error', 'Color name cannot be empty.');
+      showToast('error', bi('Color name cannot be empty.', 'রঙের নাম খালি রাখা যাবে না।'));
       return;
     }
     setSavingColorAction(true);
@@ -242,9 +250,9 @@ export const ColorImageWorkspace: React.FC<ColorImageWorkspaceProps> = ({
       const persistedId = await ensurePersistedColorId(color);
       await updateProductColor(selectedProduct.id, persistedId, clean, editingColorHex);
       setEditingColorId(null);
-      showToast('success', `Updated color to "${clean}".`);
+      showToast('success', bi(`Updated color to "${clean}".`, `রঙ পরিবর্তন করে "${clean}" করা হয়েছে।`));
     } catch (err: any) {
-      showToast('error', err?.message || 'Failed to update color.');
+      showToast('error', err?.message || bi('Failed to update color.', 'রঙ আপডেট করতে ব্যর্থ।'));
     } finally {
       setSavingColorAction(false);
     }
@@ -255,15 +263,15 @@ export const ColorImageWorkspace: React.FC<ColorImageWorkspaceProps> = ({
     const target = confirmDeleteColor;
     setConfirmDeleteColor(null);
     if (target.id.startsWith('local-color-')) {
-      showToast('error', 'This color comes from a variant SKU and cannot be removed here.');
+      showToast('error', bi('This color comes from a variant SKU and cannot be removed here.', 'এই রঙটি একটি ভ্যারিয়েন্ট SKU থেকে এসেছে এবং এখান থেকে মুছে ফেলা যাবে না।'));
       return;
     }
     setSavingColorAction(true);
     try {
       await deleteProductColor(selectedProduct.id, target.id);
-      showToast('success', `Removed color "${target.colorName}" and its photos.`);
+      showToast('success', bi(`Removed color "${target.colorName}" and its photos.`, `"${target.colorName}" রঙ এবং এর ছবিগুলো মুছে ফেলা হয়েছে।`));
     } catch (err: any) {
-      showToast('error', err?.message || 'Failed to delete color.');
+      showToast('error', err?.message || bi('Failed to delete color.', 'রঙ মুছতে ব্যর্থ।'));
     } finally {
       setSavingColorAction(false);
     }
@@ -279,7 +287,7 @@ export const ColorImageWorkspace: React.FC<ColorImageWorkspaceProps> = ({
     for (const file of files) {
       const check = validateImageFile(file);
       if (!check.valid) {
-        showToast('error', check.error || `Invalid file: ${file.name}`);
+        showToast('error', check.error || bi(`Invalid file: ${file.name}`, `অবৈধ ফাইল: ${file.name}`));
       } else {
         validFiles.push(file);
       }
@@ -290,7 +298,7 @@ export const ColorImageWorkspace: React.FC<ColorImageWorkspaceProps> = ({
     try {
       targetColorId = await ensurePersistedColorId(activeColor);
     } catch (err: any) {
-      showToast('error', err?.message || 'Failed to prepare color record.');
+      showToast('error', err?.message || bi('Failed to prepare color record.', 'রঙের রেকর্ড প্রস্তুত করতে ব্যর্থ।'));
       return;
     }
 
@@ -322,7 +330,7 @@ export const ColorImageWorkspace: React.FC<ColorImageWorkspaceProps> = ({
           prev.map(item => (item.id === qId ? { ...item, progress: 100, status: 'done' } : item))
         );
       } catch (err: any) {
-        const msg = err?.message || 'Upload failed.';
+        const msg = err?.message || bi('Upload failed.', 'আপলোড ব্যর্থ হয়েছে।');
         setUploadQueue(prev =>
           prev.map(item =>
             item.id === qId ? { ...item, status: 'error', error: msg } : item
@@ -335,7 +343,10 @@ export const ColorImageWorkspace: React.FC<ColorImageWorkspaceProps> = ({
     if (successCount > 0) {
       showToast(
         'success',
-        `Uploaded ${successCount} image${successCount === 1 ? '' : 's'} for ${selectedProduct.name} · ${activeColor.colorName}.`
+        bi(
+          `Uploaded ${formatNum(successCount)} image${successCount === 1 ? '' : 's'} for ${selectedProduct.name} · ${activeColor.colorName}.`,
+          `${selectedProduct.name} · ${activeColor.colorName}-এর জন্য ${formatNum(successCount)}টি ছবি আপলোড হয়েছে।`
+        )
       );
     }
 
@@ -352,7 +363,7 @@ export const ColorImageWorkspace: React.FC<ColorImageWorkspaceProps> = ({
 
     const check = validateImageFile(file);
     if (!check.valid) {
-      showToast('error', check.error || 'Invalid replacement file.');
+      showToast('error', check.error || bi('Invalid replacement file.', 'প্রতিস্থাপনের ফাইলটি অবৈধ।'));
       return;
     }
 
@@ -363,9 +374,9 @@ export const ColorImageWorkspace: React.FC<ColorImageWorkspaceProps> = ({
         image: targetImg,
         file,
       });
-      showToast('success', `Replaced photo "${targetImg.fileName || 'image'}" successfully.`);
+      showToast('success', bi(`Replaced photo "${targetImg.fileName || 'image'}" successfully.`, `"${targetImg.fileName || 'ছবি'}" সফলভাবে প্রতিস্থাপিত হয়েছে।`));
     } catch (err: any) {
-      showToast('error', err?.message || 'Failed to replace photo.');
+      showToast('error', err?.message || bi('Failed to replace photo.', 'ছবি প্রতিস্থাপন ব্যর্থ হয়েছে।'));
     } finally {
       setReplacingImageId(null);
       replaceTargetRef.current = null;
@@ -381,9 +392,9 @@ export const ColorImageWorkspace: React.FC<ColorImageWorkspaceProps> = ({
         colorId: img.colorId,
         imageId: img.id,
       });
-      showToast('success', 'Updated primary photo for this color.');
+      showToast('success', bi('Updated primary photo for this color.', 'এই রঙের প্রধান ছবি আপডেট করা হয়েছে।'));
     } catch (err: any) {
-      showToast('error', err?.message || 'Failed to set primary image.');
+      showToast('error', err?.message || bi('Failed to set primary image.', 'প্রধান ছবি নির্ধারণ ব্যর্থ হয়েছে।'));
     } finally {
       setBusyImageId(null);
     }
@@ -404,7 +415,7 @@ export const ColorImageWorkspace: React.FC<ColorImageWorkspaceProps> = ({
         orderedImageIds: reordered.map(i => i.id),
       });
     } catch (err: any) {
-      showToast('error', err?.message || 'Failed to reorder images.');
+      showToast('error', err?.message || bi('Failed to reorder images.', 'ছবির ক্রম পরিবর্তন ব্যর্থ হয়েছে।'));
     } finally {
       setBusyImageId(null);
     }
@@ -422,9 +433,9 @@ export const ColorImageWorkspace: React.FC<ColorImageWorkspaceProps> = ({
         imageId: img.id,
         targetColorId: persistedTargetId,
       });
-      showToast('success', `Moved image to color "${targetColor.colorName}".`);
+      showToast('success', bi(`Moved image to color "${targetColor.colorName}".`, `ছবিটি "${targetColor.colorName}" রঙে সরানো হয়েছে।`));
     } catch (err: any) {
-      showToast('error', err?.message || 'Failed to reassign image color.');
+      showToast('error', err?.message || bi('Failed to reassign image color.', 'ছবির রঙ পরিবর্তন ব্যর্থ হয়েছে।'));
     } finally {
       setBusyImageId(null);
     }
@@ -440,9 +451,9 @@ export const ColorImageWorkspace: React.FC<ColorImageWorkspaceProps> = ({
         productId: selectedProduct.id,
         image: target,
       });
-      showToast('success', 'Image deleted from catalog & cloud storage.');
+      showToast('success', bi('Image deleted from catalog & cloud storage.', 'ছবিটি ক্যাটালগ ও ক্লাউড স্টোরেজ থেকে মুছে ফেলা হয়েছে।'));
     } catch (err: any) {
-      showToast('error', err?.message || 'Failed to delete image.');
+      showToast('error', err?.message || bi('Failed to delete image.', 'ছবি মুছতে ব্যর্থ।'));
     } finally {
       setBusyImageId(null);
     }
@@ -499,15 +510,15 @@ export const ColorImageWorkspace: React.FC<ColorImageWorkspaceProps> = ({
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div className="flex-1 min-w-0">
             <label className="block text-[11px] font-bold uppercase tracking-wider text-[#64748B] dark:text-slate-400 mb-1.5">
-              Select Existing Product (Name, SKU, or Product Code)
+              {bi('Select Existing Product (Name, SKU, or Product Code)', 'বিদ্যমান পণ্য নির্বাচন করুন (নাম, SKU বা পণ্য কোড)')}
             </label>
             <SearchableCombobox
-              ariaLabel="Select Product for Color Image Management"
+              ariaLabel={bi('Select Product for Color Image Management', 'রঙের ছবি ব্যবস্থাপনার জন্য পণ্য নির্বাচন')}
               options={productOptions}
               value={selectedProductId}
               onChange={id => setSelectedProductId(id)}
-              placeholder="Search product by name, SKU, or barcode..."
-              emptyMessage="No active products found in Product Management"
+              placeholder={bi('Search product by name, SKU, or barcode...', 'পণ্যের নাম, SKU বা বারকোড দিয়ে খুঁজুন...')}
+              emptyMessage={bi('No active products found in Product Management', 'পণ্য ব্যবস্থাপনায় কোনো সক্রিয় পণ্য পাওয়া যায়নি')}
               size="md"
             />
           </div>
@@ -529,11 +540,13 @@ export const ColorImageWorkspace: React.FC<ColorImageWorkspaceProps> = ({
                   {selectedProduct.name}
                 </div>
                 <div className="text-[11px] text-[#64748B] dark:text-slate-400 font-mono">
-                  Code: {selectedProduct.code} · {selectedProduct.category}
+                  {bi('Code:', 'কোড:')} {selectedProduct.code} · {selectedProduct.category}
                 </div>
                 <div className="text-[11px] font-semibold text-[#087F8C] dark:text-[#5EEAD4]">
-                  {productColors.length} Color{productColors.length === 1 ? '' : 's'} ·{' '}
-                  {(selectedProduct.productImages || []).length} Photo{(selectedProduct.productImages || []).length === 1 ? '' : 's'}
+                  {bi(
+                    `${formatNum(productColors.length)} Color${productColors.length === 1 ? '' : 's'} · ${formatNum((selectedProduct.productImages || []).length)} Photo${(selectedProduct.productImages || []).length === 1 ? '' : 's'}`,
+                    `${formatNum(productColors.length)}টি রঙ · ${formatNum((selectedProduct.productImages || []).length)}টি ছবি`
+                  )}
                 </div>
               </div>
               {onCloseModal && (
@@ -552,7 +565,7 @@ export const ColorImageWorkspace: React.FC<ColorImageWorkspaceProps> = ({
 
       {!selectedProduct ? (
         <div className="adp-card p-10 text-center text-xs text-[#64748B] dark:text-slate-400">
-          Select a product above or create a product in Products &amp; Variants first.
+          {bi('Select a product above or create a product in Products & Variants first.', 'উপরে থেকে একটি পণ্য নির্বাচন করুন অথবা প্রথমে পণ্য ও ভ্যারিয়েন্ট থেকে নতুন পণ্য তৈরি করুন।')}
         </div>
       ) : (
         <div className={`grid grid-cols-1 ${compact ? 'lg:grid-cols-12' : 'lg:grid-cols-12'} gap-4 items-start`}>
@@ -562,10 +575,10 @@ export const ColorImageWorkspace: React.FC<ColorImageWorkspaceProps> = ({
               <div>
                 <h3 className="text-xs font-bold text-[#172033] dark:text-white flex items-center gap-1.5">
                   <Palette className="w-4 h-4 text-[#087F8C] dark:text-[#D6AD60]" />
-                  <span>Product Colors</span>
+                  <span>{bi('Product Colors', 'পণ্যের রঙসমূহ')}</span>
                 </h3>
                 <p className="text-[11px] text-[#64748B] dark:text-slate-400 mt-0.5">
-                  Choose a color to upload or manage its photos
+                  {bi('Choose a color to upload or manage its photos', 'ছবি আপলোড বা পরিচালনার জন্য একটি রঙ নির্বাচন করুন')}
                 </p>
               </div>
               {canCreateOrEdit && (
@@ -575,7 +588,7 @@ export const ColorImageWorkspace: React.FC<ColorImageWorkspaceProps> = ({
                   className="px-2.5 py-1 rounded-lg bg-[#087F8C]/10 dark:bg-[#087F8C]/25 text-[#087F8C] dark:text-[#5EEAD4] hover:bg-[#087F8C]/20 text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-colors"
                 >
                   <Plus className="w-3.5 h-3.5" />
-                  <span>Add Color</span>
+                  <span>{bi('Add Color', 'রঙ যোগ')}</span>
                 </button>
               )}
             </div>
@@ -588,7 +601,7 @@ export const ColorImageWorkspace: React.FC<ColorImageWorkspaceProps> = ({
               >
                 <div className="flex items-center justify-between">
                   <span className="text-[11px] font-bold text-[#172033] dark:text-white">
-                    New Product Color
+                    {bi('New Product Color', 'পণ্যের নতুন রঙ')}
                   </span>
                   <button
                     type="button"
@@ -626,7 +639,7 @@ export const ColorImageWorkspace: React.FC<ColorImageWorkspaceProps> = ({
                 <div className="flex items-center gap-2">
                   <input
                     type="color"
-                    aria-label="Pick color hex"
+                    aria-label={bi('Pick color hex', 'রঙের কোড বাছাই')}
                     value={newColorHex}
                     onChange={e => setNewColorHex(e.target.value)}
                     className="w-9 h-9 rounded-lg border border-slate-200 dark:border-[#1F3158] cursor-pointer p-0.5 bg-white dark:bg-[#101B35]"
@@ -638,7 +651,7 @@ export const ColorImageWorkspace: React.FC<ColorImageWorkspaceProps> = ({
                       setNewColorName(e.target.value);
                       setNewColorHex(inferColorHex(e.target.value, undefined));
                     }}
-                    placeholder="e.g. Navy Blue, Ash Grey..."
+                    placeholder={bi('e.g. Navy Blue, Ash Grey...', 'যেমন Navy Blue, Ash Grey...')}
                     className="flex-1 px-2.5 py-2 text-xs border border-slate-200 dark:border-[#1F3158] rounded-lg bg-white dark:bg-[#101B35] text-[#172033] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#087F8C]/30"
                   />
                   <button
@@ -646,7 +659,7 @@ export const ColorImageWorkspace: React.FC<ColorImageWorkspaceProps> = ({
                     disabled={savingColorAction}
                     className="px-3 py-2 rounded-lg bg-[#087F8C] hover:bg-[#066974] text-white text-xs font-bold cursor-pointer disabled:opacity-50"
                   >
-                    {savingColorAction ? 'Saving...' : 'Save'}
+                    {savingColorAction ? bi('Saving...', 'সংরক্ষণ...') : bi('Save', 'সংরক্ষণ')}
                   </button>
                 </div>
               </form>
@@ -657,10 +670,10 @@ export const ColorImageWorkspace: React.FC<ColorImageWorkspaceProps> = ({
               <div className="p-5 rounded-xl bg-slate-50 dark:bg-[#0E182E] border border-dashed border-slate-200 dark:border-[#1F3158] text-center space-y-2">
                 <Palette className="w-6 h-6 text-slate-400 mx-auto" />
                 <div className="text-xs font-semibold text-slate-700 dark:text-slate-200">
-                  No colors configured for {selectedProduct.name}
+                  {bi(`No colors configured for ${selectedProduct.name}`, `${selectedProduct.name}-এর জন্য কোনো রঙ সেট করা হয়নি`)}
                 </div>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                  Add colors (e.g., Black, White, Navy Blue) to attach manual photos to each color.
+                  {bi('Add colors (e.g., Black, White, Navy Blue) to attach manual photos to each color.', 'প্রতিটি রঙের সাথে আলাদা ছবি যুক্ত করতে রঙ যোগ করুন (যেমন Black, White, Navy Blue)।')}
                 </p>
                 {canCreateOrEdit && !isAddingColor && (
                   <button
@@ -669,7 +682,7 @@ export const ColorImageWorkspace: React.FC<ColorImageWorkspaceProps> = ({
                     className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#087F8C] text-white text-xs font-bold cursor-pointer"
                   >
                     <Plus className="w-3.5 h-3.5" />
-                    <span>Add First Color</span>
+                    <span>{bi('Add First Color', 'প্রথম রঙ যোগ করুন')}</span>
                   </button>
                 )}
               </div>
@@ -707,7 +720,7 @@ export const ColorImageWorkspace: React.FC<ColorImageWorkspaceProps> = ({
                             onClick={() => setEditingColorId(null)}
                             className="px-2.5 py-1 text-[11px] text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#162344] rounded-md cursor-pointer"
                           >
-                            Cancel
+                            {bi('Cancel', 'বাতিল')}
                           </button>
                           <button
                             type="button"
@@ -716,7 +729,7 @@ export const ColorImageWorkspace: React.FC<ColorImageWorkspaceProps> = ({
                             className="px-2.5 py-1 text-[11px] font-bold bg-[#087F8C] text-white rounded-md cursor-pointer flex items-center gap-1"
                           >
                             <Check className="w-3 h-3" />
-                            <span>Save</span>
+                            <span>{bi('Save', 'সংরক্ষণ')}</span>
                           </button>
                         </div>
                       </div>
@@ -754,11 +767,11 @@ export const ColorImageWorkspace: React.FC<ColorImageWorkspaceProps> = ({
                           <div className="text-[11px] mt-0.5 flex items-center gap-1.5">
                             {imgs.length > 0 ? (
                               <span className="text-emerald-700 dark:text-emerald-400 font-semibold">
-                                Uploaded ({imgs.length})
+                                {bi(`Uploaded (${formatNum(imgs.length)})`, `আপলোড হয়েছে (${formatNum(imgs.length)})`)}
                               </span>
                             ) : (
                               <span className="text-amber-700 dark:text-amber-400 font-medium">
-                                Needs Photo
+                                {bi('Needs Photo', 'ছবি প্রয়োজন')}
                               </span>
                             )}
                             <span className="text-slate-300 dark:text-slate-600">·</span>
@@ -776,7 +789,7 @@ export const ColorImageWorkspace: React.FC<ColorImageWorkspaceProps> = ({
                         >
                           <button
                             type="button"
-                            title="Edit color name or swatch"
+                            title={bi('Edit color name or swatch', 'রঙের নাম বা কোড সম্পাদনা')}
                             onClick={() => {
                               setEditingColorId(color.id);
                               setEditingColorName(color.colorName);
@@ -789,7 +802,7 @@ export const ColorImageWorkspace: React.FC<ColorImageWorkspaceProps> = ({
                           {canDelete && !color.id.startsWith('local-color-') && (
                             <button
                               type="button"
-                              title="Delete color"
+                              title={bi('Delete color', 'রঙ মুছুন')}
                               onClick={() => setConfirmDeleteColor(color)}
                               className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30 cursor-pointer"
                             >
@@ -809,7 +822,7 @@ export const ColorImageWorkspace: React.FC<ColorImageWorkspaceProps> = ({
           <div className="lg:col-span-8 adp-card p-4 space-y-4">
             {!activeColor ? (
               <div className="py-12 text-center text-xs text-[#64748B] dark:text-slate-400">
-                Add or select a product color on the left to upload and manage its images.
+                {bi('Add or select a product color on the left to upload and manage its images.', 'ছবি আপলোড এবং পরিচালনা করতে বাম পাশ থেকে একটি রঙ নির্বাচন বা যোগ করুন।')}
               </div>
             ) : (
               <>
@@ -824,8 +837,11 @@ export const ColorImageWorkspace: React.FC<ColorImageWorkspaceProps> = ({
                         {selectedProduct.name} — {activeColor.colorName}
                       </h3>
                       <p className="text-[11px] text-[#64748B] dark:text-slate-400 font-mono">
-                        Product ID: {selectedProduct.id.slice(0, 8)}… · Color ID: {activeColor.id.slice(0, 8)}… ·{' '}
-                        {activeColorImages.length} Image{activeColorImages.length === 1 ? '' : 's'}
+                        {bi('Product ID:', 'পণ্য আইডি:')} {selectedProduct.id.slice(0, 8)}… · {bi('Color ID:', 'রঙ আইডি:')} {activeColor.id.slice(0, 8)}… ·{' '}
+                        {bi(
+                          `${formatNum(activeColorImages.length)} Image${activeColorImages.length === 1 ? '' : 's'}`,
+                          `${formatNum(activeColorImages.length)}টি ছবি`
+                        )}
                       </p>
                     </div>
                   </div>
@@ -837,7 +853,7 @@ export const ColorImageWorkspace: React.FC<ColorImageWorkspaceProps> = ({
                       className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-[10px] bg-[#087F8C] hover:bg-[#066974] text-white text-xs font-bold shadow-xs cursor-pointer transition-colors shrink-0"
                     >
                       <ImagePlus className="w-4 h-4" />
-                      <span>Upload {activeColor.colorName} Photos</span>
+                      <span>{bi(`Upload ${activeColor.colorName} Photos`, `${activeColor.colorName} রঙের ছবি আপলোড`)}</span>
                     </button>
                   )}
                 </div>
@@ -877,11 +893,14 @@ export const ColorImageWorkspace: React.FC<ColorImageWorkspaceProps> = ({
                       <Upload className="w-5 h-5" />
                     </div>
                     <div className="text-xs font-bold text-[#172033] dark:text-white">
-                      Click to select or drag &amp; drop photos for{' '}
+                      {bi('Click to select or drag & drop photos for ', 'ছবি বাছাই করতে ক্লিক করুন বা ড্র্যাগ করে ছাড়ুন: ')}
                       <span className="text-[#087F8C] dark:text-[#5EEAD4]">{activeColor.colorName}</span>
                     </div>
                     <div className="text-[11px] text-[#64748B] dark:text-slate-400 mt-1">
-                      Supports JPG, JPEG, PNG, WEBP · Max 5 MB per photo · Multiple photos allowed per color
+                      {bi(
+                        'Supports JPG, JPEG, PNG, WEBP · Max 5 MB per photo · Multiple photos allowed per color',
+                        'JPG, JPEG, PNG, WEBP সমর্থিত · প্রতি ছবি সর্বোচ্চ ৫ এমবি · প্রতি রঙে একাধিক ছবি আপলোড করা যাবে'
+                      )}
                     </div>
                   </div>
                 )}
@@ -900,12 +919,12 @@ export const ColorImageWorkspace: React.FC<ColorImageWorkspaceProps> = ({
                           </span>
                           <span className="font-mono-num text-[11px] font-bold">
                             {item.status === 'error' ? (
-                              <span className="text-rose-600">Failed</span>
+                              <span className="text-rose-600">{bi('Failed', 'ব্যর্থ')}</span>
                             ) : item.status === 'done' ? (
-                              <span className="text-emerald-600">Uploaded (100%)</span>
+                              <span className="text-emerald-600">{bi('Uploaded (100%)', 'আপলোড সম্পন্ন (১০০%)')}</span>
                             ) : (
                               <span className="text-[#087F8C] dark:text-[#5EEAD4]">
-                                {item.progress}%
+                                {formatNum(item.progress)}%
                               </span>
                             )}
                           </span>
@@ -934,10 +953,13 @@ export const ColorImageWorkspace: React.FC<ColorImageWorkspaceProps> = ({
                 {activeColorImages.length === 0 ? (
                   <div className="py-10 text-center space-y-1.5 border border-slate-100 dark:border-[#1F3158] rounded-xl bg-slate-50/50 dark:bg-[#0E182E]/50">
                     <p className="text-xs font-semibold text-slate-700 dark:text-slate-200">
-                      No photos uploaded yet for {activeColor.colorName}
+                      {bi(`No photos uploaded yet for ${activeColor.colorName}`, `${activeColor.colorName} রঙের কোনো ছবি এখনো আপলোড হয়নি`)}
                     </p>
                     <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                      The first uploaded photo becomes the primary image for this color in POS, Catalog, Inventory, and Invoices.
+                      {bi(
+                        'The first uploaded photo becomes the primary image for this color in POS, Catalog, Inventory, and Invoices.',
+                        'প্রথম আপলোড করা ছবিটি POS, ক্যাটালগ, স্টক এবং ইনভয়েসে এই রঙের প্রধান ছবি হিসেবে ব্যবহৃত হবে।'
+                      )}
                     </p>
                   </div>
                 ) : (
@@ -964,12 +986,12 @@ export const ColorImageWorkspace: React.FC<ColorImageWorkspaceProps> = ({
                             {img.isPrimary && (
                               <span className="absolute top-2 left-2 inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#087F8C] text-white text-[10px] font-bold shadow-xs">
                                 <Star className="w-3 h-3 fill-current" />
-                                <span>Primary</span>
+                                <span>{bi('Primary', 'প্রধান')}</span>
                               </span>
                             )}
 
                             <span className="absolute top-2 right-2 px-1.5 py-0.5 rounded bg-slate-900/70 text-white text-[10px] font-mono-num font-bold">
-                              #{idx + 1}
+                              #{formatNum(idx + 1)}
                             </span>
 
                             {isBusy && (
@@ -981,7 +1003,7 @@ export const ColorImageWorkspace: React.FC<ColorImageWorkspaceProps> = ({
                             <button
                               type="button"
                               onClick={() => setPreviewImage(img)}
-                              title="Full preview"
+                              title={bi('Full preview', 'পূর্ণ প্রিভিউ')}
                               className="absolute bottom-2 right-2 p-1.5 rounded-lg bg-slate-900/75 text-white opacity-90 hover:opacity-100 cursor-pointer"
                             >
                               <Eye className="w-3.5 h-3.5" />
@@ -991,7 +1013,7 @@ export const ColorImageWorkspace: React.FC<ColorImageWorkspaceProps> = ({
                           <div className="p-2.5 space-y-2 text-[11px] flex-1 flex flex-col justify-between">
                             <div>
                               <div className="font-semibold text-[#172033] dark:text-white truncate">
-                                {img.fileName || `${activeColor.colorName} Photo #${idx + 1}`}
+                                {img.fileName || bi(`${activeColor.colorName} Photo #${formatNum(idx + 1)}`, `${activeColor.colorName} ছবি #${formatNum(idx + 1)}`)}
                               </div>
                               <div className="text-[10px] text-[#64748B] dark:text-slate-400 font-mono">
                                 {formatFileSize(img.fileSize)}
@@ -1013,13 +1035,13 @@ export const ColorImageWorkspace: React.FC<ColorImageWorkspaceProps> = ({
                                     }`}
                                   >
                                     <Star className="w-3 h-3" />
-                                    <span>{img.isPrimary ? 'Primary' : 'Set Primary'}</span>
+                                    <span>{img.isPrimary ? bi('Primary', 'প্রধান') : bi('Set Primary', 'প্রধান করুন')}</span>
                                   </button>
 
                                   <button
                                     type="button"
                                     disabled={isBusy}
-                                    title="Replace image file"
+                                    title={bi('Replace image file', 'ছবি পরিবর্তন করুন')}
                                     onClick={() => {
                                       replaceTargetRef.current = img;
                                       replaceInputRef.current?.click();
@@ -1032,7 +1054,7 @@ export const ColorImageWorkspace: React.FC<ColorImageWorkspaceProps> = ({
                                   <button
                                     type="button"
                                     disabled={idx === 0 || isBusy}
-                                    title="Move earlier"
+                                    title={bi('Move earlier', 'আগে সরান')}
                                     onClick={() => handleMoveImageOrder(idx, -1)}
                                     className="p-1.5 rounded-lg bg-slate-100 dark:bg-[#162344] text-slate-700 dark:text-slate-200 hover:bg-slate-200 disabled:opacity-40 cursor-pointer"
                                   >
@@ -1042,7 +1064,7 @@ export const ColorImageWorkspace: React.FC<ColorImageWorkspaceProps> = ({
                                   <button
                                     type="button"
                                     disabled={idx === activeColorImages.length - 1 || isBusy}
-                                    title="Move later"
+                                    title={bi('Move later', 'পরে সরান')}
                                     onClick={() => handleMoveImageOrder(idx, 1)}
                                     className="p-1.5 rounded-lg bg-slate-100 dark:bg-[#162344] text-slate-700 dark:text-slate-200 hover:bg-slate-200 disabled:opacity-40 cursor-pointer"
                                   >
@@ -1053,7 +1075,7 @@ export const ColorImageWorkspace: React.FC<ColorImageWorkspaceProps> = ({
                                     <button
                                       type="button"
                                       disabled={isBusy}
-                                      title="Delete image"
+                                      title={bi('Delete image', 'ছবি মুছুন')}
                                       onClick={() => setConfirmDeleteImage(img)}
                                       className="p-1.5 rounded-lg bg-rose-50 dark:bg-rose-950/30 text-rose-600 hover:bg-rose-100 cursor-pointer"
                                     >
@@ -1066,7 +1088,7 @@ export const ColorImageWorkspace: React.FC<ColorImageWorkspaceProps> = ({
                                   <div className="flex items-center gap-1.5">
                                     <FolderSync className="w-3 h-3 text-slate-400 shrink-0" />
                                     <select
-                                      aria-label="Reassign color"
+                                      aria-label={bi('Reassign color', 'রঙ পরিবর্তন')}
                                       value={img.colorId}
                                       disabled={isBusy}
                                       onChange={e => handleReassignColor(img, e.target.value)}
@@ -1074,7 +1096,7 @@ export const ColorImageWorkspace: React.FC<ColorImageWorkspaceProps> = ({
                                     >
                                       {productColors.map(c => (
                                         <option key={c.id} value={c.id}>
-                                          Color: {c.colorName}
+                                          {bi('Color:', 'রঙ:')} {c.colorName}
                                         </option>
                                       ))}
                                     </select>
@@ -1110,7 +1132,7 @@ export const ColorImageWorkspace: React.FC<ColorImageWorkspaceProps> = ({
                   {selectedProduct.name} · {activeColor?.colorName}
                 </div>
                 <div className="text-[11px] text-[#64748B] dark:text-slate-400 font-mono">
-                  {previewImage.fileName || 'Product Photo'} {formatFileSize(previewImage.fileSize) ? `· ${formatFileSize(previewImage.fileSize)}` : ''}
+                  {previewImage.fileName || bi('Product Photo', 'পণ্যের ছবি')} {formatFileSize(previewImage.fileSize) ? `· ${formatFileSize(previewImage.fileSize)}` : ''}
                 </div>
               </div>
               <button
@@ -1137,13 +1159,13 @@ export const ColorImageWorkspace: React.FC<ColorImageWorkspaceProps> = ({
       {confirmDeleteImage && (
         <div className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs">
           <div className="bg-white dark:bg-[#101B35] rounded-2xl border border-slate-200 dark:border-[#1F3158] max-w-sm w-full p-5 space-y-4 shadow-xl">
-            <h4 className="text-sm font-bold text-[#172033] dark:text-white">Delete Color Image?</h4>
+            <h4 className="text-sm font-bold text-[#172033] dark:text-white">{bi('Delete Color Image?', 'রঙের ছবি মুছবেন?')}</h4>
             <p className="text-xs text-[#64748B] dark:text-slate-400">
-              This will permanently remove{' '}
+              {bi('This will permanently remove ', 'এতে ক্লাউড স্টোরেজ থেকে স্থায়ীভাবে মুছে যাবে: ')}
               <span className="font-semibold text-[#172033] dark:text-white">
-                {confirmDeleteImage.fileName || 'this photo'}
-              </span>{' '}
-              from cloud storage and unlink it from this product color.
+                {confirmDeleteImage.fileName || bi('this photo', 'এই ছবিটি')}
+              </span>
+              {bi(' from cloud storage and unlink it from this product color.', ' এবং এই পণ্যের রঙ থেকে সংযোগ বিচ্ছিন্ন হবে।')}
             </p>
             <div className="flex justify-end gap-2 pt-2">
               <button
@@ -1151,14 +1173,14 @@ export const ColorImageWorkspace: React.FC<ColorImageWorkspaceProps> = ({
                 onClick={() => setConfirmDeleteImage(null)}
                 className="px-3.5 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#162344] rounded-lg cursor-pointer"
               >
-                Cancel
+                {bi('Cancel', 'বাতিল')}
               </button>
               <button
                 type="button"
                 onClick={handleDeleteImageConfirmed}
                 className="px-4 py-1.5 text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 rounded-lg cursor-pointer"
               >
-                Delete Photo
+                {bi('Delete Photo', 'ছবি মুছুন')}
               </button>
             </div>
           </div>
@@ -1170,10 +1192,13 @@ export const ColorImageWorkspace: React.FC<ColorImageWorkspaceProps> = ({
         <div className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs">
           <div className="bg-white dark:bg-[#101B35] rounded-2xl border border-slate-200 dark:border-[#1F3158] max-w-sm w-full p-5 space-y-4 shadow-xl">
             <h4 className="text-sm font-bold text-[#172033] dark:text-white">
-              Remove Color &ldquo;{confirmDeleteColor.colorName}&rdquo;?
+              {bi(`Remove Color "${confirmDeleteColor.colorName}"?`, `"${confirmDeleteColor.colorName}" রঙটি সরাবেন?`)}
             </h4>
             <p className="text-xs text-[#64748B] dark:text-slate-400">
-              All photos linked to <span className="font-semibold">{confirmDeleteColor.colorName}</span> will be deleted. Product variants and inventory stock remain intact.
+              {bi(
+                `All photos linked to ${confirmDeleteColor.colorName} will be deleted. Product variants and inventory stock remain intact.`,
+                `${confirmDeleteColor.colorName} রঙের সাথে যুক্ত সকল ছবি মুছে যাবে। তবে পণ্যের ভ্যারিয়েন্ট ও স্টক অক্ষত থাকবে।`
+              )}
             </p>
             <div className="flex justify-end gap-2 pt-2">
               <button
@@ -1181,14 +1206,14 @@ export const ColorImageWorkspace: React.FC<ColorImageWorkspaceProps> = ({
                 onClick={() => setConfirmDeleteColor(null)}
                 className="px-3.5 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#162344] rounded-lg cursor-pointer"
               >
-                Cancel
+                {bi('Cancel', 'বাতিল')}
               </button>
               <button
                 type="button"
                 onClick={handleDeleteColorConfirmed}
                 className="px-4 py-1.5 text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 rounded-lg cursor-pointer"
               >
-                Remove Color
+                {bi('Remove Color', 'রঙ সরান')}
               </button>
             </div>
           </div>

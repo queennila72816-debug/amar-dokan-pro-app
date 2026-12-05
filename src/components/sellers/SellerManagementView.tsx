@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { useActionFeedback } from '../../context/ActionFeedbackContext';
 import { Seller } from '../../types';
@@ -74,23 +74,43 @@ export const SellerManagementView: React.FC = () => {
   const [resetMsg, setResetMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   // Filtered sellers list
-  const filteredSellers = sellers.filter(s => {
-    const matchSearch =
-      s.fullName.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      s.username.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      s.phone.includes(searchQuery);
+  const filteredSellers = useMemo(() => {
+    const q = searchQuery.toLowerCase();
+    return sellers.filter(s => {
+      const matchSearch =
+        !q ||
+        s.fullName.toLowerCase().includes(q) ||
+        s.username.toLowerCase().includes(q) ||
+        s.phone.includes(searchQuery);
 
-    const matchStatus = statusFilter === 'all' || s.status === statusFilter;
-    const matchBranch = branchFilter === 'all' || s.branchId === branchFilter;
+      const matchStatus = statusFilter === 'all' || s.status === statusFilter;
+      const matchBranch = branchFilter === 'all' || s.branchId === branchFilter;
 
-    return matchSearch && matchStatus && matchBranch;
-  });
+      return matchSearch && matchStatus && matchBranch;
+    });
+  }, [sellers, searchQuery, statusFilter, branchFilter]);
 
   // Calculate metrics
   const totalSellers = sellers.length;
-  const activeSellersCount = sellers.filter(s => s.status === 'active').length;
-  const totalSellerSalesAmount = sellers.reduce((acc, curr) => acc + (curr.totalSalesAmount || 0), 0);
-  const topSeller = [...sellers].sort((a, b) => (b.totalSalesAmount || 0) - (a.totalSalesAmount || 0))[0];
+  const { activeSellersCount, totalSellerSalesAmount, topSeller } = useMemo(() => {
+    let activeCount = 0;
+    let totalSales = 0;
+    let best: Seller | undefined;
+    for (let i = 0; i < sellers.length; i++) {
+      const s = sellers[i];
+      if (s.status === 'active') activeCount += 1;
+      const amt = s.totalSalesAmount || 0;
+      totalSales += amt;
+      if (!best || amt > (best.totalSalesAmount || 0)) {
+        best = s;
+      }
+    }
+    return {
+      activeSellersCount: activeCount,
+      totalSellerSalesAmount: totalSales,
+      topSeller: best,
+    };
+  }, [sellers]);
 
   // Open Edit Modal
   const handleOpenEdit = (seller: Seller) => {

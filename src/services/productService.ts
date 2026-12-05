@@ -130,17 +130,24 @@ const BARCODE_STUDIO_CACHE_TTL_MS = 30_000;
 const BARCODE_STUDIO_MAX_CACHE_ENTRIES = 30;
 const barcodePageCache = new Map<string, { expiresAt: number; data: BarcodeStudioPageResult }>();
 const barcodeCategoryCache = new Map<string, { expiresAt: number; categories: string[] }>();
+const barcodePageInFlight = new Map<string, Promise<BarcodeStudioPageResult>>();
 
 export function invalidateBarcodeStudioCache(businessId?: string): void {
   if (!businessId) {
     barcodePageCache.clear();
     barcodeCategoryCache.clear();
+    barcodePageInFlight.clear();
     return;
   }
   const prefix = `${businessId}|`;
   for (const key of barcodePageCache.keys()) {
     if (key.startsWith(prefix)) {
       barcodePageCache.delete(key);
+    }
+  }
+  for (const key of barcodePageInFlight.keys()) {
+    if (key.startsWith(prefix)) {
+      barcodePageInFlight.delete(key);
     }
   }
   barcodeCategoryCache.delete(businessId);
@@ -163,8 +170,13 @@ export const productService = {
       if (cached && cached.expiresAt > Date.now()) {
         return { ...cached.data, fromCache: true };
       }
+      const pending = barcodePageInFlight.get(cacheKey);
+      if (pending) {
+        return pending;
+      }
     }
 
+    const requestPromise = (async (): Promise<BarcodeStudioPageResult> => {
     const from = (page - 1) * pageSize;
     const to = from + pageSize - 1;
 
@@ -276,6 +288,14 @@ export const productService = {
     });
 
     return result;
+    })();
+
+    barcodePageInFlight.set(cacheKey, requestPromise);
+    try {
+      return await requestPromise;
+    } finally {
+      barcodePageInFlight.delete(cacheKey);
+    }
   },
 
   async fetchProducts(businessId?: string): Promise<Product[]> {

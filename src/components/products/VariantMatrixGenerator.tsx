@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { ProductVariant } from '../../types';
+import { useTranslation } from '../../i18n';
 import { generateClothingSku, generateUniqueEan13Barcode } from '../../utils/barcodeGenerator';
 import { inferColorHex } from '../../utils/productImageResolver';
 import {
@@ -50,6 +51,7 @@ export const VariantMatrixGenerator: React.FC<VariantMatrixGeneratorProps> = ({
   onChange,
   existingBarcodes,
 }) => {
+  const { bi, formatNum } = useTranslation();
   // Selected sizes & colors for quick matrix generation
   const [selectedSizes, setSelectedSizes] = useState<string[]>(['M', 'L', 'XL']);
   const [selectedColors, setSelectedColors] = useState<string[]>(['Black', 'White', 'Navy Blue']);
@@ -105,7 +107,7 @@ export const VariantMatrixGenerator: React.FC<VariantMatrixGeneratorProps> = ({
   // 1-Click Generate Combinations Matrix
   const handleGenerateMatrix = () => {
     if (selectedSizes.length === 0 || selectedColors.length === 0) {
-      setMatrixError('Please select at least one Size and one Color before generating the matrix.');
+      setMatrixError(bi('Please select at least one Size and one Color before generating the matrix.', 'ম্যাট্রিক্স তৈরি করার আগে কমপক্ষে একটি সাইজ ও একটি রঙ নির্বাচন করুন।'));
       return;
     }
     setMatrixError(null);
@@ -186,17 +188,17 @@ export const VariantMatrixGenerator: React.FC<VariantMatrixGeneratorProps> = ({
         <div>
           <h3 className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
             <Sparkles className="w-4 h-4 text-purple-600" />
-            <span>Apparel Size &amp; Color Matrix Generator</span>
+            <span>{bi('Apparel Size & Color Matrix Generator', 'পোশাকের সাইজ ও রঙ ম্যাট্রিক্স জেনারেটর')}</span>
           </h3>
           <p className="text-[11px] text-slate-500">
-            Select sizes and colors to generate all unique SKUs, barcodes, and inventory records.
+            {bi('Select sizes and colors to generate all unique SKUs, barcodes, and inventory records.', 'সব আলাদা SKU, বারকোড ও স্টক তৈরি করতে সাইজ এবং রঙ নির্বাচন করুন।')}
           </p>
         </div>
 
         <div className="text-right">
-          <span className="text-[10px] text-slate-400 block">Total Combined Stock</span>
+          <span className="text-[10px] text-slate-400 block">{bi('Total Combined Stock', 'মোট সম্মিলিত স্টক')}</span>
           <span className="text-xs font-bold text-emerald-700 font-mono-num">
-            {totalStock} pcs ({variants.length} Variants)
+            {bi(`${formatNum(totalStock)} pcs (${formatNum(variants.length)} Variants)`, `${formatNum(totalStock)} পিস (${formatNum(variants.length)}টি ভ্যারিয়েন্ট)`)}
           </span>
         </div>
       </div>
@@ -205,7 +207,7 @@ export const VariantMatrixGenerator: React.FC<VariantMatrixGeneratorProps> = ({
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {/* Sizes Selector */}
         <div className="space-y-2 bg-white p-3 rounded-xl border border-slate-200">
-          <label className="text-xs font-semibold text-slate-700 block">1. Select Clothing Sizes</label>
+          <label className="text-xs font-semibold text-slate-700 block">{bi('1. Select Clothing Sizes', '১. পোশাকের সাইজ নির্বাচন করুন')}</label>
           <div className="flex flex-wrap gap-1.5">
             {PRESET_SIZES.map(s => {
               const isSelected = selectedSizes.includes(s);
@@ -238,7 +240,7 @@ export const VariantMatrixGenerator: React.FC<VariantMatrixGeneratorProps> = ({
                   handleAddCustomSize(e);
                 }
               }}
-              placeholder="+ Custom size (e.g. 38, 40)"
+              placeholder={bi('+ Custom size (e.g. 38, 40)', '+ কাস্টম সাইজ (যেমন 38, 40)')}
               className="px-2 py-1 text-xs border border-slate-300 rounded-lg flex-1"
             />
             <button
@@ -246,14 +248,14 @@ export const VariantMatrixGenerator: React.FC<VariantMatrixGeneratorProps> = ({
               onClick={handleAddCustomSize}
               className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-lg cursor-pointer"
             >
-              Add
+              {bi('Add', 'যোগ')}
             </button>
           </div>
         </div>
 
         {/* Colors Selector */}
         <div className="space-y-2 bg-white p-3 rounded-xl border border-slate-200">
-          <label className="text-xs font-semibold text-slate-700 block">2. Select Apparel Colors</label>
+          <label className="text-xs font-semibold text-slate-700 block">{bi('2. Select Apparel Colors', '২. পোশাকের রঙ নির্বাচন করুন')}</label>
           <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto">
             {PRESET_COLORS.map(c => {
               const isSelected = selectedColors.includes(c.name);
@@ -290,7 +292,7 @@ export const VariantMatrixGenerator: React.FC<VariantMatrixGeneratorProps> = ({
                   handleAddCustomColor(e);
                 }
               }}
-              placeholder="+ Custom color name"
+              placeholder={bi('+ Custom color name', '+ কাস্টম রঙের নাম')}
               className="px-2 py-1 text-xs border border-slate-300 rounded-lg flex-1"
             />
             <button
@@ -298,7 +300,7 @@ export const VariantMatrixGenerator: React.FC<VariantMatrixGeneratorProps> = ({
               onClick={handleAddCustomColor}
               className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-lg cursor-pointer"
             >
-              Add
+              {bi('Add', 'যোগ')}
             </button>
           </div>
         </div>
@@ -308,7 +310,7 @@ export const VariantMatrixGenerator: React.FC<VariantMatrixGeneratorProps> = ({
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-purple-50/60 p-3 rounded-xl border border-purple-200">
         <div className="flex items-center gap-3">
           <label className="text-xs text-purple-900 font-semibold flex items-center gap-1.5">
-            <span>Default Starting Stock per Variant:</span>
+            <span>{bi('Default Starting Stock per Variant:', 'প্রতি ভ্যারিয়েন্টে প্রারম্ভিক স্টক:')}</span>
             <input
               type="number"
               min="0"
@@ -327,14 +329,14 @@ export const VariantMatrixGenerator: React.FC<VariantMatrixGeneratorProps> = ({
             className="flex items-center gap-1.5 px-4 py-2 bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold rounded-xl shadow-xs cursor-pointer transition-colors"
           >
             <Grid className="w-4 h-4" />
-            <span>Generate Matrix ({selectedSizes.length * selectedColors.length} Variants)</span>
+            <span>{bi(`Generate Matrix (${formatNum(selectedSizes.length * selectedColors.length)} Variants)`, `ম্যাট্রিক্স তৈরি (${formatNum(selectedSizes.length * selectedColors.length)}টি ভ্যারিয়েন্ট)`)}</span>
           </button>
           <button
             type="button"
             onClick={handleAddSingleRow}
             className="px-3 py-2 bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 text-xs font-semibold rounded-xl cursor-pointer"
           >
-            + Single Row
+            {bi('+ Single Row', '+ একক সারি')}
           </button>
         </div>
       </div>
@@ -351,13 +353,13 @@ export const VariantMatrixGenerator: React.FC<VariantMatrixGeneratorProps> = ({
           <table className="w-full text-left text-xs border-collapse">
             <thead className="bg-slate-50 sticky top-0 z-10 border-b border-slate-200 text-slate-600 font-semibold">
               <tr>
-                <th className="py-2 px-2.5">Color</th>
-                <th className="py-2 px-2.5">Size</th>
-                <th className="py-2 px-2.5">SKU</th>
-                <th className="py-2 px-2.5">Barcode</th>
-                <th className="py-2 px-2.5 w-20">Stock</th>
-                <th className="py-2 px-2.5 w-24">Sale Price</th>
-                <th className="py-2 px-2.5 w-24">Cost</th>
+                <th className="py-2 px-2.5">{bi('Color', 'রঙ')}</th>
+                <th className="py-2 px-2.5">{bi('Size', 'সাইজ')}</th>
+                <th className="py-2 px-2.5">{bi('SKU', 'SKU')}</th>
+                <th className="py-2 px-2.5">{bi('Barcode', 'বারকোড')}</th>
+                <th className="py-2 px-2.5 w-20">{bi('Stock', 'স্টক')}</th>
+                <th className="py-2 px-2.5 w-24">{bi('Sale Price', 'বিক্রয়মূল্য')}</th>
+                <th className="py-2 px-2.5 w-24">{bi('Cost', 'ক্রয়মূল্য')}</th>
                 <th className="py-2 px-2 w-8"></th>
               </tr>
             </thead>
@@ -399,7 +401,7 @@ export const VariantMatrixGenerator: React.FC<VariantMatrixGeneratorProps> = ({
                       <button
                         type="button"
                         onClick={() => handleRegenerateVariantBarcode(v.id)}
-                        title="Generate unique EAN-13 barcode for this variant"
+                        title={bi('Generate unique EAN-13 barcode for this variant', 'এই ভ্যারিয়েন্টের জন্য ইউনিক EAN-13 বারকোড তৈরি করুন')}
                         className="p-1 rounded border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-600 cursor-pointer shrink-0"
                       >
                         <RotateCcw className="w-3 h-3" />
@@ -457,7 +459,7 @@ export const VariantMatrixGenerator: React.FC<VariantMatrixGeneratorProps> = ({
         </div>
       ) : (
         <div className="p-6 text-center text-xs text-slate-400 bg-white rounded-xl border border-dashed border-slate-200">
-          No variants created yet. Click 'Generate Matrix' above to create all size &amp; color combinations.
+          {bi("No variants created yet. Click 'Generate Matrix' above to create all size & color combinations.", "এখনো কোনো ভ্যারিয়েন্ট তৈরি হয়নি। সকল সাইজ ও রঙের কম্বিনেশন তৈরি করতে উপরের 'ম্যাট্রিক্স তৈরি' বাটনে ক্লিক করুন।")}
         </div>
       )}
     </div>

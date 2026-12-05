@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { Product, ProductVariant } from '../../types';
-import { formatCurrency } from '../../utils/formatters';
+import { useTranslation } from '../../i18n';
 import { MODULE_THEMES } from '../../config/moduleTheme';
 import { ColorImageWorkspace } from './ColorImageWorkspace';
 import { ProductDetailGalleryModal } from './ProductDetailGalleryModal';
@@ -41,6 +41,7 @@ export const ProductCatalogView: React.FC<ProductCatalogViewProps> = ({ onSelect
     pendingCatalogProductId,
     setPendingCatalogProductId,
   } = useApp();
+  const { bi, formatMoney, formatNum } = useTranslation();
 
   const canManageCatalog =
     isAdmin ||
@@ -218,10 +219,13 @@ export const ProductCatalogView: React.FC<ProductCatalogViewProps> = ({ onSelect
             <h1
               className={`text-xl md:text-2xl font-bold ${MODULE_THEMES.catalog.headerAccentText}`}
             >
-              Apparel Photo Catalog
+              {bi('Apparel Photo Catalog', 'পোশাকের ফটো ক্যাটালগ')}
             </h1>
             <p className="text-xs text-[#64748B] dark:text-slate-400 mt-0.5">
-              Color-linked visual lookbook &amp; manual photo management synced across POS, Inventory &amp; Invoices
+              {bi(
+                'Color-linked visual lookbook & manual photo management synced across POS, Inventory & Invoices',
+                'রঙ-ভিত্তিক ভিজ্যুয়াল ক্যাটালগ ও ফটো ম্যানেজমেন্ট যা POS, স্টক ও ইনভয়েসে সিঙ্ক থাকে'
+              )}
             </p>
           </div>
         </div>
@@ -239,7 +243,7 @@ export const ProductCatalogView: React.FC<ProductCatalogViewProps> = ({ onSelect
               }`}
             >
               <GridIcon className="w-3.5 h-3.5" />
-              <span>Catalog Gallery</span>
+              <span>{bi('Catalog Gallery', 'ক্যাটালগ গ্যালারি')}</span>
             </button>
             {canManageCatalog && (
               <button
@@ -252,7 +256,7 @@ export const ProductCatalogView: React.FC<ProductCatalogViewProps> = ({ onSelect
                 }`}
               >
                 <Camera className="w-3.5 h-3.5" />
-                <span>Color Photo Studio</span>
+                <span>{bi('Color Photo Studio', 'রঙ ফটো স্টুডিও')}</span>
               </button>
             )}
           </div>
@@ -268,7 +272,11 @@ export const ProductCatalogView: React.FC<ProductCatalogViewProps> = ({ onSelect
               }`}
             >
               {showcaseMode ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-              <span>{showcaseMode ? 'Customer Showcase (Active)' : 'Showcase Mode'}</span>
+              <span>
+                {showcaseMode
+                  ? bi('Customer Showcase (Active)', 'গ্রাহক শোকেস (সক্রিয়)')
+                  : bi('Showcase Mode', 'শোকেস মোড')}
+              </span>
             </button>
           )}
         </div>
@@ -278,49 +286,49 @@ export const ProductCatalogView: React.FC<ProductCatalogViewProps> = ({ onSelect
       <div className="grid grid-cols-2 min-[1200px]:grid-cols-4 gap-3">
         <div className="adp-card p-3.5">
           <div className="text-[11px] font-semibold uppercase tracking-wider text-[#64748B] dark:text-slate-400">
-            Catalog Styles
+            {bi('Catalog Styles', 'ক্যাটালগ স্টাইল')}
           </div>
           <div className="text-xl font-black font-mono-num text-[#172033] dark:text-white mt-1">
-            {summary.totalProducts}
+            {formatNum(summary.totalProducts)}
           </div>
           <div className="text-[11px] text-[#64748B] dark:text-slate-400 mt-0.5 font-mono-num">
-            {summary.coveragePct}% with photos
+            {bi(`${formatNum(summary.coveragePct)}% with photos`, `${formatNum(summary.coveragePct)}% ছবিযুক্ত`)}
           </div>
         </div>
 
         <div className="adp-card p-3.5">
           <div className="text-[11px] font-semibold uppercase tracking-wider text-[#64748B] dark:text-slate-400">
-            Color Swatches
+            {bi('Color Swatches', 'রঙের সোয়াচ')}
           </div>
           <div className="text-xl font-black font-mono-num text-[#087F8C] dark:text-[#5EEAD4] mt-1">
-            {summary.uploadedColors} / {summary.totalColors}
+            {formatNum(summary.uploadedColors)} / {formatNum(summary.totalColors)}
           </div>
           <div className="text-[11px] text-[#64748B] dark:text-slate-400 mt-0.5">
-            Colors linked to images
+            {bi('Colors linked to images', 'ছবির সাথে যুক্ত রঙ')}
           </div>
         </div>
 
         <div className="adp-card p-3.5">
           <div className="text-[11px] font-semibold uppercase tracking-wider text-[#64748B] dark:text-slate-400">
-            Cloud Photos
+            {bi('Cloud Photos', 'ক্লাউড ফটো')}
           </div>
           <div className="text-xl font-black font-mono-num text-[#172033] dark:text-white mt-1">
-            {summary.totalPhotos}
+            {formatNum(summary.totalPhotos)}
           </div>
           <div className="text-[11px] text-emerald-700 dark:text-emerald-400 mt-0.5">
-            Permanent product + color IDs
+            {bi('Permanent product + color IDs', 'স্থায়ী পণ্য ও রঙ আইডি')}
           </div>
         </div>
 
         <div className="adp-card p-3.5">
           <div className="text-[11px] font-semibold uppercase tracking-wider text-[#64748B] dark:text-slate-400">
-            Needs Photos
+            {bi('Needs Photos', 'ছবি প্রয়োজন')}
           </div>
           <div className="text-xl font-black font-mono-num text-amber-700 dark:text-amber-400 mt-1">
-            {summary.missingPhotoProducts}
+            {formatNum(summary.missingPhotoProducts)}
           </div>
           <div className="text-[11px] text-[#64748B] dark:text-slate-400 mt-0.5">
-            Products awaiting upload
+            {bi('Products awaiting upload', 'ছবি আপলোডের অপেক্ষায়')}
           </div>
         </div>
       </div>
@@ -334,7 +342,10 @@ export const ProductCatalogView: React.FC<ProductCatalogViewProps> = ({ onSelect
               <div className="flex items-center gap-2">
                 <Sparkles className="w-4 h-4 text-[#D6AD60] shrink-0" />
                 <span>
-                  Customer Showcase Mode active — wholesale costs and profit margins are hidden for safe customer browsing.
+                  {bi(
+                    'Customer Showcase Mode active — wholesale costs and profit margins are hidden for safe customer browsing.',
+                    'গ্রাহক শোকেস মোড চালু — গ্রাহকদের দেখানোর সুবিধার্থে ক্রয়মূল্য ও লাভের হিসাব লুকানো রয়েছে।'
+                  )}
                 </span>
               </div>
               <button
@@ -342,7 +353,7 @@ export const ProductCatalogView: React.FC<ProductCatalogViewProps> = ({ onSelect
                 onClick={() => setShowcaseMode(false)}
                 className="text-[11px] font-bold text-[#D6AD60] hover:underline cursor-pointer shrink-0"
               >
-                Exit
+                {bi('Exit', 'বের হন')}
               </button>
             </div>
           )}
@@ -354,7 +365,7 @@ export const ProductCatalogView: React.FC<ProductCatalogViewProps> = ({ onSelect
                 <Search className="w-4 h-4 text-[#64748B] dark:text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
                   type="text"
-                  placeholder="Search by product name, code, SKU, barcode, or color..."
+                  placeholder={bi('Search by product name, code, SKU, barcode, or color...', 'পণ্যের নাম, কোড, SKU, বারকোড বা রঙ দিয়ে খুঁজুন...')}
                   value={searchTerm}
                   onChange={e => setSearchTerm(e.target.value)}
                   className="w-full pl-9 pr-3 py-2 border border-[#E2E8F0] dark:border-[#1F3158] rounded-[10px] text-xs bg-white dark:bg-[#0E182E] text-[#172033] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#087F8C]/25 focus:border-[#087F8C]"
@@ -363,12 +374,12 @@ export const ProductCatalogView: React.FC<ProductCatalogViewProps> = ({ onSelect
 
               <div className="grid grid-cols-2 sm:grid-cols-3 min-[1200px]:grid-cols-5 gap-2">
                 <select
-                  aria-label="Filter by category"
+                  aria-label={bi('Filter by category', 'ক্যাটাগরি অনুযায়ী ফিল্টার')}
                   value={selectedCategory}
                   onChange={e => setSelectedCategory(e.target.value)}
                   className="px-2.5 py-2 border border-[#E2E8F0] dark:border-[#1F3158] rounded-[10px] text-xs bg-white dark:bg-[#0E182E] text-[#172033] dark:text-white"
                 >
-                  <option value="All">All Categories</option>
+                  <option value="All">{bi('All Categories', 'সকল ক্যাটাগরি')}</option>
                   {categories.map(c => (
                     <option key={c.id} value={c.name}>
                       {c.name}
@@ -377,12 +388,12 @@ export const ProductCatalogView: React.FC<ProductCatalogViewProps> = ({ onSelect
                 </select>
 
                 <select
-                  aria-label="Filter by color"
+                  aria-label={bi('Filter by color', 'রঙ অনুযায়ী ফিল্টার')}
                   value={selectedColorFilter}
                   onChange={e => setSelectedColorFilter(e.target.value)}
                   className="px-2.5 py-2 border border-[#E2E8F0] dark:border-[#1F3158] rounded-[10px] text-xs bg-white dark:bg-[#0E182E] text-[#172033] dark:text-white"
                 >
-                  <option value="All">All Colors</option>
+                  <option value="All">{bi('All Colors', 'সকল রঙ')}</option>
                   {availableColors.map(c => (
                     <option key={c.name} value={c.name}>
                       {c.name}
@@ -391,47 +402,47 @@ export const ProductCatalogView: React.FC<ProductCatalogViewProps> = ({ onSelect
                 </select>
 
                 <select
-                  aria-label="Filter by size"
+                  aria-label={bi('Filter by size', 'সাইজ অনুযায়ী ফিল্টার')}
                   value={selectedSizeFilter}
                   onChange={e => setSelectedSizeFilter(e.target.value)}
                   className="px-2.5 py-2 border border-[#E2E8F0] dark:border-[#1F3158] rounded-[10px] text-xs bg-white dark:bg-[#0E182E] text-[#172033] dark:text-white"
                 >
-                  <option value="All">All Sizes</option>
+                  <option value="All">{bi('All Sizes', 'সকল সাইজ')}</option>
                   {availableSizes.map(sz => (
                     <option key={sz} value={sz}>
-                      Size: {sz}
+                      {bi(`Size: ${sz}`, `সাইজ: ${sz}`)}
                     </option>
                   ))}
                 </select>
 
                 <select
-                  aria-label="Filter by stock status"
+                  aria-label={bi('Filter by stock status', 'স্টক অবস্থা অনুযায়ী ফিল্টার')}
                   value={stockFilter}
                   onChange={e => setStockFilter(e.target.value as any)}
                   className="px-2.5 py-2 border border-[#E2E8F0] dark:border-[#1F3158] rounded-[10px] text-xs bg-white dark:bg-[#0E182E] text-[#172033] dark:text-white"
                 >
-                  <option value="all">All Stock</option>
-                  <option value="in_stock">In Stock</option>
-                  <option value="low_stock">Low Stock</option>
-                  <option value="out_of_stock">Out of Stock</option>
+                  <option value="all">{bi('All Stock', 'সকল স্টক')}</option>
+                  <option value="in_stock">{bi('In Stock', 'স্টকে আছে')}</option>
+                  <option value="low_stock">{bi('Low Stock', 'কম স্টক')}</option>
+                  <option value="out_of_stock">{bi('Out of Stock', 'স্টক শেষ')}</option>
                 </select>
 
                 <div className="col-span-2 sm:col-span-1 flex items-center gap-1.5 min-w-0">
                   <select
-                    aria-label="Filter by photo status"
+                    aria-label={bi('Filter by photo status', 'ছবির অবস্থা অনুযায়ী ফিল্টার')}
                     value={photoFilter}
                     onChange={e => setPhotoFilter(e.target.value as any)}
                     className="flex-1 min-w-0 px-2.5 py-2 border border-[#E2E8F0] dark:border-[#1F3158] rounded-[10px] text-xs bg-white dark:bg-[#0E182E] text-[#172033] dark:text-white"
                   >
-                    <option value="all">All Photos</option>
-                    <option value="has_photos">Has Photos</option>
-                    <option value="missing_photos">Missing Photos</option>
+                    <option value="all">{bi('All Photos', 'সকল ছবি')}</option>
+                    <option value="has_photos">{bi('Has Photos', 'ছবি আছে')}</option>
+                    <option value="missing_photos">{bi('Missing Photos', 'ছবি নেই')}</option>
                   </select>
 
                   <div className="inline-flex border border-[#E2E8F0] dark:border-[#1F3158] rounded-[10px] p-0.5 bg-slate-50 dark:bg-[#0E182E] shrink-0">
                     <button
                       type="button"
-                      aria-label="Grid view"
+                      aria-label={bi('Grid view', 'গ্রিড ভিউ')}
                       onClick={() => setViewMode('grid')}
                       className={`p-1.5 rounded-[7px] cursor-pointer ${
                         viewMode === 'grid'
@@ -443,7 +454,7 @@ export const ProductCatalogView: React.FC<ProductCatalogViewProps> = ({ onSelect
                     </button>
                     <button
                       type="button"
-                      aria-label="List view"
+                      aria-label={bi('List view', 'তালিকা ভিউ')}
                       onClick={() => setViewMode('list')}
                       className={`p-1.5 rounded-[7px] cursor-pointer ${
                         viewMode === 'list'
@@ -464,10 +475,10 @@ export const ProductCatalogView: React.FC<ProductCatalogViewProps> = ({ onSelect
             <div className="adp-card p-12 text-center space-y-2">
               <Shirt className="w-10 h-10 text-slate-300 dark:text-slate-600 mx-auto" />
               <div className="text-sm font-bold text-[#172033] dark:text-white">
-                No matching products in catalog
+                {bi('No matching products in catalog', 'ক্যাটালগে কোনো মিল পাওয়া যায়নি')}
               </div>
               <p className="text-xs text-[#64748B] dark:text-slate-400">
-                Try clearing search or filter criteria, or add products in Products &amp; Variants.
+                {bi('Try clearing search or filter criteria, or add products in Products & Variants.', 'সার্চ বা ফিল্টার পরিষ্কার করে আবার চেষ্টা করুন, অথবা পণ্য ও ভ্যারিয়েন্ট থেকে নতুন পণ্য যোগ করুন।')}
               </p>
             </div>
           ) : viewMode === 'grid' ? (
@@ -525,7 +536,7 @@ export const ProductCatalogView: React.FC<ProductCatalogViewProps> = ({ onSelect
                       ) : (
                         <div className="w-full h-full flex flex-col items-center justify-center gap-1.5 text-slate-400 dark:text-slate-500 p-4 text-center">
                           <Shirt className="w-10 h-10" strokeWidth={1.4} />
-                          <span className="text-[11px] font-medium">No photo uploaded</span>
+                          <span className="text-[11px] font-medium">{bi('No photo uploaded', 'কোনো ছবি আপলোড হয়নি')}</span>
                         </div>
                       )}
 
@@ -535,7 +546,7 @@ export const ProductCatalogView: React.FC<ProductCatalogViewProps> = ({ onSelect
                           {prod.category}
                         </span>
                         <span className="px-2 py-0.5 rounded-md bg-slate-950/75 text-white text-[10px] font-mono-num font-bold">
-                          {cov.totalImages} photo{cov.totalImages === 1 ? '' : 's'}
+                          {bi(`${formatNum(cov.totalImages)} photo${cov.totalImages === 1 ? '' : 's'}`, `${formatNum(cov.totalImages)}টি ছবি`)}
                         </span>
                       </div>
 
@@ -575,7 +586,7 @@ export const ProductCatalogView: React.FC<ProductCatalogViewProps> = ({ onSelect
                                 : 'text-emerald-700 dark:text-emerald-400'
                             }`}
                           >
-                            Stock: {prod.currentStock}
+                            {bi(`Stock: ${formatNum(prod.currentStock)}`, `স্টক: ${formatNum(prod.currentStock)}`)}
                           </span>
                         </div>
 
@@ -594,7 +605,7 @@ export const ProductCatalogView: React.FC<ProductCatalogViewProps> = ({ onSelect
                                   <button
                                     key={c.id}
                                     type="button"
-                                    title={`${c.colorName}${colorImg ? ' (Photo linked)' : ' (No photo)'}`}
+                                    title={`${c.colorName}${colorImg ? bi(' (Photo linked)', ' (ছবি যুক্ত)') : bi(' (No photo)', ' (ছবি নেই)')}`}
                                     onClick={() =>
                                       setCardSelectedColor(prev => ({ ...prev, [prod.id]: c.id }))
                                     }
@@ -620,11 +631,11 @@ export const ProductCatalogView: React.FC<ProductCatalogViewProps> = ({ onSelect
                       <div className="space-y-2.5 pt-2 border-t border-slate-100 dark:border-[#1F3158]">
                         <div className="flex items-baseline justify-between gap-2">
                           <span className="text-base font-black font-mono-num text-[#172033] dark:text-white">
-                            {formatCurrency(prod.salePrice, 'en')}
+                            {formatMoney(prod.salePrice)}
                           </span>
                           {!showcaseMode && (
                             <span className="text-[11px] text-[#64748B] dark:text-slate-400 font-mono-num">
-                              Cost {formatCurrency(effectiveCost, 'en')} · {marginPct}%
+                              {bi('Cost', 'ক্রয়মূল্য')} {formatMoney(effectiveCost)} · {formatNum(marginPct)}%
                             </span>
                           )}
                         </div>
@@ -638,18 +649,18 @@ export const ProductCatalogView: React.FC<ProductCatalogViewProps> = ({ onSelect
                             className="flex-1 py-1.5 px-2 rounded-[8px] border border-[#E2E8F0] dark:border-[#1F3158] bg-slate-50 dark:bg-[#0E182E] hover:bg-slate-100 dark:hover:bg-[#162344] text-[11px] font-bold text-[#172033] dark:text-white cursor-pointer flex items-center justify-center gap-1"
                           >
                             <Eye className="w-3.5 h-3.5" />
-                            <span>View</span>
+                            <span>{bi('View', 'দেখুন')}</span>
                           </button>
 
                           {canManageCatalog && (
                             <button
                               type="button"
                               onClick={() => openColorStudioForProduct(prod.id)}
-                              title="Upload & manage color photos"
+                              title={bi('Upload & manage color photos', 'রঙের ছবি আপলোড ও পরিচালনা করুন')}
                               className="py-1.5 px-2.5 rounded-[8px] border border-[#E2E8F0] dark:border-[#1F3158] bg-white dark:bg-[#101B35] hover:border-[#087F8C] text-[11px] font-bold text-[#087F8C] dark:text-[#5EEAD4] cursor-pointer flex items-center gap-1"
                             >
                               <Camera className="w-3.5 h-3.5" />
-                              <span>Photos</span>
+                              <span>{bi('Photos', 'ছবি')}</span>
                             </button>
                           )}
 
@@ -660,7 +671,7 @@ export const ProductCatalogView: React.FC<ProductCatalogViewProps> = ({ onSelect
                               onClick={() =>
                                 onSelectForPOS(prod, matchingVariantForPos, activeColor?.id)
                               }
-                              title="Send selected product & color to POS"
+                              title={bi('Send selected product & color to POS', 'নির্বাচিত পণ্য ও রঙ POS-এ পাঠান')}
                               className="py-1.5 px-2.5 rounded-[8px] bg-[#087F8C] hover:bg-[#066974] text-white text-[11px] font-bold cursor-pointer disabled:opacity-45 flex items-center gap-1"
                             >
                               <ShoppingBag className="w-3.5 h-3.5" />
@@ -715,11 +726,11 @@ export const ProductCatalogView: React.FC<ProductCatalogViewProps> = ({ onSelect
                         </div>
                         <div className="text-right shrink-0 font-mono-num">
                           <div className="font-extrabold text-[#172033] dark:text-white">
-                            {formatCurrency(prod.salePrice, 'en')}
+                            {formatMoney(prod.salePrice)}
                           </div>
                           {!showcaseMode && (
                             <div className="text-[10px] text-[#64748B] dark:text-slate-400">
-                              Cost {formatCurrency(prod.totalUnitCost || prod.purchasePrice, 'en')}
+                              {bi('Cost', 'ক্রয়মূল্য')} {formatMoney(prod.totalUnitCost || prod.purchasePrice)}
                             </div>
                           )}
                         </div>
@@ -727,7 +738,7 @@ export const ProductCatalogView: React.FC<ProductCatalogViewProps> = ({ onSelect
 
                       <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
                         <span className="font-mono-num text-slate-600 dark:text-slate-300">
-                          Stock: <strong>{prod.currentStock} {prod.unit}</strong>
+                          {bi('Stock:', 'স্টক:')} <strong>{formatNum(prod.currentStock)} {prod.unit}</strong>
                         </span>
                         <span
                           className={`font-mono-num font-bold ${
@@ -736,7 +747,10 @@ export const ProductCatalogView: React.FC<ProductCatalogViewProps> = ({ onSelect
                               : 'text-amber-600 dark:text-amber-400'
                           }`}
                         >
-                          {cov.totalImages} photos ({cov.colorsWithImages}/{cov.totalColors} colors)
+                          {bi(
+                            `${formatNum(cov.totalImages)} photos (${formatNum(cov.colorsWithImages)}/${formatNum(cov.totalColors)} colors)`,
+                            `${formatNum(cov.totalImages)}টি ছবি (${formatNum(cov.colorsWithImages)}/${formatNum(cov.totalColors)} রঙ)`
+                          )}
                         </span>
                       </div>
 
@@ -773,7 +787,7 @@ export const ProductCatalogView: React.FC<ProductCatalogViewProps> = ({ onSelect
                           }
                           className="flex-1 py-2 px-2.5 rounded-lg border border-slate-200 dark:border-[#1F3158] text-[11px] font-semibold hover:bg-slate-100 dark:hover:bg-[#162344] cursor-pointer"
                         >
-                          Details
+                          {bi('Details', 'বিস্তারিত')}
                         </button>
                         {canManageCatalog && (
                           <button
@@ -781,7 +795,7 @@ export const ProductCatalogView: React.FC<ProductCatalogViewProps> = ({ onSelect
                             onClick={() => openColorStudioForProduct(prod.id)}
                             className="flex-1 py-2 px-2.5 rounded-lg bg-[#087F8C] text-white text-[11px] font-bold hover:bg-[#066974] cursor-pointer"
                           >
-                            Manage Photos
+                            {bi('Manage Photos', 'ছবি পরিচালনা')}
                           </button>
                         )}
                       </div>
@@ -795,15 +809,15 @@ export const ProductCatalogView: React.FC<ProductCatalogViewProps> = ({ onSelect
                 <table className="w-full text-left border-collapse text-xs">
                   <thead>
                     <tr className="bg-[#F8FAFC] dark:bg-[#0E182E] border-b border-[#E2E8F0] dark:border-[#1F3158] text-[#64748B] dark:text-slate-400">
-                      <th className="py-3 px-4 font-bold uppercase text-[11px]">Product</th>
-                      <th className="py-3 px-3 font-bold uppercase text-[11px]">Available Colors</th>
-                      <th className="py-3 px-3 font-bold uppercase text-[11px] text-center">Photos</th>
-                      <th className="py-3 px-3 font-bold uppercase text-[11px] text-right">Stock</th>
-                      <th className="py-3 px-3 font-bold uppercase text-[11px] text-right">Price</th>
+                      <th className="py-3 px-4 font-bold uppercase text-[11px]">{bi('Product', 'পণ্য')}</th>
+                      <th className="py-3 px-3 font-bold uppercase text-[11px]">{bi('Available Colors', 'উপলব্ধ রঙ')}</th>
+                      <th className="py-3 px-3 font-bold uppercase text-[11px] text-center">{bi('Photos', 'ছবি')}</th>
+                      <th className="py-3 px-3 font-bold uppercase text-[11px] text-right">{bi('Stock', 'স্টক')}</th>
+                      <th className="py-3 px-3 font-bold uppercase text-[11px] text-right">{bi('Price', 'মূল্য')}</th>
                       {!showcaseMode && (
-                        <th className="py-3 px-3 font-bold uppercase text-[11px] text-right">Cost</th>
+                        <th className="py-3 px-3 font-bold uppercase text-[11px] text-right">{bi('Cost', 'ক্রয়মূল্য')}</th>
                       )}
-                      <th className="py-3 px-4 font-bold uppercase text-[11px] text-right">Actions</th>
+                      <th className="py-3 px-4 font-bold uppercase text-[11px] text-right">{bi('Actions', 'অ্যাকশন')}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-[#1F3158]">
@@ -881,23 +895,23 @@ export const ProductCatalogView: React.FC<ProductCatalogViewProps> = ({ onSelect
                                   : 'text-amber-600 dark:text-amber-400'
                               }`}
                             >
-                              {cov.totalImages}
+                              {formatNum(cov.totalImages)}
                             </span>
                             {cov.totalColors > 0 && (
                               <span className="text-[10px] text-slate-400 block">
-                                {cov.colorsWithImages}/{cov.totalColors} colors
+                                {bi(`${formatNum(cov.colorsWithImages)}/${formatNum(cov.totalColors)} colors`, `${formatNum(cov.colorsWithImages)}/${formatNum(cov.totalColors)} রঙ`)}
                               </span>
                             )}
                           </td>
                           <td className="py-2.5 px-3 text-right font-mono-num font-bold text-[#172033] dark:text-white">
-                            {prod.currentStock} {prod.unit}
+                            {formatNum(prod.currentStock)} {prod.unit}
                           </td>
                           <td className="py-2.5 px-3 text-right font-mono-num font-bold text-[#172033] dark:text-white">
-                            {formatCurrency(prod.salePrice, 'en')}
+                            {formatMoney(prod.salePrice)}
                           </td>
                           {!showcaseMode && (
                             <td className="py-2.5 px-3 text-right font-mono-num text-[#64748B] dark:text-slate-400">
-                              {formatCurrency(prod.totalUnitCost || prod.purchasePrice, 'en')}
+                              {formatMoney(prod.totalUnitCost || prod.purchasePrice)}
                             </td>
                           )}
                           <td className="py-2.5 px-4 text-right">
@@ -909,7 +923,7 @@ export const ProductCatalogView: React.FC<ProductCatalogViewProps> = ({ onSelect
                                 }
                                 className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-[#1F3158] text-[11px] font-semibold hover:bg-slate-100 dark:hover:bg-[#162344] cursor-pointer"
                               >
-                                Details
+                                {bi('Details', 'বিস্তারিত')}
                               </button>
                               {canManageCatalog && (
                                 <button
@@ -917,7 +931,7 @@ export const ProductCatalogView: React.FC<ProductCatalogViewProps> = ({ onSelect
                                   onClick={() => openColorStudioForProduct(prod.id)}
                                   className="px-2.5 py-1 rounded-lg bg-[#087F8C] text-white text-[11px] font-bold hover:bg-[#066974] cursor-pointer"
                                 >
-                                  Manage Photos
+                                  {bi('Manage Photos', 'ছবি পরিচালনা')}
                                 </button>
                               )}
                             </div>

@@ -1,6 +1,7 @@
 import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, ChevronDown, Search, X } from 'lucide-react';
+import { useTranslation } from '../../i18n';
 
 export interface ComboboxOption {
   id: string;
@@ -41,13 +42,16 @@ export const SearchableCombobox: React.FC<SearchableComboboxProps> = ({
   options,
   value,
   onChange,
-  placeholder = 'Type to search...',
-  emptyMessage = 'No matching records found',
+  placeholder,
+  emptyMessage,
   ariaLabel,
   size = 'md',
   disabled = false,
   className = '',
 }) => {
+  const { bi } = useTranslation();
+  const effectivePlaceholder = placeholder ?? bi('Type to search...', 'খুঁজতে টাইপ করুন...');
+  const effectiveEmptyMessage = emptyMessage ?? bi('No matching records found', 'কোনো মিল পাওয়া যায়নি');
   const listboxId = useId();
   const containerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -269,7 +273,7 @@ export const SearchableCombobox: React.FC<SearchableComboboxProps> = ({
           autoComplete="off"
           disabled={disabled}
           value={displayValue}
-          placeholder={selectedOption ? selectedOption.label : placeholder}
+          placeholder={selectedOption ? selectedOption.label : effectivePlaceholder}
           onFocus={() => {
             if (!isOpen) openDropdown(true);
           }}
@@ -288,7 +292,7 @@ export const SearchableCombobox: React.FC<SearchableComboboxProps> = ({
             <button
               type="button"
               tabIndex={-1}
-              aria-label="Clear search"
+              aria-label={bi('Clear search', 'অনুসন্ধান মুছুন')}
               onMouseDown={(e) => {
                 e.preventDefault();
                 setIsFiltering(true);
@@ -304,7 +308,7 @@ export const SearchableCombobox: React.FC<SearchableComboboxProps> = ({
             type="button"
             tabIndex={-1}
             disabled={disabled}
-            aria-label={isOpen ? 'Close options' : 'Show options'}
+            aria-label={isOpen ? bi('Close options', 'অপশন বন্ধ করুন') : bi('Show options', 'অপশন দেখুন')}
             onMouseDown={(e) => {
               e.preventDefault();
               if (isOpen) {
@@ -338,7 +342,7 @@ export const SearchableCombobox: React.FC<SearchableComboboxProps> = ({
           >
             {filteredOptions.length === 0 ? (
               <div className="px-3 py-4 text-center text-[#64748B] dark:text-slate-400 text-[11px]">
-                {emptyMessage}
+                {effectiveEmptyMessage}
               </div>
             ) : (
               filteredOptions.map((opt, idx) => {

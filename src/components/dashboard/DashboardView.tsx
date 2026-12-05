@@ -1,52 +1,48 @@
 import React, { useMemo, useState } from 'react';
 import { useApp } from '../../context/AppContext';
+import { useTranslation } from '../../i18n';
 import { resolveBusinessProfile } from '../../config/appIdentity';
-import { formatCurrency, formatDate } from '../../utils/formatters';
 import { getShopLogo } from '../../utils/printEngine';
 import {
   computeDashboardMetrics,
   computeInstallmentDashboardStats,
   DailyAnalyticsPoint,
   DashboardTimeRange,
+  matchesBranchFilter,
+  resolveMainBranchId,
 } from '../../utils/dashboardMetrics';
 import {
   computeDashboardDueSummary,
   getLocalIsoDate,
 } from '../../utils/dueManagementUtils';
 import { Module2DIcon } from '../icons/Protiva2DIcons';
-import {
-  TrendingUp,
-  ShoppingBag,
-  AlertTriangle,
-  Users,
-  Wallet,
-  Boxes,
-  ArrowUpRight,
-  ArrowDownRight,
-  ShoppingCart,
-  Receipt,
-  Calculator,
-  Store,
-  BarChart3,
-  Building2,
-  PackageCheck,
-  ArrowRightLeft,
-  Flame,
-  CalendarClock,
-} from 'lucide-react';
+import { prefetchRoute } from '../../utils/routePrefetch';
+import { Store, Building2 } from 'lucide-react';
 
 interface DashboardViewProps {
   onNavigate: (tab: string) => void;
 }
 
-const RANGE_OPTIONS: { id: DashboardTimeRange; label: string }[] = [
-  { id: 'today', label: 'Today' },
-  { id: '7d', label: '7 Days' },
-  { id: '30d', label: '30 Days' },
-  { id: 'all', label: 'All Time' },
+const getPrefetchProps = (tab: string) => ({
+  onMouseEnter: () => {
+    void prefetchRoute(tab);
+  },
+  onFocus: () => {
+    void prefetchRoute(tab);
+  },
+  onTouchStart: () => {
+    void prefetchRoute(tab);
+  },
+});
+
+const RANGE_OPTIONS: { id: DashboardTimeRange; labelEn: string; labelBn: string }[] = [
+  { id: 'today', labelEn: 'Today', labelBn: 'আজ' },
+  { id: '7d', labelEn: '7 Days', labelBn: '৭ দিন' },
+  { id: '30d', labelEn: '30 Days', labelBn: '৩০ দিন' },
+  { id: 'all', labelEn: 'All Time', labelBn: 'সর্বমোট' },
 ];
 
-export const DashboardView: React.FC<DashboardViewProps> = ({
+export const DashboardView: React.FC<DashboardViewProps> = React.memo(({
   onNavigate,
 }) => {
   const {
@@ -61,11 +57,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     accountTransactions,
     branches,
     activeBranchId,
+    setActiveBranchId,
     currentUserRole,
     hasPermission,
     installmentAgreements,
     installmentPayments,
   } = useApp();
+
+  const { bi, formatMoney, formatNum, formatDate: fmtDate, paymentLabel, statusLabel } = useTranslation();
 
   const [timeRange, setTimeRange] = useState<DashboardTimeRange>('today');
   const [chartDays, setChartDays] = useState<7 | 14 | 30>(14);
@@ -73,11 +72,40 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
   const canViewProfit = hasPermission('profit_loss_reports', 'view');
   const isStaffMasked = !canViewProfit || currentUserRole === 'salesman' || currentUserRole === 'cashier';
-  const lang = settings.language;
-  const activeBranch = branches.find(b => b.id === activeBranchId) || branches[0];
+
+  const mainBranchId = useMemo(() => resolveMainBranchId(branches), [branches]);
+  const activeBranch = useMemo(
+    () => branches.find(b => b.id === activeBranchId) || branches[0],
+    [branches, activeBranchId]
+  );
+  const effectiveBranchId = activeBranch?.id || activeBranchId || undefined;
+
   const biz = resolveBusinessProfile(settings, activeBranch);
   const shopLogo = getShopLogo(settings);
   const isEasyMode = settings.uiMode === 'easy';
+
+  const branchSales = useMemo(
+    () => sales.filter(s => matchesBranchFilter(s.branchId, effectiveBranchId, mainBranchId)),
+    [sales, effectiveBranchId, mainBranchId]
+  );
+
+  const branchPurchases = useMemo(
+    () => purchases.filter(p => matchesBranchFilter(p.branchId, effectiveBranchId, mainBranchId)),
+    [purchases, effectiveBranchId, mainBranchId]
+  );
+
+  const branchExpenses = useMemo(
+    () => expenses.filter(e => matchesBranchFilter(e.branchId, effectiveBranchId, mainBranchId)),
+    [expenses, effectiveBranchId, mainBranchId]
+  );
+
+  const branchInstallmentAgreements = useMemo(
+    () =>
+      installmentAgreements.filter(agr =>
+        matchesBranchFilter(agr.branchId, effectiveBranchId, mainBranchId)
+      ),
+    [installmentAgreements, effectiveBranchId, mainBranchId]
+  );
 
   const metrics = useMemo(
     () =>
@@ -90,21 +118,34 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         suppliers,
         accounts,
         branches,
+        branchId: effectiveBranchId,
         range: timeRange,
         chartDays,
       }),
-    [sales, purchases, expenses, products, customers, suppliers, accounts, branches, timeRange, chartDays]
+    [
+      sales,
+      purchases,
+      expenses,
+      products,
+      customers,
+      suppliers,
+      accounts,
+      branches,
+      effectiveBranchId,
+      timeRange,
+      chartDays,
+    ]
   );
 
   const dueAlertMetrics = useMemo(
     () =>
       computeDashboardDueSummary({
-        sales,
-        installmentAgreements,
+        sales: branchSales,
+        installmentAgreements: branchInstallmentAgreements,
         customers,
         todayIso: getLocalIsoDate(),
       }),
-    [sales, installmentAgreements, customers]
+    [branchSales, branchInstallmentAgreements, customers]
   );
 
   const installmentKpis = useMemo(
@@ -112,12 +153,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       computeInstallmentDashboardStats({
         agreements: installmentAgreements,
         payments: installmentPayments,
+        sales,
+        branchId: effectiveBranchId,
+        mainBranchId,
         range: timeRange,
       }),
-    [installmentAgreements, installmentPayments, timeRange]
+    [installmentAgreements, installmentPayments, sales, effectiveBranchId, mainBranchId, timeRange]
   );
 
-  // Unified recent transactions strictly from real sales, purchases, expenses, and account transactions
+  // Unified recent transactions strictly from branch-scoped sales, purchases, expenses, and account transactions
   const recentTransactions = useMemo(() => {
     const items: {
       id: string;
@@ -130,59 +174,75 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       badgeClass: string;
     }[] = [];
 
-    if (accountTransactions.length > 0) {
-      accountTransactions.slice(0, 8).forEach(tx => {
+    const branchAccountTx = accountTransactions.filter(tx =>
+      matchesBranchFilter(tx.branchId, effectiveBranchId, mainBranchId)
+    );
+
+    if (branchAccountTx.length > 0) {
+      branchAccountTx.slice(0, 8).forEach(tx => {
         const isIn =
           tx.type === 'sale_payment' ||
           tx.type === 'customer_payment' ||
           tx.type === 'transfer_in';
+        const typeLabelMap: Record<string, [string, string]> = {
+          sale_payment: ['Sale Payment', 'বিক্রয় জমা'],
+          customer_payment: ['Customer Payment', 'ক্রেতার বকেয়া আদায়'],
+          transfer_in: ['Transfer In', 'ট্রান্সফার ইন'],
+          transfer_out: ['Transfer Out', 'ট্রান্সফার আউট'],
+          expense: ['Expense', 'খরচ'],
+          purchase_payment: ['Purchase Payment', 'ক্রয় পরিশোধ'],
+          supplier_payment: ['Supplier Payment', 'সাপ্লায়ার পরিশোধ'],
+          refund: ['Refund', 'ফেরত'],
+        };
+        const typePair = typeLabelMap[tx.type];
+        const localizedType = typePair ? bi(typePair[0], typePair[1]) : tx.type.replace(/_/g, ' ');
         items.push({
           id: tx.id,
           date: tx.date,
-          title: tx.accountName || 'Account Entry',
-          subtitle: tx.note || tx.type.replace(/_/g, ' '),
+          title: tx.accountName || bi('Account Entry', 'অ্যাকাউন্ট এন্ট্রি'),
+          subtitle: tx.note || localizedType,
           amount: Math.abs(tx.amount),
           direction: isIn ? 'in' : 'out',
-          badge: tx.type.replace(/_/g, ' '),
+          badge: localizedType,
           badgeClass: isIn
             ? 'bg-emerald-50 text-[#10B981] dark:bg-emerald-950/50'
             : 'bg-rose-50 text-[#F06464] dark:bg-rose-950/50',
         });
       });
     } else {
-      sales.slice(0, 4).forEach(s => {
+      branchSales.slice(0, 4).forEach(s => {
         items.push({
           id: `s-${s.id}`,
           date: s.date,
-          title: `Sale ${s.invoiceNumber}`,
+          title: `${bi('Sale', 'বিক্রয়')} ${s.invoiceNumber}`,
           subtitle: s.customerName,
           amount: s.paid || s.total,
           direction: 'in',
-          badge: 'Sale',
+          badge: bi('Sale', 'বিক্রয়'),
           badgeClass: 'bg-emerald-50 text-[#10B981] dark:bg-emerald-950/50',
         });
       });
-      purchases.slice(0, 3).forEach(p => {
+      branchPurchases.slice(0, 3).forEach(p => {
         items.push({
           id: `p-${p.id}`,
           date: p.date,
-          title: `PO ${p.invoiceNumber}`,
+          title: `${bi('PO', 'ক্রয়')} ${p.invoiceNumber}`,
           subtitle: p.supplierName,
           amount: p.paid || p.total,
           direction: 'out',
-          badge: 'Purchase',
+          badge: bi('Purchase', 'ক্রয়'),
           badgeClass: 'bg-blue-50 text-[#4169E1] dark:bg-blue-950/50',
         });
       });
-      expenses.slice(0, 3).forEach(e => {
+      branchExpenses.slice(0, 3).forEach(e => {
         items.push({
           id: `e-${e.id}`,
           date: e.date,
           title: e.category,
-          subtitle: e.paidTo || e.note || e.paymentMethod,
+          subtitle: e.paidTo || e.note || paymentLabel(e.paymentMethod),
           amount: e.amount,
           direction: 'out',
-          badge: 'Expense',
+          badge: bi('Expense', 'খরচ'),
           badgeClass: 'bg-rose-50 text-[#F06464] dark:bg-rose-950/50',
         });
       });
@@ -191,7 +251,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     return items
       .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
       .slice(0, 7);
-  }, [accountTransactions, sales, purchases, expenses]);
+  }, [accountTransactions, branchSales, branchPurchases, branchExpenses, effectiveBranchId, mainBranchId, bi, paymentLabel]);
 
   const maxSalesChartVal = useMemo(
     () => Math.max(1, ...metrics.dailySeries.map(d => d.salesAmount)),
@@ -218,63 +278,64 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     d => d.salesAmount > 0 || d.expenseAmount > 0 || d.cogsAmount > 0
   );
 
-  const rangeLabel = RANGE_OPTIONS.find(r => r.id === timeRange)?.label || 'Today';
+  const activeRangeOpt = RANGE_OPTIONS.find(r => r.id === timeRange) || RANGE_OPTIONS[0];
+  const rangeLabel = bi(activeRangeOpt.labelEn, activeRangeOpt.labelBn);
 
   return (
-    <div className="space-y-6">
-      {/* Top Executive Store Identity Header */}
+    <div className="space-y-3.5 sm:space-y-5" data-testid="unified-dashboard-root">
+      {/* Store Identity Card */}
       <div
         data-testid="dashboard-store-header"
-        className="adp-card p-5 md:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+        className="adp-card p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
       >
-        <div className="flex items-start sm:items-center gap-4 min-w-0">
+        <div className="flex items-start gap-3 sm:gap-3.5 min-w-0">
           {shopLogo ? (
-            <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-[14px] border border-[#E2E8F0] dark:border-[#243B70] bg-[#F5F7FC] dark:bg-[#0D1736] flex items-center justify-center overflow-hidden shrink-0 shadow-xs">
-              <img src={shopLogo} alt={biz.shopName} className="max-w-full max-h-full object-contain p-1.5" />
+            <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-[12px] border border-[#E2E8F0] dark:border-[#1F3158] bg-white flex items-center justify-center overflow-hidden shrink-0 shadow-2xs">
+              <img src={shopLogo} alt={biz.shopName} className="max-w-full max-h-full object-contain p-1" />
             </div>
           ) : (
-            <Module2DIcon moduleId="store-info" size={52} className="rounded-[14px] shadow-xs" />
+            <Module2DIcon moduleId="store-info" size="header" />
           )}
-
-          <div className="min-w-0 space-y-1">
+          <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
-              <h1 className="text-xl sm:text-2xl font-extrabold text-[#172033] dark:text-white tracking-tight">
+              <h1 className="text-base sm:text-xl font-extrabold text-[#172033] dark:text-white tracking-tight truncate">
                 {biz.shopName}
               </h1>
               {biz.branchName && (
-                <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 bg-emerald-500/10 border border-emerald-500/25 px-2.5 py-0.5 rounded-[8px]">
+                <span
+                  data-testid="dashboard-active-branch-badge"
+                  className="text-[10.5px] sm:text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800/60 px-2 py-0.5 rounded-[6px]"
+                >
                   {biz.branchName}
                 </span>
               )}
               {isEasyMode && (
-                <span className="text-[11px] font-semibold text-[#D97706] dark:text-[#FBBF24] bg-amber-500/10 border border-amber-500/25 px-2.5 py-0.5 rounded-[8px]">
-                  Easy Mode
+                <span className="text-[10.5px] sm:text-[11px] font-semibold text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800/60 px-2 py-0.5 rounded-[6px]">
+                  {bi('Easy Mode', 'সহজ মোড')}
                 </span>
               )}
             </div>
-
             {biz.tagline && (
-              <p className="text-xs font-medium text-[#475569] dark:text-slate-300">
+              <p className="text-[11px] sm:text-xs font-medium text-[#64748B] dark:text-slate-400 truncate mt-0.5">
                 {biz.tagline}
               </p>
             )}
-
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[#64748B] dark:text-slate-300">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] sm:text-xs text-[#64748B] dark:text-slate-400 mt-1">
               {biz.address && (
-                <span className="inline-flex items-start gap-1.5 leading-snug">
-                  <Building2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+                <span className="inline-flex items-start gap-1 leading-snug">
+                  <Building2 className="w-3.5 h-3.5 text-[#087F8C] shrink-0 mt-0.5" />
                   <span>{biz.address}</span>
                 </span>
               )}
               {biz.mobile && (
-                <span className="inline-flex items-center gap-1.5 font-mono-num font-semibold text-[#172033] dark:text-slate-200 whitespace-nowrap">
-                  <Store className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                <span className="inline-flex items-center gap-1 font-mono-num font-semibold text-[#172033] dark:text-slate-200 whitespace-nowrap">
+                  <Store className="w-3.5 h-3.5 text-[#10B981] shrink-0" />
                   <span>{biz.mobile}</span>
                 </span>
               )}
               {biz.vatRegistrationNo && (
-                <span className="font-mono text-[11px] text-[#64748B] dark:text-slate-400 whitespace-nowrap">
-                  BIN: {biz.vatRegistrationNo}
+                <span className="font-mono text-[10.5px] sm:text-[11px] whitespace-nowrap">
+                  {bi('BIN:', 'বিন (BIN):')} {biz.vatRegistrationNo}
                 </span>
               )}
             </div>
@@ -282,215 +343,254 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
       </div>
 
-      {/* Period Filter Strip */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2">
-          <span className="text-xs font-bold uppercase tracking-wider text-[#64748B] dark:text-slate-400">
-            Executive KPIs ({rangeLabel})
+      {/* Period Filter Strip & Synced Branch Switcher */}
+      <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3">
+        <div className="flex items-center gap-2 min-w-0 flex-wrap">
+          <span className="text-[11px] sm:text-xs font-bold uppercase tracking-wider text-[#64748B] dark:text-slate-400">
+            {bi(`Executive KPIs (${rangeLabel})`, `মূল পরিসংখ্যান (${rangeLabel})`)}
           </span>
+          {branches.length > 1 && (
+            <div className="inline-flex items-center gap-1.5 px-2 py-1 rounded-[9px] bg-white dark:bg-[#101B35] border border-[#E2E8F0] dark:border-[#1F3158] text-xs shadow-2xs">
+              <Module2DIcon moduleId="branches" size={15} />
+              <select
+                aria-label={bi('Dashboard Branch Scope', 'ড্যাশবোর্ড শাখা নির্বাচন')}
+                data-testid="dashboard-branch-selector"
+                value={effectiveBranchId || ''}
+                onChange={(e) => setActiveBranchId(e.target.value)}
+                className="bg-transparent text-xs font-semibold text-[#172033] dark:text-white focus:outline-none cursor-pointer pr-1 max-w-[160px] truncate"
+              >
+                {branches.map(b => (
+                  <option key={b.id} value={b.id}>
+                    {b.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
         </div>
         <div className="inline-flex flex-wrap items-center gap-1 p-1 rounded-[10px] bg-white dark:bg-[#101B35] border border-[#E2E8F0] dark:border-[#1F3158] shadow-2xs">
-          {RANGE_OPTIONS.map(opt => (
-            <button
-              key={opt.id}
-              type="button"
-              onClick={() => setTimeRange(opt.id)}
-              title={`Show KPIs for ${opt.label}`}
-              className={`px-3 py-1.5 min-h-[36px] rounded-[8px] text-xs font-semibold active:scale-95 transition-all cursor-pointer border ${
-                timeRange === opt.id
-                  ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
-                  : 'border-transparent text-slate-600 dark:text-slate-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 hover:text-emerald-700 dark:hover:text-emerald-300'
-              }`}
-            >
-              {opt.label}
-            </button>
-          ))}
+          {RANGE_OPTIONS.map(opt => {
+            const optLabel = bi(opt.labelEn, opt.labelBn);
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setTimeRange(opt.id)}
+                title={bi(`Show KPIs for ${optLabel}`, `${optLabel} এর পরিসংখ্যান দেখুন`)}
+                className={`px-2.5 sm:px-3 py-1 sm:py-1.5 min-h-[32px] sm:min-h-[36px] rounded-[8px] text-[11px] sm:text-xs font-semibold active:scale-95 transition-all cursor-pointer border ${
+                  timeRange === opt.id
+                    ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                    : 'border-transparent text-slate-600 dark:text-slate-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 hover:text-emerald-700 dark:hover:text-emerald-300'
+                }`}
+              >
+                {optLabel}
+              </button>
+            );
+          })}
         </div>
       </div>
 
-      {/* 6 GRADIENT KPI CARDS (Mobile: 2-col, Tablet: 3-col, Desktop 1200px+: 6-col) */}
-      <div className="grid grid-cols-2 md:grid-cols-3 min-[1200px]:grid-cols-6 gap-2.5 sm:gap-3.5">
+      {/* 6 GRADIENT KPI CARDS (Mobile: compact 2-col, Tablet: 3-col, Desktop 1200px+: 6-col) */}
+      <div className="grid grid-cols-2 md:grid-cols-3 min-[1200px]:grid-cols-6 gap-2 sm:gap-3.5">
         {/* 1. Total Sales (Emerald) */}
         <button
           type="button"
+          data-testid="kpi-total-sales"
           onClick={() => onNavigate('sales')}
-          className="group min-w-0 text-left rounded-[14px] p-4 text-white bg-[#10B981] bg-gradient-to-br from-[#10B981] to-[#059669] shadow-md shadow-[#10B981]/20 hover:translate-y-[-2px] transition-all cursor-pointer"
+          {...getPrefetchProps('sales')}
+          className="group min-w-0 text-left rounded-[12px] sm:rounded-[14px] p-3 sm:p-4 text-white bg-[#10B981] bg-gradient-to-br from-[#10B981] to-[#059669] shadow-md shadow-[#10B981]/20 hover:translate-y-[-2px] transition-all cursor-pointer"
         >
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-[#ECFDF5]">
-              Total Sales
+          <div className="flex items-center justify-between gap-1.5 sm:gap-2">
+            <span className="text-[10px] sm:text-[11px] font-semibold uppercase tracking-wider text-[#ECFDF5] leading-tight">
+              {bi('Total Sales', 'মোট বিক্রয়')}
             </span>
-            <Module2DIcon moduleId="invoice" size={34} variant="glass" />
+            <Module2DIcon moduleId="invoice" size={30} variant="glass" className="shrink-0" />
           </div>
-          <div className="mt-2 text-xl font-bold font-mono-num tracking-tight">
-            {formatCurrency(metrics.salesTotal, lang)}
+          <div className="mt-1.5 sm:mt-2 text-base sm:text-xl font-bold font-mono-num tracking-tight truncate">
+            {formatMoney(metrics.salesTotal)}
           </div>
-          <div className="mt-1.5 text-[11px] text-[#ECFDF5] font-medium">
-            {metrics.salesCount} {metrics.salesCount === 1 ? 'invoice' : 'invoices'} · {rangeLabel}
+          <div className="mt-1 sm:mt-1.5 text-[10.5px] sm:text-[11px] text-[#ECFDF5] font-medium truncate">
+            {formatNum(metrics.salesCount)} {metrics.salesCount === 1 ? bi('invoice', 'ইনভয়েস') : bi('invoices', 'ইনভয়েস')} · {rangeLabel}
           </div>
         </button>
 
         {/* 2. Total Purchases (Royal Blue) */}
         <button
           type="button"
+          data-testid="kpi-total-purchases"
           onClick={() => onNavigate('purchases')}
-          className="group min-w-0 text-left rounded-[14px] p-4 text-white bg-[#4169E1] bg-gradient-to-br from-[#4169E1] to-[#284BC2] shadow-md shadow-[#4169E1]/20 hover:translate-y-[-2px] transition-all cursor-pointer"
+          {...getPrefetchProps('purchases')}
+          className="group min-w-0 text-left rounded-[12px] sm:rounded-[14px] p-3 sm:p-4 text-white bg-[#4169E1] bg-gradient-to-br from-[#4169E1] to-[#284BC2] shadow-md shadow-[#4169E1]/20 hover:translate-y-[-2px] transition-all cursor-pointer"
         >
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-[#EFF6FF]">
-              Total Purchases
+          <div className="flex items-center justify-between gap-1.5 sm:gap-2">
+            <span className="text-[10px] sm:text-[11px] font-semibold uppercase tracking-wider text-[#EFF6FF] leading-tight">
+              {bi('Total Purchases', 'মোট ক্রয়')}
             </span>
-            <Module2DIcon moduleId="purchases" size={34} variant="glass" />
+            <Module2DIcon moduleId="purchases" size={30} variant="glass" className="shrink-0" />
           </div>
-          <div className="mt-2 text-xl font-bold font-mono-num tracking-tight">
-            {formatCurrency(metrics.purchasesTotal, lang)}
+          <div className="mt-1.5 sm:mt-2 text-base sm:text-xl font-bold font-mono-num tracking-tight truncate">
+            {formatMoney(metrics.purchasesTotal)}
           </div>
-          <div className="mt-1.5 text-[11px] text-[#EFF6FF] font-medium">
-            {metrics.purchasesCount} PO{metrics.purchasesCount === 1 ? '' : 's'} · {rangeLabel}
+          <div className="mt-1 sm:mt-1.5 text-[10.5px] sm:text-[11px] text-[#EFF6FF] font-medium truncate">
+            {formatNum(metrics.purchasesCount)} {bi(metrics.purchasesCount === 1 ? 'PO' : 'POs', 'ক্রয় অর্ডার')} · {rangeLabel}
           </div>
         </button>
 
         {/* 3. Total Profit (Teal) */}
         <button
           type="button"
+          data-testid="kpi-total-profit"
           onClick={() => onNavigate('reports')}
-          className="group min-w-0 text-left rounded-[14px] p-4 text-white bg-[#087F8C] bg-gradient-to-br from-[#087F8C] to-[#055B65] shadow-md shadow-[#087F8C]/20 hover:translate-y-[-2px] transition-all cursor-pointer"
+          {...getPrefetchProps('reports')}
+          className="group min-w-0 text-left rounded-[12px] sm:rounded-[14px] p-3 sm:p-4 text-white bg-[#087F8C] bg-gradient-to-br from-[#087F8C] to-[#055B65] shadow-md shadow-[#087F8C]/20 hover:translate-y-[-2px] transition-all cursor-pointer"
         >
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-[#F0FDFA]">
-              Total Profit
+          <div className="flex items-center justify-between gap-1.5 sm:gap-2">
+            <span className="text-[10px] sm:text-[11px] font-semibold uppercase tracking-wider text-[#F0FDFA] leading-tight">
+              {bi('Total Profit', 'মোট লাভ')}
             </span>
-            <Module2DIcon moduleId="reports" size={34} variant="glass" />
+            <Module2DIcon moduleId="reports" size={30} variant="glass" className="shrink-0" />
           </div>
-          <div className="mt-2 text-xl font-bold font-mono-num tracking-tight">
-            {isStaffMasked ? '•••' : formatCurrency(metrics.netProfit, lang)}
+          <div className="mt-1.5 sm:mt-2 text-base sm:text-xl font-bold font-mono-num tracking-tight truncate">
+            {isStaffMasked ? '•••' : formatMoney(metrics.netProfit)}
           </div>
-          <div className="mt-1.5 text-[11px] text-[#F0FDFA] font-medium">
-            {isStaffMasked ? 'Restricted access' : `Gross: ${formatCurrency(metrics.grossProfit, lang)}`}
+          <div className="mt-1 sm:mt-1.5 text-[10.5px] sm:text-[11px] text-[#F0FDFA] font-medium truncate">
+            {isStaffMasked ? bi('Restricted access', 'সীমাবদ্ধ তথ্য') : `${bi('Gross', 'মোট আয়')}: ${formatMoney(metrics.grossProfit)}`}
           </div>
         </button>
 
         {/* 4. Total Expenses (Coral) */}
         <button
           type="button"
+          data-testid="kpi-total-expenses"
           onClick={() => onNavigate('accounts')}
-          className="group min-w-0 text-left rounded-[14px] p-4 text-white bg-[#E24E4E] bg-gradient-to-br from-[#F06464] to-[#D44444] shadow-md shadow-[#F06464]/20 hover:translate-y-[-2px] transition-all cursor-pointer"
+          {...getPrefetchProps('accounts')}
+          className="group min-w-0 text-left rounded-[12px] sm:rounded-[14px] p-3 sm:p-4 text-white bg-[#E24E4E] bg-gradient-to-br from-[#F06464] to-[#D44444] shadow-md shadow-[#F06464]/20 hover:translate-y-[-2px] transition-all cursor-pointer"
         >
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-[#FFF1F2]">
-              Total Expenses
+          <div className="flex items-center justify-between gap-1.5 sm:gap-2">
+            <span className="text-[10px] sm:text-[11px] font-semibold uppercase tracking-wider text-[#FFF1F2] leading-tight">
+              {bi('Total Expenses', 'মোট খরচ')}
             </span>
-            <Module2DIcon moduleId="accounts" size={34} variant="glass" />
+            <Module2DIcon moduleId="accounts" size={30} variant="glass" className="shrink-0" />
           </div>
-          <div className="mt-2 text-xl font-bold font-mono-num tracking-tight">
-            {formatCurrency(metrics.expensesTotal, lang)}
+          <div className="mt-1.5 sm:mt-2 text-base sm:text-xl font-bold font-mono-num tracking-tight truncate">
+            {formatMoney(metrics.expensesTotal)}
           </div>
-          <div className="mt-1.5 text-[11px] text-[#FFF1F2] font-medium">
-            {metrics.expensesCount} entries · {rangeLabel}
+          <div className="mt-1 sm:mt-1.5 text-[10.5px] sm:text-[11px] text-[#FFF1F2] font-medium truncate">
+            {formatNum(metrics.expensesCount)} {bi('entries', 'টি এন্ট্রি')} · {rangeLabel}
           </div>
         </button>
 
-        {/* 5. Total Due (Amber) */}
+        {/* 5. Total Due (Amber/Orange) */}
         <button
           type="button"
+          data-testid="kpi-total-due"
           onClick={() => onNavigate('customers')}
-          className="group min-w-0 text-left rounded-[14px] p-4 text-white bg-[#D97706] bg-gradient-to-br from-[#F59E0B] to-[#D97706] shadow-md shadow-[#F59E0B]/20 hover:translate-y-[-2px] transition-all cursor-pointer"
+          {...getPrefetchProps('customers')}
+          className="group min-w-0 text-left rounded-[12px] sm:rounded-[14px] p-3 sm:p-4 text-white bg-[#D97706] bg-gradient-to-br from-[#F59E0B] to-[#D97706] shadow-md shadow-[#F59E0B]/20 hover:translate-y-[-2px] transition-all cursor-pointer"
         >
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-[#FFFBEB]">
-              Total Due
+          <div className="flex items-center justify-between gap-1.5 sm:gap-2">
+            <span className="text-[10px] sm:text-[11px] font-semibold uppercase tracking-wider text-[#FFFBEB] leading-tight">
+              {bi('Total Due', 'মোট বাকি')}
             </span>
-            <Module2DIcon moduleId="due-management" size={34} variant="glass" />
+            <Module2DIcon moduleId="due-management" size={30} variant="glass" className="shrink-0" />
           </div>
-          <div className="mt-2 text-xl font-bold font-mono-num tracking-tight">
-            {formatCurrency(metrics.totalCustomerDue, lang)}
+          <div className="mt-1.5 sm:mt-2 text-base sm:text-xl font-bold font-mono-num tracking-tight truncate">
+            {formatMoney(metrics.totalCustomerDue)}
           </div>
-          <div className="mt-1.5 text-[11px] text-[#FFFBEB] font-medium truncate">
-            {metrics.dueCustomersCount} due · Payable {formatCurrency(metrics.totalSupplierDue, lang)}
+          <div className="mt-1 sm:mt-1.5 text-[10.5px] sm:text-[11px] text-[#FFFBEB] font-medium truncate">
+            {formatNum(metrics.dueCustomersCount)} {bi('due', 'বাকি')} · {bi('Payable', 'দেনা')} {formatMoney(metrics.totalSupplierDue)}
           </div>
         </button>
 
         {/* 6. Total Stock Value (Royal Purple) */}
         <button
           type="button"
+          data-testid="kpi-stock-value"
           onClick={() => onNavigate('inventory')}
-          className="group min-w-0 text-left rounded-[14px] p-4 text-white bg-[#7357D9] bg-gradient-to-br from-[#7357D9] to-[#563AB8] shadow-md shadow-[#7357D9]/20 hover:translate-y-[-2px] transition-all cursor-pointer"
+          {...getPrefetchProps('inventory')}
+          className="group min-w-0 text-left rounded-[12px] sm:rounded-[14px] p-3 sm:p-4 text-white bg-[#7357D9] bg-gradient-to-br from-[#7357D9] to-[#563AB8] shadow-md shadow-[#7357D9]/20 hover:translate-y-[-2px] transition-all cursor-pointer"
         >
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-[#FAF5FF]">
-              Stock Value
+          <div className="flex items-center justify-between gap-1.5 sm:gap-2">
+            <span className="text-[10px] sm:text-[11px] font-semibold uppercase tracking-wider text-[#FAF5FF] leading-tight">
+              {bi('Stock Value', 'স্টক মূল্য')}
             </span>
-            <Module2DIcon moduleId="inventory" size={34} variant="glass" />
+            <Module2DIcon moduleId="inventory" size={30} variant="glass" className="shrink-0" />
           </div>
-          <div className="mt-2 text-xl font-bold font-mono-num tracking-tight">
-            {formatCurrency(metrics.totalStockValue, lang)}
+          <div className="mt-1.5 sm:mt-2 text-base sm:text-xl font-bold font-mono-num tracking-tight truncate">
+            {formatMoney(metrics.totalStockValue)}
           </div>
-          <div className="mt-1.5 text-[11px] text-[#FAF5FF] font-medium truncate">
-            {metrics.totalStockUnits} pcs · Retail {formatCurrency(metrics.totalRetailStockValue, lang)}
+          <div className="mt-1 sm:mt-1.5 text-[10.5px] sm:text-[11px] text-[#FAF5FF] font-medium truncate">
+            {formatNum(metrics.totalStockUnits)} {bi('pcs', 'পিস')} · {bi('Retail', 'খুচরা')} {formatMoney(metrics.totalRetailStockValue)}
           </div>
         </button>
       </div>
 
-      {/* Installment Sales Financial KPIs */}
+      {/* Installment Sales Financial KPIs (Mobile: compact 2+1 grid, Tablet/Desktop: horizontal 3-col row) */}
       <div
         data-testid="dashboard-installment-kpis"
-        className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3.5"
+        className="grid grid-cols-2 sm:grid-cols-3 gap-2 sm:gap-3.5"
       >
         <button
           type="button"
+          data-testid="kpi-installment-sales"
           onClick={() => onNavigate('installments')}
-          className="adp-card p-4 text-left hover:border-emerald-400 dark:hover:border-emerald-600 transition-all cursor-pointer flex items-center justify-between gap-3"
+          {...getPrefetchProps('installments')}
+          className="adp-card min-w-0 p-3 sm:p-4 text-left hover:border-emerald-400 dark:hover:border-emerald-600 transition-all cursor-pointer flex items-center justify-between gap-2 sm:gap-3"
         >
           <div className="min-w-0">
-            <div className="text-[11px] font-bold uppercase tracking-wider text-[#64748B] dark:text-slate-400">
-              Total Installment Sales ({rangeLabel})
+            <div className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-[#64748B] dark:text-slate-400 leading-tight">
+              {bi(`Total Installment Sales (${rangeLabel})`, `মোট কিস্তি বিক্রয় (${rangeLabel})`)}
             </div>
-            <div className="mt-1 text-lg sm:text-xl font-extrabold font-mono-num text-[#172033] dark:text-white">
-              {formatCurrency(installmentKpis.installmentSalesTotal, lang)}
+            <div className="mt-1 text-base sm:text-xl font-extrabold font-mono-num text-[#172033] dark:text-white truncate">
+              {formatMoney(installmentKpis.installmentSalesTotal)}
             </div>
-            <div className="mt-0.5 text-[11px] text-[#64748B] dark:text-slate-400">
-              {installmentKpis.installmentAgreementCount} agreement{installmentKpis.installmentAgreementCount === 1 ? '' : 's'} · {rangeLabel}
+            <div className="mt-0.5 text-[10.5px] sm:text-[11px] text-[#64748B] dark:text-slate-400 truncate">
+              {formatNum(installmentKpis.installmentAgreementCount)} {bi(installmentKpis.installmentAgreementCount === 1 ? 'agreement' : 'agreements', 'টি চুক্তি')} · {rangeLabel}
             </div>
           </div>
-          <Module2DIcon moduleId="installments" size={38} />
+          <Module2DIcon moduleId="installments" size={32} className="shrink-0" />
         </button>
 
         <button
           type="button"
+          data-testid="kpi-installment-collected"
           onClick={() => onNavigate('installments')}
-          className="adp-card p-4 text-left hover:border-emerald-400 dark:hover:border-emerald-600 transition-all cursor-pointer flex items-center justify-between gap-3"
+          {...getPrefetchProps('installments')}
+          className="adp-card min-w-0 p-3 sm:p-4 text-left hover:border-emerald-400 dark:hover:border-emerald-600 transition-all cursor-pointer flex items-center justify-between gap-2 sm:gap-3"
         >
           <div className="min-w-0">
-            <div className="text-[11px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
-              Total Installment Collected ({rangeLabel})
+            <div className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400 leading-tight">
+              {bi(`Total Installment Collected (${rangeLabel})`, `মোট কিস্তি আদায় (${rangeLabel})`)}
             </div>
-            <div className="mt-1 text-lg sm:text-xl font-extrabold font-mono-num text-emerald-700 dark:text-emerald-300">
-              {formatCurrency(installmentKpis.installmentCollectedTotal, lang)}
+            <div className="mt-1 text-base sm:text-xl font-extrabold font-mono-num text-emerald-700 dark:text-emerald-300 truncate">
+              {formatMoney(installmentKpis.installmentCollectedTotal)}
             </div>
-            <div className="mt-0.5 text-[11px] text-[#64748B] dark:text-slate-400">
-              Down payments + EMI collections
+            <div className="mt-0.5 text-[10.5px] sm:text-[11px] text-[#64748B] dark:text-slate-400 truncate">
+              {bi('Down payments + EMI collections', 'ডাউন পেমেন্ট + কিস্তি আদায়')}
             </div>
           </div>
-          <Module2DIcon moduleId="accounts" size={38} />
+          <Module2DIcon moduleId="accounts" size={32} className="shrink-0" />
         </button>
 
         <button
           type="button"
+          data-testid="kpi-installment-remaining"
           onClick={() => onNavigate('installments')}
-          className="adp-card p-4 text-left hover:border-amber-400 dark:hover:border-amber-500 transition-all cursor-pointer flex items-center justify-between gap-3"
+          {...getPrefetchProps('installments')}
+          className="col-span-2 sm:col-span-1 adp-card min-w-0 p-3 sm:p-4 text-left hover:border-amber-400 dark:hover:border-amber-500 transition-all cursor-pointer flex items-center justify-between gap-2 sm:gap-3"
         >
           <div className="min-w-0">
-            <div className="text-[11px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-400">
-              Remaining Installment Balance
+            <div className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-400 leading-tight">
+              {bi('Remaining Installment Balance', 'অবশিষ্ট কিস্তি পাওনা')}
             </div>
-            <div className="mt-1 text-lg sm:text-xl font-extrabold font-mono-num text-amber-700 dark:text-amber-300">
-              {formatCurrency(installmentKpis.remainingInstallmentBalance, lang)}
+            <div className="mt-1 text-base sm:text-xl font-extrabold font-mono-num text-amber-700 dark:text-amber-300 truncate">
+              {formatMoney(installmentKpis.remainingInstallmentBalance)}
             </div>
-            <div className="mt-0.5 text-[11px] text-[#64748B] dark:text-slate-400">
-              {installmentKpis.activeAgreementsCount} active plan{installmentKpis.activeAgreementsCount === 1 ? '' : 's'} open
+            <div className="mt-0.5 text-[10.5px] sm:text-[11px] text-[#64748B] dark:text-slate-400 truncate">
+              {formatNum(installmentKpis.activeAgreementsCount)} {bi(installmentKpis.activeAgreementsCount === 1 ? 'active plan open' : 'active plans open', 'টি চলমান কিস্তি')}
             </div>
           </div>
-          <Module2DIcon moduleId="due-management" size={38} />
+          <Module2DIcon moduleId="due-management" size={32} className="shrink-0" />
         </button>
       </div>
 
@@ -498,47 +598,58 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       {(metrics.lossMakingProducts.length > 0 ||
         metrics.lowStockProducts.length > 0 ||
         metrics.outOfStockProducts.length > 0) && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 sm:gap-4">
           {metrics.lossMakingProducts.length > 0 && (
-            <div className="adp-card p-4 bg-rose-50/90 dark:bg-rose-950/30 border-rose-300 dark:border-rose-800/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="adp-card p-3.5 sm:p-4 bg-rose-50/90 dark:bg-rose-950/30 border-rose-300 dark:border-rose-800/60 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3">
               <div className="flex items-start gap-3">
-                <Module2DIcon moduleId="pricing-calculator" size={34} />
+                <Module2DIcon moduleId="pricing-calculator" size={32} />
                 <div>
-                  <h4 className="text-sm font-bold text-rose-950 dark:text-rose-100">
-                    Loss-Making Pricing Alert · {metrics.lossMakingProducts.length} Product{metrics.lossMakingProducts.length === 1 ? '' : 's'}
+                  <h4 className="text-xs sm:text-sm font-bold text-rose-950 dark:text-rose-100">
+                    {bi(
+                      `Loss-Making Pricing Alert · ${metrics.lossMakingProducts.length} Product${metrics.lossMakingProducts.length === 1 ? '' : 's'}`,
+                      `লোকসানি মূল্য সতর্কতা · ${formatNum(metrics.lossMakingProducts.length)} টি পণ্য`
+                    )}
                   </h4>
-                  <p className="text-xs text-rose-800 dark:text-rose-200/80 mt-0.5">
-                    Priced below total unit break-even cost. Review fair selling price now.
+                  <p className="text-[11px] sm:text-xs text-rose-800 dark:text-rose-200/80 mt-0.5">
+                    {bi(
+                      'Priced below total unit break-even cost. Review fair selling price now.',
+                      'মোট খরচের চেয়ে কম দামে নির্ধারিত। এখনই সঠিক বিক্রয়মূল্য পর্যালোচনা করুন।'
+                    )}
                   </p>
                 </div>
               </div>
               <button
                 onClick={() => onNavigate('pricing-calculator')}
+                {...getPrefetchProps('pricing-calculator')}
                 className="px-3.5 py-1.5 text-xs font-bold text-white bg-[#F06464] hover:brightness-110 rounded-[10px] self-start sm:self-auto transition-all whitespace-nowrap cursor-pointer"
               >
-                Open Price Calculator
+                {bi('Open Price Calculator', 'মূল্য ক্যালকুলেটর খুলুন')}
               </button>
             </div>
           )}
 
           {(metrics.lowStockProducts.length > 0 || metrics.outOfStockProducts.length > 0) && (
-            <div className="adp-card p-4 bg-amber-50/90 dark:bg-amber-950/25 border-amber-300 dark:border-amber-800/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="adp-card p-3.5 sm:p-4 bg-amber-50/90 dark:bg-amber-950/25 border-amber-300 dark:border-amber-800/60 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3">
               <div className="flex items-start gap-3">
-                <Module2DIcon moduleId="reorder" size={34} />
+                <Module2DIcon moduleId="reorder" size={32} />
                 <div>
-                  <h4 className="text-sm font-bold text-amber-950 dark:text-amber-100">
-                    Inventory Stock Alert
+                  <h4 className="text-xs sm:text-sm font-bold text-amber-950 dark:text-amber-100">
+                    {bi('Inventory Stock Alert', 'ইনভেন্টরি স্টক সতর্কতা')}
                   </h4>
-                  <p className="text-xs text-amber-800 dark:text-amber-200/80 mt-0.5">
-                    {metrics.lowStockProducts.length} items low in stock · {metrics.outOfStockProducts.length} items out of stock.
+                  <p className="text-[11px] sm:text-xs text-amber-800 dark:text-amber-200/80 mt-0.5">
+                    {bi(
+                      `${metrics.lowStockProducts.length} items low in stock · ${metrics.outOfStockProducts.length} items out of stock.`,
+                      `${formatNum(metrics.lowStockProducts.length)} টি পণ্যে কম স্টক · ${formatNum(metrics.outOfStockProducts.length)} টি পণ্য স্টক শেষ।`
+                    )}
                   </p>
                 </div>
               </div>
               <button
                 onClick={() => onNavigate('reorder')}
+                {...getPrefetchProps('reorder')}
                 className="px-3.5 py-1.5 text-xs font-bold text-amber-950 dark:text-amber-100 bg-amber-200/70 dark:bg-amber-900/50 hover:bg-amber-300/70 rounded-[10px] border border-amber-400/40 self-start sm:self-auto transition-all whitespace-nowrap cursor-pointer"
               >
-                Smart Reorder
+                {bi('Smart Reorder', 'স্মার্ট রিঅর্ডার')}
               </button>
             </div>
           )}
@@ -548,56 +659,60 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       {/* Customer Due Date & Overdue Receivable Alerts */}
       {(dueAlertMetrics.overdueCount > 0 || dueAlertMetrics.todayCount > 0 || dueAlertMetrics.totalReceivable > 0) && (
         <div
-          className={`adp-card p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+          className={`adp-card p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3 ${
             dueAlertMetrics.overdueCount > 0
               ? 'bg-rose-50/85 dark:bg-rose-950/30 border-rose-300 dark:border-rose-800/60'
               : 'bg-sky-50/80 dark:bg-sky-950/25 border-sky-200 dark:border-sky-800/50'
           }`}
         >
           <div className="flex items-start gap-3">
-            <Module2DIcon moduleId="due-management" size={34} />
+            <Module2DIcon moduleId="due-management" size={32} />
             <div>
-              <h4 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2 flex-wrap">
-                <span>Due Date &amp; Receivable Alerts</span>
+              <h4 className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2 flex-wrap">
+                <span>{bi('Due Date & Receivable Alerts', 'বকেয়ার তারিখ ও পাওনা সতর্কতা')}</span>
                 {dueAlertMetrics.overdueCount > 0 && (
                   <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-600 text-white">
-                    {dueAlertMetrics.overdueCount} Overdue
+                    {formatNum(dueAlertMetrics.overdueCount)} {bi('Overdue', 'মেয়াদোত্তীর্ণ')}
                   </span>
                 )}
                 {dueAlertMetrics.todayCount > 0 && (
                   <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500 text-white">
-                    {dueAlertMetrics.todayCount} Today Due
+                    {formatNum(dueAlertMetrics.todayCount)} {bi('Today Due', 'আজকের বকেয়া')}
                   </span>
                 )}
               </h4>
-              <p className="text-xs text-slate-700 dark:text-slate-300 mt-0.5">
-                Overdue: <strong className="font-mono-num text-rose-700 dark:text-rose-300">{formatCurrency(dueAlertMetrics.totalOverdue, lang)}</strong>
-                {' · '}Today&apos;s Due: <strong className="font-mono-num text-amber-800 dark:text-amber-300">{formatCurrency(dueAlertMetrics.todaysDue, lang)}</strong>
-                {' · '}Total Scheduled Receivable: <strong className="font-mono-num">{formatCurrency(dueAlertMetrics.totalReceivable, lang)}</strong>
+              <p className="text-[11px] sm:text-xs text-slate-700 dark:text-slate-300 mt-0.5">
+                {bi('Overdue', 'মেয়াদোত্তীর্ণ')}: <strong className="font-mono-num text-rose-700 dark:text-rose-300">{formatMoney(dueAlertMetrics.totalOverdue)}</strong>
+                {' · '}{bi("Today's Due", 'আজকের বকেয়া')}: <strong className="font-mono-num text-amber-800 dark:text-amber-300">{formatMoney(dueAlertMetrics.todaysDue)}</strong>
+                {' · '}{bi('Total Scheduled Receivable', 'মোট নির্ধারিত পাওনা')}: <strong className="font-mono-num">{formatMoney(dueAlertMetrics.totalReceivable)}</strong>
               </p>
             </div>
           </div>
           <button
             type="button"
             onClick={() => onNavigate('customers')}
+            {...getPrefetchProps('customers')}
             className="px-3.5 py-1.5 text-xs font-bold text-white bg-[#101B3F] hover:brightness-110 rounded-[10px] self-start sm:self-auto transition-all whitespace-nowrap cursor-pointer"
           >
-            Open Due Management
+            {bi('Open Due Management', 'বাকি ব্যবস্থাপনা খুলুন')}
           </button>
         </div>
       )}
 
       {/* 3 REAL-DATA ANALYTICS CHARTS */}
-      <div className="adp-card p-5 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="adp-card p-3.5 sm:p-5 space-y-3 sm:space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3">
           <div className="flex items-center gap-2.5">
-            <Module2DIcon moduleId="reports" size={32} />
+            <Module2DIcon moduleId="reports" size={30} />
             <div>
-              <h2 className="text-sm font-bold text-[#172033] dark:text-white">
-                Financial &amp; Operations Analytics
+              <h2 className="text-xs sm:text-sm font-bold text-[#172033] dark:text-white">
+                {bi('Financial & Operations Analytics', 'আর্থিক ও পরিচালন বিশ্লেষণ')}
               </h2>
-              <p className="text-[11px] text-[#64748B] dark:text-slate-400">
-                Real-time daily trends calculated from your recorded sales, purchases, and expenses
+              <p className="text-[10.5px] sm:text-[11px] text-[#64748B] dark:text-slate-400">
+                {bi(
+                  'Real-time daily trends calculated from your recorded sales, purchases, and expenses',
+                  'আপনার সংরক্ষিত বিক্রয়, ক্রয় ও খরচ থেকে হিসাবকৃত দৈনিক রিয়েল-টাইম প্রবণতা'
+                )}
               </p>
             </div>
           </div>
@@ -614,81 +729,83 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     : 'border-transparent text-[#64748B] dark:text-slate-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 hover:text-emerald-700 dark:hover:text-emerald-300'
                 }`}
               >
-                {days}D
+                {formatNum(days)}{bi('D', ' দিন')}
               </button>
             ))}
           </div>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 min-[1200px]:grid-cols-3 gap-4 sm:gap-5 pt-1">
+        <div className="grid grid-cols-1 md:grid-cols-2 min-[1200px]:grid-cols-3 gap-3 sm:gap-5 pt-0.5 sm:pt-1">
           {/* Chart 1: Sales Analytics */}
           <AnalyticsBarChartCard
-            title="Sales Analytics"
-            subtitle={`Last ${chartDays} days revenue`}
+            title={bi('Sales Analytics', 'বিক্রয় বিশ্লেষণ')}
+            subtitle={bi(`Last ${chartDays} days revenue`, `গত ${formatNum(chartDays)} দিনের আয়`)}
             accentColor="#10B981"
             secondaryColor="#059669"
             hasData={hasSalesSeriesData}
-            emptyLabel="No sales recorded in this period yet"
+            emptyLabel={bi('No sales recorded in this period yet', 'এই সময়ে এখনো কোনো বিক্রয় হয়নি')}
             series={metrics.dailySeries}
             maxValue={maxSalesChartVal}
             hoveredIdx={hoveredChartIdx}
             onHover={setHoveredChartIdx}
             getValue={d => d.salesAmount}
-            formatVal={v => formatCurrency(v, lang)}
-            getDetail={d => `${d.salesCount} order${d.salesCount === 1 ? '' : 's'}`}
+            formatVal={v => formatMoney(v)}
+            getDetail={d => `${formatNum(d.salesCount)} ${bi(d.salesCount === 1 ? 'order' : 'orders', 'টি অর্ডার')}`}
+            peakLabel={bi('Peak', 'সর্বোচ্চ')}
           />
 
           {/* Chart 2: Purchase Analytics */}
           <AnalyticsBarChartCard
-            title="Purchase Analytics"
-            subtitle={`Last ${chartDays} days procurement`}
+            title={bi('Purchase Analytics', 'ক্রয় বিশ্লেষণ')}
+            subtitle={bi(`Last ${chartDays} days procurement`, `গত ${formatNum(chartDays)} দিনের ক্রয়`)}
             accentColor="#4169E1"
             secondaryColor="#284BC2"
             hasData={hasPurchaseSeriesData}
-            emptyLabel="No purchase orders in this period yet"
+            emptyLabel={bi('No purchase orders in this period yet', 'এই সময়ে এখনো কোনো ক্রয় অর্ডার নেই')}
             series={metrics.dailySeries}
             maxValue={maxPurchaseChartVal}
             hoveredIdx={hoveredChartIdx}
             onHover={setHoveredChartIdx}
             getValue={d => d.purchaseAmount}
-            formatVal={v => formatCurrency(v, lang)}
-            getDetail={d => `${d.purchaseCount} PO${d.purchaseCount === 1 ? '' : 's'}`}
+            formatVal={v => formatMoney(v)}
+            getDetail={d => `${formatNum(d.purchaseCount)} ${bi(d.purchaseCount === 1 ? 'PO' : 'POs', 'টি ক্রয়')}`}
+            peakLabel={bi('Peak', 'সর্বোচ্চ')}
           />
 
           {/* Chart 3: Profit & Loss Chart */}
-          <div className="min-w-0 rounded-[12px] p-4 bg-[#F8FAFC] dark:bg-[#0E182E] border border-[#E2E8F0] dark:border-[#1F3158] flex flex-col justify-between">
-            <div className="flex items-start justify-between gap-2 mb-3">
+          <div className="min-w-0 rounded-[12px] p-3 sm:p-4 bg-[#F8FAFC] dark:bg-[#0E182E] border border-[#E2E8F0] dark:border-[#1F3158] flex flex-col justify-between">
+            <div className="flex items-start justify-between gap-2 mb-2.5 sm:mb-3">
               <div>
                 <h3 className="text-xs font-bold text-[#172033] dark:text-white">
-                  Profit &amp; Loss Overview
+                  {bi('Profit & Loss Overview', 'লাভ-ক্ষতি সারসংক্ষেপ')}
                 </h3>
                 <p className="text-[11px] text-[#64748B] dark:text-slate-400">
-                  Revenue vs Cost + Expenses
+                  {bi('Revenue vs Cost + Expenses', 'আয় বনাম ক্রয়মূল্য ও খরচ')}
                 </p>
               </div>
               <div className="flex items-center gap-2 text-[10px] font-semibold">
                 <span className="inline-flex items-center gap-1 text-[#10B981]">
                   <span className="w-2 h-2 rounded-full bg-[#10B981]" />
-                  Rev
+                  {bi('Rev', 'আয়')}
                 </span>
                 <span className="inline-flex items-center gap-1 text-[#F06464]">
                   <span className="w-2 h-2 rounded-full bg-[#F06464]" />
-                  Cost
+                  {bi('Cost', 'ব্যয়')}
                 </span>
               </div>
             </div>
 
             {isStaffMasked ? (
-              <div className="h-40 flex flex-col items-center justify-center text-center text-xs text-[#64748B] dark:text-slate-400 border border-dashed border-[#E2E8F0] dark:border-[#1F3158] rounded-[10px]">
-                <span>Profit &amp; Loss chart hidden for current role</span>
+              <div className="h-32 sm:h-40 flex flex-col items-center justify-center text-center text-xs text-[#64748B] dark:text-slate-400 border border-dashed border-[#E2E8F0] dark:border-[#1F3158] rounded-[10px]">
+                <span>{bi('Profit & Loss chart hidden for current role', 'বর্তমান ভূমিকার জন্য লাভ-ক্ষতি চার্ট গোপন রাখা হয়েছে')}</span>
               </div>
             ) : !hasPLSeriesData ? (
-              <div className="h-40 flex flex-col items-center justify-center text-center text-xs text-[#64748B] dark:text-slate-400 border border-dashed border-[#E2E8F0] dark:border-[#1F3158] rounded-[10px] px-4">
-                <span>No revenue or expense activity in this period yet</span>
+              <div className="h-32 sm:h-40 flex flex-col items-center justify-center text-center text-xs text-[#64748B] dark:text-slate-400 border border-dashed border-[#E2E8F0] dark:border-[#1F3158] rounded-[10px] px-4">
+                <span>{bi('No revenue or expense activity in this period yet', 'এই সময়ে কোনো আয় বা খরচের তথ্য নেই')}</span>
               </div>
             ) : (
               <div>
-                <div className="h-36 flex items-end gap-1 pt-2">
+                <div className="h-28 sm:h-36 flex items-end gap-1 pt-2">
                   {metrics.dailySeries.map((pt, idx) => {
                     const revPct = Math.round((pt.salesAmount / maxPLChartVal) * 100);
                     const costTotal = pt.cogsAmount + pt.expenseAmount;
@@ -700,7 +817,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         onMouseEnter={() => setHoveredChartIdx(idx)}
                         onMouseLeave={() => setHoveredChartIdx(null)}
                         className="flex-1 h-full flex flex-col justify-end items-center gap-0.5 group relative cursor-pointer"
-                        title={`${pt.label} | Rev: ${formatCurrency(pt.salesAmount, lang)} | Cost+Exp: ${formatCurrency(costTotal, lang)} | Net: ${formatCurrency(pt.netProfit, lang)}`}
+                        title={`${pt.label} | ${bi('Rev', 'আয়')}: ${formatMoney(pt.salesAmount)} | ${bi('Cost+Exp', 'ব্যয়+খরচ')}: ${formatMoney(costTotal)} | ${bi('Net', 'নিট')}: ${formatMoney(pt.netProfit)}`}
                       >
                         <div className="w-full h-full flex items-end justify-center gap-[2px]">
                           <div
@@ -724,15 +841,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   <span>{metrics.dailySeries[0]?.label}</span>
                   <span>
                     {hoveredChartIdx !== null && metrics.dailySeries[hoveredChartIdx]
-                      ? `${metrics.dailySeries[hoveredChartIdx].label}: Net ${formatCurrency(
-                          metrics.dailySeries[hoveredChartIdx].netProfit,
-                          lang
+                      ? `${metrics.dailySeries[hoveredChartIdx].label}: ${bi('Net', 'নিট')} ${formatMoney(
+                          metrics.dailySeries[hoveredChartIdx].netProfit
                         )}`
-                      : `Avg Net: ${formatCurrency(
+                      : `${bi('Avg Net', 'গড় নিট')}: ${formatMoney(
                           metrics.dailySeries.reduce((s, d) => s + d.netProfit, 0) /
-                            Math.max(1, metrics.dailySeries.length),
-                          lang
-                        )}/day`}
+                            Math.max(1, metrics.dailySeries.length)
+                        )}${bi('/day', '/দিন')}`}
                   </span>
                   <span>{metrics.dailySeries[metrics.dailySeries.length - 1]?.label}</span>
                 </div>
@@ -743,25 +858,26 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       </div>
 
       {/* Operational Grid: Recent Sales & Recent Purchases */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-5">
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 sm:gap-5">
         {/* Recent Sales */}
         <div className="adp-card overflow-hidden">
-          <div className="p-4 border-b border-[#E2E8F0] dark:border-[#1F3158] flex items-center justify-between">
+          <div className="p-3.5 sm:p-4 border-b border-[#E2E8F0] dark:border-[#1F3158] flex items-center justify-between">
             <div className="flex items-center gap-2.5">
-              <Module2DIcon moduleId="invoice" size={28} />
-              <h3 className="text-sm font-bold text-[#172033] dark:text-white">Recent Sales</h3>
+              <Module2DIcon moduleId="invoice" size={26} />
+              <h3 className="text-xs sm:text-sm font-bold text-[#172033] dark:text-white">{bi('Recent Sales', 'সাম্প্রতিক বিক্রয়')}</h3>
             </div>
             <button
               onClick={() => onNavigate('sales')}
-              className="text-xs font-semibold text-[#10B981] hover:underline cursor-pointer min-h-[36px] flex items-center"
+              {...getPrefetchProps('sales')}
+              className="text-xs font-semibold text-[#10B981] hover:underline cursor-pointer min-h-[32px] sm:min-h-[36px] flex items-center"
             >
-              View All →
+              {bi('View All →', 'সব দেখুন →')}
             </button>
           </div>
           {/* Mobile Card View */}
           <div className="md:hidden divide-y divide-[#E2E8F0] dark:divide-[#1F3158]">
-            {sales.slice(0, 5).map(sale => (
-              <div key={`mob-${sale.id}`} className="p-3.5 flex items-center justify-between gap-3">
+            {branchSales.slice(0, 5).map(sale => (
+              <div key={`mob-${sale.id}`} className="p-3 flex items-center justify-between gap-3">
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
                     <span className="font-mono text-xs font-bold text-[#172033] dark:text-white">
@@ -778,7 +894,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                           : 'bg-slate-500/15 text-slate-500'
                       }`}
                     >
-                      {sale.status}
+                      {statusLabel(sale.status)}
                     </span>
                   </div>
                   <p className="text-xs text-[#64748B] dark:text-slate-300 truncate mt-0.5">
@@ -787,20 +903,20 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 </div>
                 <div className="text-right shrink-0">
                   <div className="text-sm font-bold font-mono-num text-[#172033] dark:text-white">
-                    {formatCurrency(sale.total, lang)}
+                    {formatMoney(sale.total)}
                   </div>
                   {sale.due > 0 && (
                     <div className="text-[11px] font-mono-num font-semibold text-[#F59E0B]">
-                      Due: {formatCurrency(sale.due, lang)}
+                      {bi('Due', 'বাকি')}: {formatMoney(sale.due)}
                     </div>
                   )}
                 </div>
               </div>
             ))}
-            {sales.length === 0 && (
-              <div className="px-4 py-8 text-center text-xs text-[#64748B] dark:text-slate-400 flex flex-col items-center gap-2">
+            {branchSales.length === 0 && (
+              <div className="px-4 py-6 text-center text-xs text-[#64748B] dark:text-slate-400 flex flex-col items-center gap-2">
                 <Module2DIcon moduleId="invoice" size="empty" />
-                <span>No sales recorded yet. Create your first invoice from POS.</span>
+                <span>{bi('No sales recorded for this branch yet.', 'এই শাখায় এখনো কোনো বিক্রয় রেকর্ড নেই।')}</span>
               </div>
             )}
           </div>
@@ -809,15 +925,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <table className="w-full text-left text-xs">
               <thead className="bg-[#F8FAFC] dark:bg-[#0E182E] border-b border-[#E2E8F0] dark:border-[#1F3158] text-[#64748B] dark:text-slate-400">
                 <tr>
-                  <th className="px-4 py-2.5 font-semibold">Invoice #</th>
-                  <th className="px-4 py-2.5 font-semibold">Customer</th>
-                  <th className="px-4 py-2.5 font-semibold text-right">Total</th>
-                  <th className="px-4 py-2.5 font-semibold text-right">Due</th>
-                  <th className="px-4 py-2.5 font-semibold">Status</th>
+                  <th className="px-4 py-2.5 font-semibold">{bi('Invoice #', 'ইনভয়েস #')}</th>
+                  <th className="px-4 py-2.5 font-semibold">{bi('Customer', 'ক্রেতা')}</th>
+                  <th className="px-4 py-2.5 font-semibold text-right">{bi('Total', 'মোট')}</th>
+                  <th className="px-4 py-2.5 font-semibold text-right">{bi('Due', 'বাকি')}</th>
+                  <th className="px-4 py-2.5 font-semibold">{bi('Status', 'অবস্থা')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#E2E8F0] dark:divide-[#1F3158]">
-                {sales.slice(0, 5).map(sale => (
+                {branchSales.slice(0, 5).map(sale => (
                   <tr key={sale.id} className="hover:bg-[#F8FAFC] dark:hover:bg-[#162344]/60 transition-colors">
                     <td className="px-4 py-2.5 font-mono font-semibold text-[#172033] dark:text-white whitespace-nowrap">
                       {sale.invoiceNumber}
@@ -826,10 +942,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       {sale.customerName}
                     </td>
                     <td className="px-4 py-2.5 text-right font-mono-num font-bold text-[#172033] dark:text-white">
-                      {formatCurrency(sale.total, lang)}
+                      {formatMoney(sale.total)}
                     </td>
                     <td className="px-4 py-2.5 text-right font-mono-num text-[#F59E0B]">
-                      {sale.due > 0 ? formatCurrency(sale.due, lang) : '—'}
+                      {sale.due > 0 ? formatMoney(sale.due) : '—'}
                     </td>
                     <td className="px-4 py-2.5">
                       <span
@@ -843,17 +959,17 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                             : 'bg-slate-500/15 text-slate-500'
                         }`}
                       >
-                        {sale.status}
+                        {statusLabel(sale.status)}
                       </span>
                     </td>
                   </tr>
                 ))}
-                {sales.length === 0 && (
+                {branchSales.length === 0 && (
                   <tr>
                     <td colSpan={5} className="px-4 py-8 text-center text-[#64748B] dark:text-slate-400">
                       <div className="flex flex-col items-center gap-2">
                         <Module2DIcon moduleId="invoice" size="empty" />
-                        <span>No sales recorded yet. Create your first invoice from POS.</span>
+                        <span>{bi('No sales recorded for this branch yet.', 'এই শাখায় এখনো কোনো বিক্রয় রেকর্ড নেই।')}</span>
                       </div>
                     </td>
                   </tr>
@@ -865,29 +981,30 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
         {/* Recent Purchases */}
         <div className="adp-card overflow-hidden">
-          <div className="p-4 border-b border-[#E2E8F0] dark:border-[#1F3158] flex items-center justify-between">
+          <div className="p-3.5 sm:p-4 border-b border-[#E2E8F0] dark:border-[#1F3158] flex items-center justify-between">
             <div className="flex items-center gap-2.5">
-              <Module2DIcon moduleId="purchases" size={28} />
-              <h3 className="text-sm font-bold text-[#172033] dark:text-white">Recent Purchases</h3>
+              <Module2DIcon moduleId="purchases" size={26} />
+              <h3 className="text-xs sm:text-sm font-bold text-[#172033] dark:text-white">{bi('Recent Purchases', 'সাম্প্রতিক ক্রয়')}</h3>
             </div>
             <button
               onClick={() => onNavigate('purchases')}
-              className="text-xs font-semibold text-[#4169E1] hover:underline cursor-pointer min-h-[36px] flex items-center"
+              {...getPrefetchProps('purchases')}
+              className="text-xs font-semibold text-[#4169E1] hover:underline cursor-pointer min-h-[32px] sm:min-h-[36px] flex items-center"
             >
-              View All →
+              {bi('View All →', 'সব দেখুন →')}
             </button>
           </div>
           {/* Mobile Card View */}
           <div className="md:hidden divide-y divide-[#E2E8F0] dark:divide-[#1F3158]">
-            {purchases.slice(0, 5).map(po => (
-              <div key={`mob-${po.id}`} className="p-3.5 flex items-center justify-between gap-3">
+            {branchPurchases.slice(0, 5).map(po => (
+              <div key={`mob-${po.id}`} className="p-3 flex items-center justify-between gap-3">
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
                     <span className="font-mono text-xs font-bold text-[#172033] dark:text-white">
                       {po.invoiceNumber}
                     </span>
                     <span className="text-[10px] capitalize px-1.5 py-0.5 rounded bg-slate-100 dark:bg-[#182954] text-[#64748B] dark:text-slate-300 font-semibold">
-                      {po.paymentMethod}
+                      {paymentLabel(po.paymentMethod)}
                     </span>
                   </div>
                   <p className="text-xs text-[#64748B] dark:text-slate-300 truncate mt-0.5">
@@ -896,19 +1013,19 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 </div>
                 <div className="text-right shrink-0">
                   <div className="text-sm font-bold font-mono-num text-[#172033] dark:text-white">
-                    {formatCurrency(po.total, lang)}
+                    {formatMoney(po.total)}
                   </div>
                   {po.due > 0 && (
                     <div className="text-[11px] font-mono-num font-semibold text-[#F06464]">
-                      Due: {formatCurrency(po.due, lang)}
+                      {bi('Due', 'বাকি')}: {formatMoney(po.due)}
                     </div>
                   )}
                 </div>
               </div>
             ))}
-            {purchases.length === 0 && (
-              <div className="px-4 py-8 text-center text-xs text-[#64748B] dark:text-slate-400">
-                No purchase orders recorded yet.
+            {branchPurchases.length === 0 && (
+              <div className="px-4 py-6 text-center text-xs text-[#64748B] dark:text-slate-400">
+                {bi('No purchase orders recorded for this branch yet.', 'এই শাখায় এখনো কোনো ক্রয় অর্ডার নেই।')}
               </div>
             )}
           </div>
@@ -917,15 +1034,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <table className="w-full text-left text-xs">
               <thead className="bg-[#F8FAFC] dark:bg-[#0E182E] border-b border-[#E2E8F0] dark:border-[#1F3158] text-[#64748B] dark:text-slate-400">
                 <tr>
-                  <th className="px-4 py-2.5 font-semibold">PO #</th>
-                  <th className="px-4 py-2.5 font-semibold">Supplier</th>
-                  <th className="px-4 py-2.5 font-semibold text-right">Total</th>
-                  <th className="px-4 py-2.5 font-semibold text-right">Due</th>
-                  <th className="px-4 py-2.5 font-semibold">Method</th>
+                  <th className="px-4 py-2.5 font-semibold">{bi('PO #', 'ক্রয় #')}</th>
+                  <th className="px-4 py-2.5 font-semibold">{bi('Supplier', 'সাপ্লায়ার')}</th>
+                  <th className="px-4 py-2.5 font-semibold text-right">{bi('Total', 'মোট')}</th>
+                  <th className="px-4 py-2.5 font-semibold text-right">{bi('Due', 'বাকি')}</th>
+                  <th className="px-4 py-2.5 font-semibold">{bi('Method', 'মাধ্যম')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#E2E8F0] dark:divide-[#1F3158]">
-                {purchases.slice(0, 5).map(po => (
+                {branchPurchases.slice(0, 5).map(po => (
                   <tr key={po.id} className="hover:bg-[#F8FAFC] dark:hover:bg-[#162344]/60 transition-colors">
                     <td className="px-4 py-2.5 font-mono font-semibold text-[#172033] dark:text-white whitespace-nowrap">
                       {po.invoiceNumber}
@@ -934,20 +1051,20 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       {po.supplierName}
                     </td>
                     <td className="px-4 py-2.5 text-right font-mono-num font-bold text-[#172033] dark:text-white">
-                      {formatCurrency(po.total, lang)}
+                      {formatMoney(po.total)}
                     </td>
                     <td className="px-4 py-2.5 text-right font-mono-num text-[#F06464]">
-                      {po.due > 0 ? formatCurrency(po.due, lang) : '—'}
+                      {po.due > 0 ? formatMoney(po.due) : '—'}
                     </td>
                     <td className="px-4 py-2.5 capitalize text-[#64748B] dark:text-slate-400">
-                      {po.paymentMethod}
+                      {paymentLabel(po.paymentMethod)}
                     </td>
                   </tr>
                 ))}
-                {purchases.length === 0 && (
+                {branchPurchases.length === 0 && (
                   <tr>
                     <td colSpan={5} className="px-4 py-8 text-center text-[#64748B] dark:text-slate-400">
-                      No purchase orders recorded yet.
+                      {bi('No purchase orders recorded for this branch yet.', 'এই শাখায় এখনো কোনো ক্রয় অর্ডার নেই।')}
                     </td>
                   </tr>
                 )}
@@ -957,48 +1074,49 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
       </div>
 
-      {/* Bottom Operational Row: Low Stock, Top Selling Products, Branch Performance & Recent Transactions / Accounts */}
-      <div className="grid grid-cols-1 md:grid-cols-2 min-[1200px]:grid-cols-3 gap-4 sm:gap-5">
+      {/* Bottom Operational Row: Top Selling Products, Low Stock Products, Recent Transactions */}
+      <div className="grid grid-cols-1 md:grid-cols-2 min-[1200px]:grid-cols-3 gap-3.5 sm:gap-5">
         {/* Top Selling Products */}
-        <div className="adp-card p-4 flex flex-col justify-between">
+        <div className="adp-card p-3.5 sm:p-4 flex flex-col justify-between">
           <div>
-            <div className="flex items-center justify-between pb-3 border-b border-[#E2E8F0] dark:border-[#1F3158]">
+            <div className="flex items-center justify-between pb-2.5 sm:pb-3 border-b border-[#E2E8F0] dark:border-[#1F3158]">
               <div className="flex items-center gap-2.5">
-                <Module2DIcon moduleId="products" size={28} />
-                <h3 className="text-sm font-bold text-[#172033] dark:text-white">Top Selling Products</h3>
+                <Module2DIcon moduleId="products" size={26} />
+                <h3 className="text-xs sm:text-sm font-bold text-[#172033] dark:text-white">{bi('Top Selling Products', 'সর্বাধিক বিক্রিত পণ্য')}</h3>
               </div>
               <button
                 onClick={() => onNavigate('products')}
+                {...getPrefetchProps('products')}
                 className="text-xs font-semibold text-[#6366F1] hover:underline cursor-pointer"
               >
-                Catalog →
+                {bi('Catalog →', 'ক্যাটালগ →')}
               </button>
             </div>
             <div className="divide-y divide-[#E2E8F0] dark:divide-[#1F3158] mt-1">
               {metrics.topSellingProducts.map((item, idx) => (
-                <div key={item.productId} className="py-2.5 flex items-center justify-between gap-2 text-xs">
+                <div key={item.productId} className="py-2 sm:py-2.5 flex items-center justify-between gap-2 text-xs">
                   <div className="flex items-center gap-2.5 min-w-0">
                     <span className="w-5 h-5 rounded-[6px] bg-[#101B35] text-[#D6AD60] font-mono-num text-[10px] font-bold flex items-center justify-center shrink-0">
-                      {idx + 1}
+                      {formatNum(idx + 1)}
                     </span>
                     <div className="min-w-0">
                       <p className="font-semibold text-[#172033] dark:text-white truncate">
                         {item.productName}
                       </p>
                       <p className="text-[10px] text-[#64748B] dark:text-slate-400 font-mono-num">
-                        {item.quantitySold} sold {item.sku ? `· ${item.sku}` : ''}
+                        {formatNum(item.quantitySold)} {bi('sold', 'টি বিক্রিত')} {item.sku ? `· ${item.sku}` : ''}
                       </p>
                     </div>
                   </div>
                   <span className="font-mono-num font-bold text-[#10B981] shrink-0">
-                    {formatCurrency(item.revenue, lang)}
+                    {formatMoney(item.revenue)}
                   </span>
                 </div>
               ))}
               {metrics.topSellingProducts.length === 0 && (
-                <div className="py-8 text-center text-xs text-[#64748B] dark:text-slate-400 flex flex-col items-center gap-2">
+                <div className="py-6 sm:py-8 text-center text-xs text-[#64748B] dark:text-slate-400 flex flex-col items-center gap-2">
                   <Module2DIcon moduleId="products" size="empty" />
-                  <span>Top products appear automatically after sales are recorded.</span>
+                  <span>{bi('Top products appear automatically after sales are recorded.', 'বিক্রয় রেকর্ড হলে শীর্ষ পণ্যগুলো স্বয়ংক্রিয়ভাবে এখানে দেখা যাবে।')}</span>
                 </div>
               )}
             </div>
@@ -1006,28 +1124,29 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
 
         {/* Low Stock Products */}
-        <div className="adp-card p-4 flex flex-col justify-between">
+        <div className="adp-card p-3.5 sm:p-4 flex flex-col justify-between">
           <div>
-            <div className="flex items-center justify-between pb-3 border-b border-[#E2E8F0] dark:border-[#1F3158]">
+            <div className="flex items-center justify-between pb-2.5 sm:pb-3 border-b border-[#E2E8F0] dark:border-[#1F3158]">
               <div className="flex items-center gap-2.5">
-                <Module2DIcon moduleId="reorder" size={28} />
-                <h3 className="text-sm font-bold text-[#172033] dark:text-white">Low Stock Products</h3>
+                <Module2DIcon moduleId="reorder" size={26} />
+                <h3 className="text-xs sm:text-sm font-bold text-[#172033] dark:text-white">{bi('Low Stock Products', 'কম স্টকের পণ্য')}</h3>
               </div>
               <button
                 onClick={() => onNavigate('inventory')}
+                {...getPrefetchProps('inventory')}
                 className="text-xs font-semibold text-[#7357D9] hover:underline cursor-pointer"
               >
-                Inventory →
+                {bi('Inventory →', 'ইনভেন্টরি →')}
               </button>
             </div>
 
             <div className="divide-y divide-[#E2E8F0] dark:divide-[#1F3158] mt-1">
               {metrics.criticalStockProducts.slice(0, 6).map(prod => (
-                <div key={prod.id} className="py-2.5 flex items-center justify-between gap-2 text-xs">
+                <div key={prod.id} className="py-2 sm:py-2.5 flex items-center justify-between gap-2 text-xs">
                   <div className="min-w-0">
                     <p className="font-semibold text-[#172033] dark:text-white truncate">{prod.name}</p>
                     <p className="text-[10px] text-[#64748B] dark:text-slate-400">
-                      {prod.category} · Min alert: {prod.minStockAlert} {prod.unit}
+                      {prod.category} · {bi('Min alert:', 'ন্যূনতম সতর্কতা:')} {formatNum(prod.minStockAlert)} {prod.unit}
                     </p>
                   </div>
                   <span
@@ -1037,14 +1156,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         : 'bg-amber-500/15 text-[#F59E0B]'
                     }`}
                   >
-                    {prod.currentStock} {prod.unit}
+                    {formatNum(prod.currentStock)} {prod.unit}
                   </span>
                 </div>
               ))}
               {metrics.criticalStockProducts.length === 0 && (
-                <div className="py-8 text-center text-xs text-[#64748B] dark:text-slate-400 flex flex-col items-center gap-2">
+                <div className="py-6 sm:py-8 text-center text-xs text-[#64748B] dark:text-slate-400 flex flex-col items-center gap-2">
                   <Module2DIcon moduleId="inventory" size="empty" />
-                  <span>All active products are well stocked above minimum alert levels.</span>
+                  <span>{bi('All active products are well stocked above minimum alert levels.', 'সব সক্রিয় পণ্যের স্টক ন্যূনতম সীমার উপরে রয়েছে।')}</span>
                 </div>
               )}
             </div>
@@ -1052,18 +1171,19 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
 
         {/* Recent Transactions & Cash/Bank Snapshot */}
-        <div className="adp-card p-4 flex flex-col justify-between">
+        <div className="adp-card p-3.5 sm:p-4 flex flex-col justify-between">
           <div>
-            <div className="flex items-center justify-between pb-3 border-b border-[#E2E8F0] dark:border-[#1F3158]">
+            <div className="flex items-center justify-between pb-2.5 sm:pb-3 border-b border-[#E2E8F0] dark:border-[#1F3158]">
               <div className="flex items-center gap-2.5">
-                <Module2DIcon moduleId="activity-center" size={28} />
-                <h3 className="text-sm font-bold text-[#172033] dark:text-white">Recent Transactions</h3>
+                <Module2DIcon moduleId="activity-center" size={26} />
+                <h3 className="text-xs sm:text-sm font-bold text-[#172033] dark:text-white">{bi('Recent Transactions', 'সাম্প্রতিক লেনদেন')}</h3>
               </div>
               <button
                 onClick={() => onNavigate('accounts')}
+                {...getPrefetchProps('accounts')}
                 className="text-xs font-semibold text-[#087F8C] hover:underline cursor-pointer"
               >
-                Ledger →
+                {bi('Ledger →', 'খাতা →')}
               </button>
             </div>
 
@@ -1075,12 +1195,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       <span className="font-semibold text-[#172033] dark:text-white truncate">
                         {tx.title}
                       </span>
-                      <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded uppercase ${tx.badgeClass}`}>
+                      <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded uppercase shrink-0 ${tx.badgeClass}`}>
                         {tx.badge}
                       </span>
                     </div>
                     <p className="text-[10px] text-[#64748B] dark:text-slate-400 truncate">
-                      {tx.subtitle} · {formatDate(tx.date, lang)}
+                      {tx.subtitle} · {fmtDate(tx.date)}
                     </p>
                   </div>
                   <span
@@ -1088,24 +1208,24 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       tx.direction === 'in' ? 'text-[#10B981]' : 'text-[#F06464]'
                     }`}
                   >
-                    {tx.direction === 'in' ? '+' : '-'}{formatCurrency(tx.amount, lang)}
+                    {tx.direction === 'in' ? '+' : '-'}{formatMoney(tx.amount)}
                   </span>
                 </div>
               ))}
               {recentTransactions.length === 0 && (
-                <div className="py-8 text-center text-xs text-[#64748B] dark:text-slate-400 flex flex-col items-center gap-2">
+                <div className="py-6 sm:py-8 text-center text-xs text-[#64748B] dark:text-slate-400 flex flex-col items-center gap-2">
                   <Module2DIcon moduleId="activity-center" size="empty" />
-                  <span>No financial transactions recorded yet.</span>
+                  <span>{bi('No financial transactions recorded yet.', 'এখনো কোনো আর্থিক লেনদেন রেকর্ড করা হয়নি।')}</span>
                 </div>
               )}
             </div>
           </div>
 
-          <div className="pt-3 border-t border-[#E2E8F0] dark:border-[#1F3158] mt-3">
+          <div className="pt-2.5 sm:pt-3 border-t border-[#E2E8F0] dark:border-[#1F3158] mt-2.5 sm:mt-3">
             <div className="flex items-center justify-between text-xs font-bold text-[#172033] dark:text-white">
-              <span>Liquid Cash &amp; Bank ({accounts.length})</span>
+              <span>{bi(`Liquid Cash & Bank (${accounts.length})`, `নগদ ও ব্যাংক স্থিতি (${formatNum(accounts.length)})`)}</span>
               <span className="font-mono-num text-[#10B981] text-sm">
-                {formatCurrency(metrics.totalAccountBalance, lang)}
+                {formatMoney(metrics.totalAccountBalance)}
               </span>
             </div>
           </div>
@@ -1114,67 +1234,68 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
       {/* Branch Performance Table */}
       <div className="adp-card overflow-hidden">
-        <div className="p-4 border-b border-[#E2E8F0] dark:border-[#1F3158] flex flex-wrap items-center justify-between gap-2">
+        <div className="p-3.5 sm:p-4 border-b border-[#E2E8F0] dark:border-[#1F3158] flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2.5">
-            <Module2DIcon moduleId="branches" size={32} />
+            <Module2DIcon moduleId="branches" size={30} />
             <div>
-              <h3 className="text-sm font-bold text-[#172033] dark:text-white">Branch Performance</h3>
-              <p className="text-[11px] text-[#64748B] dark:text-slate-400">
-                Revenue, order volume, and payables across configured outlets
+              <h3 className="text-xs sm:text-sm font-bold text-[#172033] dark:text-white">{bi('Branch Performance', 'শাখার কার্যকারিতা')}</h3>
+              <p className="text-[10.5px] sm:text-[11px] text-[#64748B] dark:text-slate-400">
+                {bi('Revenue, order volume, and payables across configured outlets', 'সকল শাখার বিক্রয়, অর্ডার সংখ্যা ও বকেয়ার হিসাব')}
               </p>
             </div>
           </div>
           <button
             onClick={() => onNavigate('branches')}
+            {...getPrefetchProps('branches')}
             className="text-xs font-semibold text-[#087F8C] hover:underline cursor-pointer"
           >
-            Manage Branches →
+            {bi('Manage Branches →', 'শাখা পরিচালনা →')}
           </button>
         </div>
 
         {/* Mobile Card View for Branch Performance */}
         <div className="md:hidden divide-y divide-[#E2E8F0] dark:divide-[#1F3158]">
           {metrics.branchPerformance.map(b => (
-            <div key={`mob-${b.branchId}`} className="p-3.5 space-y-2 text-xs">
+            <div key={`mob-${b.branchId}`} className="p-3 space-y-2 text-xs">
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
                   <div className="flex items-center gap-1.5 flex-wrap font-bold text-[#172033] dark:text-white">
                     <span>{b.branchName}</span>
                     {b.isMain && (
                       <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-[#D6AD60]/20 text-[#9A7222] dark:text-[#D6AD60]">
-                        Main
+                        {bi('Main', 'প্রধান')}
                       </span>
                     )}
-                    {b.branchId === activeBranchId && (
+                    {b.branchId === effectiveBranchId && (
                       <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-[#087F8C]/15 text-[#087F8C] dark:text-[#5EEAD4]">
-                        Active
+                        {bi('Active', 'সক্রিয়')}
                       </span>
                     )}
                   </div>
                   <p className="text-[11px] text-[#64748B] dark:text-slate-400 mt-0.5">
-                    {b.location || 'Main outlet'} · {b.salesCount} order{b.salesCount === 1 ? '' : 's'}
+                    {b.location || bi('Main outlet', 'প্রধান শাখা')} · {formatNum(b.salesCount)} {bi(b.salesCount === 1 ? 'order' : 'orders', 'টি অর্ডার')}
                   </p>
                 </div>
               </div>
               <div className="grid grid-cols-3 gap-2 pt-1.5 border-t border-[#E2E8F0]/70 dark:border-[#1F3158]/70">
                 <div>
-                  <span className="block text-[10px] text-[#64748B] dark:text-slate-400">Sales</span>
-                  <span className="font-mono-num font-bold text-[#10B981]">{formatCurrency(b.salesTotal, lang)}</span>
+                  <span className="block text-[10px] text-[#64748B] dark:text-slate-400">{bi('Sales', 'বিক্রয়')}</span>
+                  <span className="font-mono-num font-bold text-[#10B981]">{formatMoney(b.salesTotal)}</span>
                 </div>
                 <div>
-                  <span className="block text-[10px] text-[#64748B] dark:text-slate-400">Purchases</span>
-                  <span className="font-mono-num font-semibold text-[#4169E1]">{formatCurrency(b.purchaseTotal, lang)}</span>
+                  <span className="block text-[10px] text-[#64748B] dark:text-slate-400">{bi('Purchases', 'ক্রয়')}</span>
+                  <span className="font-mono-num font-semibold text-[#4169E1]">{formatMoney(b.purchaseTotal)}</span>
                 </div>
                 <div className="text-right">
-                  <span className="block text-[10px] text-[#64748B] dark:text-slate-400">Due</span>
-                  <span className="font-mono-num font-semibold text-[#F59E0B]">{formatCurrency(b.dueTotal, lang)}</span>
+                  <span className="block text-[10px] text-[#64748B] dark:text-slate-400">{bi('Due', 'বাকি')}</span>
+                  <span className="font-mono-num font-semibold text-[#F59E0B]">{formatMoney(b.dueTotal)}</span>
                 </div>
               </div>
             </div>
           ))}
           {metrics.branchPerformance.length === 0 && (
             <div className="px-4 py-6 text-center text-xs text-[#64748B] dark:text-slate-400">
-              No branches configured yet.
+              {bi('No branches configured yet.', 'এখনো কোনো শাখা যোগ করা হয়নি।')}
             </div>
           )}
         </div>
@@ -1184,12 +1305,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           <table className="w-full text-left text-xs">
             <thead className="bg-[#F8FAFC] dark:bg-[#0E182E] border-b border-[#E2E8F0] dark:border-[#1F3158] text-[#64748B] dark:text-slate-400">
               <tr>
-                <th className="px-4 py-2.5 font-semibold">Branch</th>
-                <th className="px-4 py-2.5 font-semibold">Location</th>
-                <th className="px-4 py-2.5 font-semibold text-right">Orders</th>
-                <th className="px-4 py-2.5 font-semibold text-right">Total Sales</th>
-                <th className="px-4 py-2.5 font-semibold text-right">Total Purchases</th>
-                <th className="px-4 py-2.5 font-semibold text-right">Outstanding Due</th>
+                <th className="px-4 py-2.5 font-semibold">{bi('Branch', 'শাখা')}</th>
+                <th className="px-4 py-2.5 font-semibold">{bi('Location', 'অবস্থান')}</th>
+                <th className="px-4 py-2.5 font-semibold text-right">{bi('Orders', 'অর্ডার')}</th>
+                <th className="px-4 py-2.5 font-semibold text-right">{bi('Total Sales', 'মোট বিক্রয়')}</th>
+                <th className="px-4 py-2.5 font-semibold text-right">{bi('Total Purchases', 'মোট ক্রয়')}</th>
+                <th className="px-4 py-2.5 font-semibold text-right">{bi('Outstanding Due', 'বকেয়া পাওনা')}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#E2E8F0] dark:divide-[#1F3158]">
@@ -1200,35 +1321,35 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       <span>{b.branchName}</span>
                       {b.isMain && (
                         <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-[#D6AD60]/20 text-[#9A7222] dark:text-[#D6AD60]">
-                          Main
+                          {bi('Main', 'প্রধান')}
                         </span>
                       )}
-                      {b.branchId === activeBranchId && (
+                      {b.branchId === effectiveBranchId && (
                         <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-[#087F8C]/15 text-[#087F8C] dark:text-[#5EEAD4]">
-                          Active
+                          {bi('Active', 'সক্রিয়')}
                         </span>
                       )}
                     </div>
                   </td>
                   <td className="px-4 py-3 text-[#64748B] dark:text-slate-400">{b.location || '—'}</td>
                   <td className="px-4 py-3 text-right font-mono-num text-[#172033] dark:text-slate-200">
-                    {b.salesCount}
+                    {formatNum(b.salesCount)}
                   </td>
                   <td className="px-4 py-3 text-right font-mono-num font-bold text-[#10B981]">
-                    {formatCurrency(b.salesTotal, lang)}
+                    {formatMoney(b.salesTotal)}
                   </td>
                   <td className="px-4 py-3 text-right font-mono-num font-semibold text-[#4169E1]">
-                    {formatCurrency(b.purchaseTotal, lang)}
+                    {formatMoney(b.purchaseTotal)}
                   </td>
                   <td className="px-4 py-3 text-right font-mono-num text-[#F59E0B]">
-                    {formatCurrency(b.dueTotal, lang)}
+                    {formatMoney(b.dueTotal)}
                   </td>
                 </tr>
               ))}
               {metrics.branchPerformance.length === 0 && (
                 <tr>
                   <td colSpan={6} className="px-4 py-6 text-center text-[#64748B] dark:text-slate-400">
-                    No branches configured yet.
+                    {bi('No branches configured yet.', 'এখনো কোনো শাখা যোগ করা হয়নি।')}
                   </td>
                 </tr>
               )}
@@ -1238,7 +1359,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       </div>
     </div>
   );
-};
+});
 
 interface AnalyticsBarChartCardProps {
   title: string;
@@ -1254,6 +1375,7 @@ interface AnalyticsBarChartCardProps {
   getValue: (d: DailyAnalyticsPoint) => number;
   formatVal: (v: number) => string;
   getDetail: (d: DailyAnalyticsPoint) => string;
+  peakLabel: string;
 }
 
 const AnalyticsBarChartCard: React.FC<AnalyticsBarChartCardProps> = ({
@@ -1269,12 +1391,13 @@ const AnalyticsBarChartCard: React.FC<AnalyticsBarChartCardProps> = ({
   getValue,
   formatVal,
   getDetail,
+  peakLabel,
 }) => {
   const totalInSeries = series.reduce((s, d) => s + getValue(d), 0);
 
   return (
-    <div className="min-w-0 rounded-[12px] p-4 bg-[#F8FAFC] dark:bg-[#0E182E] border border-[#E2E8F0] dark:border-[#1F3158] flex flex-col justify-between">
-      <div className="flex items-start justify-between gap-2 mb-3">
+    <div className="min-w-0 rounded-[12px] p-3 sm:p-4 bg-[#F8FAFC] dark:bg-[#0E182E] border border-[#E2E8F0] dark:border-[#1F3158] flex flex-col justify-between">
+      <div className="flex items-start justify-between gap-2 mb-2.5 sm:mb-3">
         <div>
           <h3 className="text-xs font-bold text-[#172033] dark:text-white">{title}</h3>
           <p className="text-[11px] text-[#64748B] dark:text-slate-400">{subtitle}</p>
@@ -1285,12 +1408,12 @@ const AnalyticsBarChartCard: React.FC<AnalyticsBarChartCardProps> = ({
       </div>
 
       {!hasData ? (
-        <div className="h-40 flex items-center justify-center text-center text-xs text-[#64748B] dark:text-slate-400 border border-dashed border-[#E2E8F0] dark:border-[#1F3158] rounded-[10px] px-4">
+        <div className="h-32 sm:h-40 flex items-center justify-center text-center text-xs text-[#64748B] dark:text-slate-400 border border-dashed border-[#E2E8F0] dark:border-[#1F3158] rounded-[10px] px-4">
           <span>{emptyLabel}</span>
         </div>
       ) : (
         <div>
-          <div className="h-36 flex items-end gap-1 pt-2">
+          <div className="h-28 sm:h-36 flex items-end gap-1 pt-2">
             {series.map((pt, idx) => {
               const val = getValue(pt);
               const pct = Math.round((val / maxValue) * 100);
@@ -1321,7 +1444,7 @@ const AnalyticsBarChartCard: React.FC<AnalyticsBarChartCardProps> = ({
             <span>
               {hoveredIdx !== null && series[hoveredIdx]
                 ? `${series[hoveredIdx].label}: ${formatVal(getValue(series[hoveredIdx]))}`
-                : `Peak: ${formatVal(Math.max(...series.map(getValue)))}`}
+                : `${peakLabel}: ${formatVal(Math.max(...series.map(getValue)))}`}
             </span>
             <span>{series[series.length - 1]?.label}</span>
           </div>

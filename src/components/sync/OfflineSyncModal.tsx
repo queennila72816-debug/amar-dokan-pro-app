@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
-import { formatCurrency, formatDate } from '../../utils/formatters';
+import { useTranslation } from '../../i18n';
 import {
   Cloud,
   CloudOff,
@@ -26,6 +26,7 @@ export const OfflineSyncModal: React.FC = () => {
     clearSyncedOfflineSales,
     isAdmin,
   } = useApp();
+  const { t, bi, formatMoney, formatDate, formatNum } = useTranslation();
 
   const [busyId, setBusyId] = useState<string | null>(null);
   const [statusFeedback, setStatusFeedback] = useState<{ tone: 'success' | 'error'; text: string } | null>(null);
@@ -76,12 +77,10 @@ export const OfflineSyncModal: React.FC = () => {
             </div>
             <div>
               <h2 className="text-base font-extrabold tracking-tight">
-                Offline Sales Queue & Sync Center
+                {t('sync.title')}
               </h2>
               <p className="text-xs text-slate-300">
-                {isOnline
-                  ? 'Internet Connected — Pending sales sync in FIFO order with idempotent protection.'
-                  : 'Internet Disconnected — Queued sales stay safely stored in local IndexedDB.'}
+                {isOnline ? t('sync.onlineDesc') : t('sync.offlineDesc')}
               </p>
             </div>
           </div>
@@ -94,7 +93,7 @@ export const OfflineSyncModal: React.FC = () => {
               className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#FF9D32] text-[#101B3F] text-xs font-extrabold hover:brightness-105 disabled:opacity-45 cursor-pointer"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${isOfflineSyncing ? 'animate-spin' : ''}`} />
-              <span>{isOfflineSyncing ? 'Syncing...' : 'Sync All Pending'}</span>
+              <span>{isOfflineSyncing ? t('header.syncing') : t('sync.syncAll')}</span>
             </button>
             {syncedCount > 0 && (
               <button
@@ -102,13 +101,13 @@ export const OfflineSyncModal: React.FC = () => {
                 onClick={() => clearSyncedOfflineSales()}
                 className="px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-semibold text-white cursor-pointer"
               >
-                Clear Synced
+                {t('sync.clearSynced')}
               </button>
             )}
             <button
               type="button"
               onClick={() => setOfflineSyncModalOpen(false)}
-              aria-label="Close offline sync modal"
+              aria-label={t('common.close')}
               className="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-white cursor-pointer"
             >
               <X className="w-4 h-4" />
@@ -120,13 +119,13 @@ export const OfflineSyncModal: React.FC = () => {
         <div className="px-5 py-3 bg-slate-50 dark:bg-[#0B1430] border-b border-slate-200 dark:border-[#243B70] flex flex-wrap items-center justify-between gap-2 text-xs">
           <div className="flex flex-wrap items-center gap-2">
             <span className="px-2.5 py-1 rounded-lg bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200 font-bold">
-              Pending: {pendingCount}
+              {t('sync.pendingCount', { count: pendingCount })}
             </span>
             <span className="px-2.5 py-1 rounded-lg bg-rose-100 text-rose-800 dark:bg-rose-900/40 dark:text-rose-200 font-bold">
-              Failed / Conflict: {failedCount}
+              {t('sync.failedCount', { count: failedCount })}
             </span>
             <span className="px-2.5 py-1 rounded-lg bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-200 font-bold">
-              Synced: {syncedCount}
+              {t('sync.syncedCount', { count: syncedCount })}
             </span>
           </div>
           {statusFeedback && (
@@ -148,10 +147,13 @@ export const OfflineSyncModal: React.FC = () => {
             <div className="py-16 text-center text-slate-500 dark:text-slate-400">
               <CheckCircle2 className="w-10 h-10 mx-auto mb-2 text-emerald-500 opacity-80" />
               <p className="text-sm font-bold text-slate-700 dark:text-slate-200">
-                All caught up — No offline transactions pending synchronization.
+                {t('sync.emptyQueue')}
               </p>
               <p className="text-xs mt-1">
-                Any POS sale created while disconnected will appear here automatically.
+                {bi(
+                  'Any POS sale created while disconnected will appear here automatically.',
+                  'ইন্টারনেট ছাড়া তৈরি হওয়া যেকোনো পস বিক্রয় এখানে স্বয়ংক্রিয়ভাবে তালিকাভুক্ত হবে।'
+                )}
               </p>
             </div>
           ) : (
@@ -171,31 +173,31 @@ export const OfflineSyncModal: React.FC = () => {
                           <div className="font-mono text-[10px] text-slate-500 truncate">{entry.offlineTxId}</div>
                         </div>
                         <div className="text-right shrink-0">
-                          <div className="font-extrabold font-mono-num">{formatCurrency(entry.totalAmount)}</div>
+                          <div className="font-extrabold font-mono-num">{formatMoney(entry.totalAmount)}</div>
                           {entry.syncStatus === 'synced' && (
                             <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-600 dark:text-emerald-300">
-                              <CheckCircle2 className="w-3 h-3" /> Synced
+                              <CheckCircle2 className="w-3 h-3" /> {bi('Synced', 'সিঙ্ক সম্পন্ন')}
                             </span>
                           )}
                           {entry.syncStatus === 'pending' && (
                             <span className="inline-flex items-center gap-1 text-[10px] font-bold text-orange-600 dark:text-orange-300">
-                              <Clock className="w-3 h-3" /> Pending
+                              <Clock className="w-3 h-3" /> {bi('Pending', 'অপেক্ষমাণ')}
                             </span>
                           )}
                           {entry.syncStatus === 'syncing' && (
                             <span className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-600 dark:text-amber-300">
-                              <RefreshCw className="w-3 h-3 animate-spin" /> Syncing
+                              <RefreshCw className="w-3 h-3 animate-spin" /> {bi('Syncing', 'সিঙ্ক হচ্ছে')}
                             </span>
                           )}
                           {entry.syncStatus === 'failed' && (
                             <span className="inline-flex items-center gap-1 text-[10px] font-bold text-rose-600 dark:text-rose-300">
-                              <AlertTriangle className="w-3 h-3" /> Failed
+                              <AlertTriangle className="w-3 h-3" /> {bi('Failed', 'ব্যর্থ')}
                             </span>
                           )}
                         </div>
                       </div>
                       <div className="text-[11px] text-slate-500 dark:text-slate-300">
-                        {formatDate(entry.createdAt)} · By {entry.createdBy}
+                        {formatDate(entry.createdAt)} · {entry.createdBy}
                       </div>
                       {entry.errorDetails && (
                         <div className="p-2 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800/50 text-[11px] text-rose-700 dark:text-rose-300 break-words">
@@ -210,7 +212,7 @@ export const OfflineSyncModal: React.FC = () => {
                             onClick={() => handleRetrySingle(entry.offlineTxId, false)}
                             className="px-3 py-1.5 rounded-lg bg-[#087F8C] text-white font-bold disabled:opacity-40 cursor-pointer"
                           >
-                            {busyId === entry.offlineTxId ? 'Retrying...' : 'Retry'}
+                            {busyId === entry.offlineTxId ? bi('Retrying...', 'চেষ্টা চলছে...') : t('common.retry')}
                           </button>
                         )}
                         {hasConflicts && isAdmin && entry.syncStatus !== 'synced' && (
@@ -220,14 +222,14 @@ export const OfflineSyncModal: React.FC = () => {
                             onClick={() => handleRetrySingle(entry.offlineTxId, true)}
                             className="px-2.5 py-1.5 rounded-lg bg-amber-500 text-slate-950 font-bold disabled:opacity-40 cursor-pointer"
                           >
-                            Force Sync
+                            {bi('Force Sync', 'জোরপূর্বক সিঙ্ক')}
                           </button>
                         )}
                         {isAdmin && entry.syncStatus !== 'syncing' && (
                           <button
                             type="button"
                             onClick={() => discardOfflineSale(entry.offlineTxId)}
-                            title="Remove queued item"
+                            title={bi('Remove queued item', 'তালিকা থেকে সরান')}
                             className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
                           >
                             <Trash2 className="w-4 h-4" />
@@ -242,124 +244,126 @@ export const OfflineSyncModal: React.FC = () => {
               {/* Tablet & Desktop Queue Table */}
               <div className="hidden md:block overflow-x-auto rounded-xl border border-slate-200 dark:border-[#243B70]">
                 <table className="w-full text-left border-collapse text-xs">
-                <thead>
-                  <tr className="bg-slate-100 dark:bg-[#162552] text-slate-600 dark:text-slate-300 uppercase tracking-wider text-[10.5px]">
-                    <th className="py-2.5 px-3 font-bold">Offline Transaction ID</th>
-                    <th className="py-2.5 px-3 font-bold">Invoice Number</th>
-                    <th className="py-2.5 px-3 font-bold">Transaction Date</th>
-                    <th className="py-2.5 px-3 font-bold text-right">Total Amount</th>
-                    <th className="py-2.5 px-3 font-bold">Created By</th>
-                    <th className="py-2.5 px-3 font-bold">Sync Status</th>
-                    <th className="py-2.5 px-3 font-bold">Error / Conflict Details</th>
-                    <th className="py-2.5 px-3 font-bold text-right">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-200 dark:divide-[#243B70]">
-                  {offlineQueue.map(entry => {
-                    const hasConflicts = Array.isArray(entry.conflicts) && entry.conflicts.length > 0;
-                    return (
-                      <tr key={entry.offlineTxId} className="hover:bg-slate-50/70 dark:hover:bg-[#172756]/60">
-                        <td className="py-3 px-3 font-mono text-[11px] text-slate-700 dark:text-slate-200 max-w-[160px] truncate" title={entry.offlineTxId}>
-                          {entry.offlineTxId}
-                        </td>
-                        <td className="py-3 px-3 font-bold text-[#101B3F] dark:text-[#FF9D32] whitespace-nowrap">
-                          {entry.invoiceNumber}
-                        </td>
-                        <td className="py-3 px-3 text-slate-600 dark:text-slate-300 whitespace-nowrap">
-                          {formatDate(entry.createdAt)}
-                        </td>
-                        <td className="py-3 px-3 text-right font-extrabold whitespace-nowrap">
-                          {formatCurrency(entry.totalAmount)}
-                        </td>
-                        <td className="py-3 px-3 text-slate-700 dark:text-slate-200">
-                          {entry.createdBy}
-                        </td>
-                        <td className="py-3 px-3 whitespace-nowrap">
-                          {entry.syncStatus === 'synced' && (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300 font-bold">
-                              <CheckCircle2 className="w-3 h-3" /> Synced
-                            </span>
-                          )}
-                          {entry.syncStatus === 'pending' && (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-orange-100 text-orange-800 dark:bg-orange-900/40 dark:text-orange-300 font-bold">
-                              <Clock className="w-3 h-3" /> Pending
-                            </span>
-                          )}
-                          {entry.syncStatus === 'syncing' && (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300 font-bold">
-                              <RefreshCw className="w-3 h-3 animate-spin" /> Syncing
-                            </span>
-                          )}
-                          {entry.syncStatus === 'failed' && (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-rose-100 text-rose-700 dark:bg-rose-900/40 dark:text-rose-300 font-bold">
-                              <AlertTriangle className="w-3 h-3" /> Failed
-                            </span>
-                          )}
-                        </td>
-                        <td className="py-3 px-3 max-w-xs">
-                          {entry.errorDetails ? (
-                            <div className="space-y-1">
-                              <p className="text-rose-600 dark:text-rose-300 font-medium break-words">
-                                {entry.errorDetails}
-                              </p>
-                              {hasConflicts && (
-                                <div className="p-2 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800/50 text-[11px] space-y-0.5">
-                                  <div className="font-bold flex items-center gap-1 text-rose-700 dark:text-rose-300">
-                                    <ShieldAlert className="w-3 h-3" /> Stock / Price Conflict Review
-                                  </div>
-                                  {entry.conflicts!.map((c, idx) => (
-                                    <div key={idx} className="text-slate-700 dark:text-slate-300">
-                                      • {c.productName}: Req {c.requiredQty}, Live Stock {c.availableStock}
-                                      {c.priceChanged ? ` (Price ৳${c.offlineUnitPrice} vs Live ৳${c.liveUnitPrice})` : ''}
+                  <thead>
+                    <tr className="bg-slate-100 dark:bg-[#162552] text-slate-600 dark:text-slate-300 uppercase tracking-wider text-[10.5px]">
+                      <th className="py-2.5 px-3 font-bold">{bi('Offline Transaction ID', 'অফলাইন লেনদেন আইডি')}</th>
+                      <th className="py-2.5 px-3 font-bold">{bi('Invoice Number', 'ইনভয়েস নং')}</th>
+                      <th className="py-2.5 px-3 font-bold">{t('common.date')}</th>
+                      <th className="py-2.5 px-3 font-bold text-right">{t('common.total')}</th>
+                      <th className="py-2.5 px-3 font-bold">{bi('Created By', 'তৈরিকারী')}</th>
+                      <th className="py-2.5 px-3 font-bold">{t('common.status')}</th>
+                      <th className="py-2.5 px-3 font-bold">{bi('Error / Conflict Details', 'ত্রুটি / সমস্যার বিবরণ')}</th>
+                      <th className="py-2.5 px-3 font-bold text-right">{t('common.actions')}</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200 dark:divide-[#243B70]">
+                    {offlineQueue.map(entry => {
+                      const hasConflicts = Array.isArray(entry.conflicts) && entry.conflicts.length > 0;
+                      return (
+                        <tr key={entry.offlineTxId} className="hover:bg-slate-50/70 dark:hover:bg-[#172756]/60">
+                          <td className="py-3 px-3 font-mono text-[11px] text-slate-700 dark:text-slate-200 max-w-[160px] truncate" title={entry.offlineTxId}>
+                            {entry.offlineTxId}
+                          </td>
+                          <td className="py-3 px-3 font-bold text-[#101B3F] dark:text-[#FF9D32] whitespace-nowrap">
+                            {entry.invoiceNumber}
+                          </td>
+                          <td className="py-3 px-3 text-slate-600 dark:text-slate-300 whitespace-nowrap">
+                            {formatDate(entry.createdAt)}
+                          </td>
+                          <td className="py-3 px-3 text-right font-extrabold whitespace-nowrap">
+                            {formatMoney(entry.totalAmount)}
+                          </td>
+                          <td className="py-3 px-3 text-slate-700 dark:text-slate-200">
+                            {entry.createdBy}
+                          </td>
+                          <td className="py-3 px-3 whitespace-nowrap">
+                            {entry.syncStatus === 'synced' && (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300 font-bold">
+                                <CheckCircle2 className="w-3 h-3" /> {bi('Synced', 'সিঙ্ক সম্পন্ন')}
+                              </span>
+                            )}
+                            {entry.syncStatus === 'pending' && (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-orange-100 text-orange-800 dark:bg-orange-900/40 dark:text-orange-300 font-bold">
+                                <Clock className="w-3 h-3" /> {bi('Pending', 'অপেক্ষমাণ')}
+                              </span>
+                            )}
+                            {entry.syncStatus === 'syncing' && (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300 font-bold">
+                                <RefreshCw className="w-3 h-3 animate-spin" /> {bi('Syncing', 'সিঙ্ক হচ্ছে')}
+                              </span>
+                            )}
+                            {entry.syncStatus === 'failed' && (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-rose-100 text-rose-700 dark:bg-rose-900/40 dark:text-rose-300 font-bold">
+                                <AlertTriangle className="w-3 h-3" /> {bi('Failed', 'ব্যর্থ')}
+                              </span>
+                            )}
+                          </td>
+                          <td className="py-3 px-3 max-w-xs">
+                            {entry.errorDetails ? (
+                              <div className="space-y-1">
+                                <p className="text-rose-600 dark:text-rose-300 font-medium break-words">
+                                  {entry.errorDetails}
+                                </p>
+                                {hasConflicts && (
+                                  <div className="p-2 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800/50 text-[11px] space-y-0.5">
+                                    <div className="font-bold flex items-center gap-1 text-rose-700 dark:text-rose-300">
+                                      <ShieldAlert className="w-3 h-3" /> {bi('Stock / Price Conflict Review', 'স্টক / মূল্য সমস্যা পর্যালোচনা')}
                                     </div>
-                                  ))}
-                                </div>
+                                    {entry.conflicts!.map((c, idx) => (
+                                      <div key={idx} className="text-slate-700 dark:text-slate-300">
+                                        • {c.productName}: {bi('Req', 'চাহিদা')} {formatNum(c.requiredQty)}, {bi('Live Stock', 'বর্তমান স্টক')} {formatNum(c.availableStock)}
+                                        {c.priceChanged
+                                          ? ` (${bi('Price', 'মূল্য')} ${formatMoney(c.offlineUnitPrice ?? 0)} vs ${formatMoney(c.liveUnitPrice ?? 0)})`
+                                          : ''}
+                                      </div>
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
+                            ) : (
+                              <span className="text-slate-400">—</span>
+                            )}
+                          </td>
+                          <td className="py-3 px-3 text-right whitespace-nowrap">
+                            <div className="inline-flex items-center gap-1.5">
+                              {entry.syncStatus !== 'synced' && (
+                                <button
+                                  type="button"
+                                  disabled={!isOnline || isOfflineSyncing || busyId === entry.offlineTxId}
+                                  onClick={() => handleRetrySingle(entry.offlineTxId, false)}
+                                  className="px-2.5 py-1 rounded-lg bg-[#087F8C] text-white font-bold hover:brightness-110 disabled:opacity-40 cursor-pointer"
+                                >
+                                  {busyId === entry.offlineTxId ? bi('Retrying...', 'চেষ্টা চলছে...') : t('common.retry')}
+                                </button>
+                              )}
+                              {hasConflicts && isAdmin && entry.syncStatus !== 'synced' && (
+                                <button
+                                  type="button"
+                                  disabled={!isOnline || isOfflineSyncing || busyId === entry.offlineTxId}
+                                  onClick={() => handleRetrySingle(entry.offlineTxId, true)}
+                                  title={bi('Send directly to server transaction check after reviewing conflict', 'সমস্যা দেখে সরাসরি সার্ভারে পাঠান')}
+                                  className="px-2 py-1 rounded-lg bg-amber-500 text-slate-950 font-bold hover:brightness-105 disabled:opacity-40 cursor-pointer"
+                                >
+                                  {bi('Force Sync', 'জোরপূর্বক সিঙ্ক')}
+                                </button>
+                              )}
+                              {isAdmin && entry.syncStatus !== 'syncing' && (
+                                <button
+                                  type="button"
+                                  onClick={() => discardOfflineSale(entry.offlineTxId)}
+                                  title={bi('Remove queued item', 'তালিকা থেকে সরান')}
+                                  className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
                               )}
                             </div>
-                          ) : (
-                            <span className="text-slate-400">—</span>
-                          )}
-                        </td>
-                        <td className="py-3 px-3 text-right whitespace-nowrap">
-                          <div className="inline-flex items-center gap-1.5">
-                            {entry.syncStatus !== 'synced' && (
-                              <button
-                                type="button"
-                                disabled={!isOnline || isOfflineSyncing || busyId === entry.offlineTxId}
-                                onClick={() => handleRetrySingle(entry.offlineTxId, false)}
-                                className="px-2.5 py-1 rounded-lg bg-[#087F8C] text-white font-bold hover:brightness-110 disabled:opacity-40 cursor-pointer"
-                              >
-                                {busyId === entry.offlineTxId ? 'Retrying...' : 'Retry'}
-                              </button>
-                            )}
-                            {hasConflicts && isAdmin && entry.syncStatus !== 'synced' && (
-                              <button
-                                type="button"
-                                disabled={!isOnline || isOfflineSyncing || busyId === entry.offlineTxId}
-                                onClick={() => handleRetrySingle(entry.offlineTxId, true)}
-                                title="Send directly to server transaction check after reviewing conflict"
-                                className="px-2 py-1 rounded-lg bg-amber-500 text-slate-950 font-bold hover:brightness-105 disabled:opacity-40 cursor-pointer"
-                              >
-                                Force Sync
-                              </button>
-                            )}
-                            {isAdmin && entry.syncStatus !== 'syncing' && (
-                              <button
-                                type="button"
-                                onClick={() => discardOfflineSale(entry.offlineTxId)}
-                                title="Remove queued item"
-                                className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
               </div>
             </>
           )}

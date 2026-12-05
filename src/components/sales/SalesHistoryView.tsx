@@ -1,8 +1,8 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { useActionFeedback } from '../../context/ActionFeedbackContext';
 import { Sale } from '../../types';
-import { formatCurrency, formatDate, toBnNumber } from '../../utils/formatters';
+import { useTranslation } from '../../i18n/LanguageContext';
 import { InvoiceModal } from '../pos/InvoiceModal';
 import { previewInvoice, printInvoice, PrintPreviewPayload } from '../../utils/printEngine';
 import { PrintPreviewModal } from '../printing/PrintPreviewModal';
@@ -30,14 +30,13 @@ import { isSalesmanOrCashierRole } from '../../utils/rbacDefaults';
 export const SalesHistoryView: React.FC = () => {
   const { sales, recordSaleReturn, quickRefundSale, voidSale, deleteSale, isAdmin, currentUserRole, user, sellers, employees, currentEmployee, branches, auditLogs, settings, hasPermission } = useApp();
   const feedback = useActionFeedback();
-  const isBn = false;
-  const lang = settings.language;
+  const { bi, formatMoney, formatNum, formatDate, paymentLabel, statusLabel } = useTranslation();
 
   const isSeller = isSalesmanOrCashierRole(currentUserRole);
   const canPrintInvoice = hasPermission('invoice_printing', 'print');
   const canEditSale = hasPermission('sales_history', 'edit');
   const canDeleteSale = hasPermission('sales_history', 'delete');
-  const sellerDisplayName = currentEmployee?.name || user?.user_metadata?.full_name || user?.email?.split('@')[0] || 'Staff';
+  const sellerDisplayName = currentEmployee?.name || user?.user_metadata?.full_name || user?.email?.split('@')[0] || bi('Staff', 'স্টাফ');
 
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'paid' | 'due' | 'partial' | 'returned' | 'voided'>('all');
@@ -74,21 +73,37 @@ export const SalesHistoryView: React.FC = () => {
   const [showAuditLogsModal, setShowAuditLogsModal] = useState(false);
 
   // Filter sales based on role, search, status, seller/employee, date, branch, method
-  const filteredSales = sales.filter(s => {
-    // 1. Salesman/Cashier Role Restriction: See ONLY their own sales
-    if (isSeller) {
-      const isMine =
-        (user?.id && s.sellerId === user.id) ||
-        (currentEmployee?.id && s.employeeId === currentEmployee.id) ||
-        (currentEmployee?.employeeCode && s.employeeCode === currentEmployee.employeeCode) ||
-        s.employeeName === sellerDisplayName ||
-        s.sellerName === sellerDisplayName ||
-        s.servedBy === sellerDisplayName ||
-        (user?.email && s.servedBy === user.email);
-      if (!isMine) return false;
-    } else {
-      // 2. Staff/Employee Filter
-      if (sellerFilter !== 'all') {
+  const filteredSales = useMemo(() => {
+    let dateStart: number | null = null;
+    let dateEnd: number | null = null;
+    if (dateFilter !== 'all') {
+      const now = new Date();
+      if (dateFilter === 'today') {
+        dateStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+      } else if (dateFilter === 'yesterday') {
+        dateStart = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1).getTime();
+        dateEnd = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+      } else if (dateFilter === 'week') {
+        dateStart = Date.now() - 7 * 86400000;
+      } else if (dateFilter === 'month') {
+        dateStart = Date.now() - 30 * 86400000;
+      }
+    }
+
+    const q = searchQuery.toLowerCase();
+    return sales.filter(s => {
+      // 1. Salesman/Cashier Role Restriction: See ONLY their own sales
+      if (isSeller) {
+        const isMine =
+          (user?.id && s.sellerId === user.id) ||
+          (currentEmployee?.id && s.employeeId === currentEmployee.id) ||
+          (currentEmployee?.employeeCode && s.employeeCode === currentEmployee.employeeCode) ||
+          s.employeeName === sellerDisplayName ||
+          s.sellerName === sellerDisplayName ||
+          s.servedBy === sellerDisplayName ||
+          (user?.email && s.servedBy === user.email);
+        if (!isMine) return false;
+      } else if (sellerFilter !== 'all') {
         const match =
           s.employeeId === sellerFilter ||
           s.employeeCode === sellerFilter ||
@@ -98,62 +113,67 @@ export const SalesHistoryView: React.FC = () => {
           s.servedBy === sellerFilter;
         if (!match) return false;
       }
-    }
 
-    // 3. Branch Filter
-    if (branchFilter !== 'all' && s.branchId !== branchFilter) {
-      return false;
-    }
-
-    // 4. Payment Method Filter
-    if (methodFilter !== 'all' && s.paymentMethod !== methodFilter) {
-      return false;
-    }
-
-    // 5. Date Range Filter
-    if (dateFilter !== 'all') {
-      const saleTime = new Date(s.date).getTime();
-      const now = new Date();
-      if (dateFilter === 'today') {
-        const start = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-        if (saleTime < start) return false;
-      } else if (dateFilter === 'yesterday') {
-        const start = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1).getTime();
-        const end = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-        if (saleTime < start || saleTime >= end) return false;
-      } else if (dateFilter === 'week') {
-        const start = Date.now() - 7 * 86400000;
-        if (saleTime < start) return false;
-      } else if (dateFilter === 'month') {
-        const start = Date.now() - 30 * 86400000;
-        if (saleTime < start) return false;
+      // 3. Branch Filter
+      if (branchFilter !== 'all' && s.branchId !== branchFilter) {
+        return false;
       }
-    }
 
-    // 6. Voided & Returned Filter
-    if (!showVoided && (s.status === 'returned' || s.status === 'voided')) {
-      return false;
-    }
+      // 4. Payment Method Filter
+      if (methodFilter !== 'all' && s.paymentMethod !== methodFilter) {
+        return false;
+      }
 
-    // 7. Text Search
-    const q = searchQuery.toLowerCase();
-    const matchSearch =
-      (s.invoiceNumber || '').toLowerCase().includes(q) ||
-      (s.customerName || '').toLowerCase().includes(q) ||
-      (s.customerMobile && s.customerMobile.includes(searchQuery)) ||
-      (s.sellerName && s.sellerName.toLowerCase().includes(q));
+      // 5. Date Range Filter
+      if (dateStart !== null) {
+        const saleTime = new Date(s.date).getTime();
+        if (saleTime < dateStart) return false;
+        if (dateEnd !== null && saleTime >= dateEnd) return false;
+      }
 
-    const matchStatus = statusFilter === 'all' || s.status === statusFilter;
-    return matchSearch && matchStatus;
-  });
+      // 6. Voided & Returned Filter
+      if (!showVoided && (s.status === 'returned' || s.status === 'voided')) {
+        return false;
+      }
+
+      // 7. Text Search
+      const matchSearch =
+        !q ||
+        (s.invoiceNumber || '').toLowerCase().includes(q) ||
+        (s.customerName || '').toLowerCase().includes(q) ||
+        (s.customerMobile && s.customerMobile.includes(searchQuery)) ||
+        (s.sellerName && s.sellerName.toLowerCase().includes(q));
+
+      const matchStatus = statusFilter === 'all' || s.status === statusFilter;
+      return matchSearch && matchStatus;
+    });
+  }, [
+    sales,
+    isSeller,
+    user?.id,
+    user?.email,
+    currentEmployee?.id,
+    currentEmployee?.employeeCode,
+    sellerDisplayName,
+    sellerFilter,
+    branchFilter,
+    methodFilter,
+    dateFilter,
+    showVoided,
+    searchQuery,
+    statusFilter,
+  ]);
 
   // Count voided / returned in current scope
-  const voidedCount = filteredSales.filter(s => s.status === 'returned' || s.status === 'voided').length;
+  const voidedCount = useMemo(
+    () => filteredSales.filter(s => s.status === 'returned' || s.status === 'voided').length,
+    [filteredSales]
+  );
 
   const handleOpenQuickRefund = (sale: Sale) => {
     setActionError(null);
     setQuickRefundTarget(sale);
-    setQuickRefundReason('Customer returned items and requested full refund');
+    setQuickRefundReason(bi('Customer returned items and requested full refund', 'ক্রেতা পণ্য ফেরত দিয়ে সম্পূর্ণ রিফান্ড চেয়েছেন'));
   };
 
   const executeQuickRefund = async (targetSale: Sale, reason: string) => {
@@ -161,21 +181,29 @@ export const SalesHistoryView: React.FC = () => {
     setActionError(null);
     setIsProcessingRefund(true);
     const toastId = `refund_${targetSale.id}`;
-    feedback.showLoading('Processing refund...', `Restoring stock & ledger for ${targetSale.invoiceNumber}`, toastId);
+    feedback.showLoading(
+      bi('Processing refund...', 'রিফান্ড প্রক্রিয়া চলছে...'),
+      bi(`Restoring stock & ledger for ${targetSale.invoiceNumber}`, `${targetSale.invoiceNumber}-এর স্টক ও খতিয়ান পুনরুদ্ধার হচ্ছে`),
+      toastId
+    );
     try {
       const success = await quickRefundSale(targetSale.id, reason);
       if (success) {
         setQuickRefundTarget(null);
-        feedback.showSuccess('Refund Completed', `Invoice ${targetSale.invoiceNumber} refunded cleanly.`, toastId);
+        feedback.showSuccess(
+          bi('Refund Completed', 'রিফান্ড সম্পন্ন হয়েছে'),
+          bi(`Invoice ${targetSale.invoiceNumber} refunded cleanly.`, `ইনভয়েস ${targetSale.invoiceNumber} সফলভাবে রিফান্ড করা হয়েছে।`),
+          toastId
+        );
       } else {
-        const msg = 'Could not complete refund. Already returned or voided.';
+        const msg = bi('Could not complete refund. Already returned or voided.', 'রিফান্ড সম্পন্ন করা যায়নি। এটি ইতিমধ্যে ফেরত বা বাতিল হয়েছে।');
         setActionError(msg);
-        feedback.showWarning('Refund Unavailable', msg, toastId);
+        feedback.showWarning(bi('Refund Unavailable', 'রিফান্ড অনুপলব্ধ'), msg, toastId);
       }
     } catch (err: any) {
-      const msg = err?.message || 'Database error';
-      setActionError(`Refund failed: ${msg}`);
-      feedback.showError('Refund failed', msg, {
+      const msg = err?.message || bi('Database error', 'ডাটাবেস ত্রুটি');
+      setActionError(bi(`Refund failed: ${msg}`, `রিফান্ড ব্যর্থ হয়েছে: ${msg}`));
+      feedback.showError(bi('Refund failed', 'রিফান্ড ব্যর্থ হয়েছে'), msg, {
         id: toastId,
         onRetry: () => {
           void executeQuickRefund(targetSale, reason);
@@ -208,15 +236,15 @@ export const SalesHistoryView: React.FC = () => {
 
     const item = returnSale.items[returnItemIdx];
     if (!item) {
-      const msg = 'Please select a valid item to return.';
+      const msg = bi('Please select a valid item to return.', 'ফেরত দেওয়ার জন্য একটি সঠিক পণ্য নির্বাচন করুন।');
       setActionError(msg);
-      feedback.showWarning('Invalid Selection', msg);
+      feedback.showWarning(bi('Invalid Selection', 'সঠিক নির্বাচন নয়'), msg);
       return;
     }
     if (returnQty > item.quantity || returnQty < 1) {
-      const msg = 'Return quantity must be between 1 and purchased quantity!';
+      const msg = bi('Return quantity must be between 1 and purchased quantity!', 'ফেরতের পরিমাণ ১ এবং ক্রয়কৃত পরিমাণের মধ্যে হতে হবে!');
       setActionError(msg);
-      feedback.showWarning('Invalid Quantity', msg);
+      feedback.showWarning(bi('Invalid Quantity', 'ভুল পরিমাণ'), msg);
       return;
     }
 
@@ -229,7 +257,11 @@ export const SalesHistoryView: React.FC = () => {
 
     setIsProcessingRefund(true);
     const toastId = `return_${targetSale.id}`;
-    feedback.showLoading('Processing return...', `Updating stock & balance for ${targetSale.invoiceNumber}`, toastId);
+    feedback.showLoading(
+      bi('Processing return...', 'পণ্য ফেরত প্রক্রিয়া চলছে...'),
+      bi(`Updating stock & balance for ${targetSale.invoiceNumber}`, `${targetSale.invoiceNumber}-এর স্টক ও ব্যালেন্স আপডেট হচ্ছে`),
+      toastId
+    );
     try {
       await recordSaleReturn(
         targetSale.id,
@@ -248,11 +280,15 @@ export const SalesHistoryView: React.FC = () => {
       );
 
       setReturnSale(null);
-      feedback.showSuccess('Return Recorded', `${returnQty}× ${item.productName} processed.`, toastId);
+      feedback.showSuccess(
+        bi('Return Recorded', 'রিটার্ন সংরক্ষিত হয়েছে'),
+        bi(`${returnQty}× ${item.productName} processed.`, `${formatNum(returnQty)}× ${item.productName} প্রক্রিয়াকরণ সম্পন্ন হয়েছে।`),
+        toastId
+      );
     } catch (err: any) {
-      const msg = err?.message || 'Database error';
-      setActionError(`Return failed: ${msg}`);
-      feedback.showError('Return failed', msg, { id: toastId });
+      const msg = err?.message || bi('Database error', 'ডাটাবেস ত্রুটি');
+      setActionError(bi(`Return failed: ${msg}`, `রিটার্ন ব্যর্থ হয়েছে: ${msg}`));
+      feedback.showError(bi('Return failed', 'রিটার্ন ব্যর্থ হয়েছে'), msg, { id: toastId });
     } finally {
       setIsProcessingRefund(false);
     }
@@ -269,10 +305,13 @@ export const SalesHistoryView: React.FC = () => {
           <Module2DIcon moduleId="invoice" size="header" />
           <div>
             <h2 className="text-lg font-bold text-slate-900 tracking-tight">
-              {'Sales Records & Invoices'}
+              {bi('Sales Records & Invoices', 'বিক্রয়ের হিসাব ও ইনভয়েস')}
             </h2>
             <p className="text-xs text-slate-600 mt-0.5">
-              {`${sales.length} total sales invoices recorded · Quick Refund restores stock & accounts instantly`}
+              {bi(
+                `${sales.length} total sales invoices recorded · Quick Refund restores stock & accounts instantly`,
+                `মোট ${formatNum(sales.length)}টি বিক্রয় ইনভয়েস সংরক্ষিত · কুইক রিফান্ডের মাধ্যমে স্টক ও হিসাব তাৎক্ষণিক সমন্বয় হয়`
+              )}
             </p>
           </div>
         </div>
@@ -284,7 +323,7 @@ export const SalesHistoryView: React.FC = () => {
             className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg border border-slate-200 transition-colors"
           >
             <History className="w-4 h-4 text-slate-600" />
-            <span>{'Audit Logs'} ({toBnNumber(salesAuditLogs.length)})</span>
+            <span>{bi('Audit Logs', 'অডিট লগ')} ({formatNum(salesAuditLogs.length)})</span>
           </button>
         </div>
       </div>
@@ -303,7 +342,7 @@ export const SalesHistoryView: React.FC = () => {
             }}
             className="text-rose-600 hover:text-rose-800 font-bold"
           >
-            Dismiss
+            {bi('Dismiss', 'বাদ দিন')}
           </button>
         </div>
       )}
@@ -318,7 +357,7 @@ export const SalesHistoryView: React.FC = () => {
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder={'Search invoice #, customer, or seller...'}
+              placeholder={bi('Search invoice #, customer, or seller...', 'ইনভয়েস নম্বর, ক্রেতা বা বিক্রেতা খুঁজুন...')}
               className="w-full pl-9 pr-3 py-2 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500/20 bg-slate-50/50"
             />
           </div>
@@ -333,7 +372,7 @@ export const SalesHistoryView: React.FC = () => {
                   ? 'bg-emerald-50 border-emerald-300 text-emerald-800'
                   : 'bg-slate-100 border-slate-200 text-slate-600 hover:bg-slate-200'
               }`}
-              title={'Show or hide voided/refunded transactions'}
+              title={bi('Show or hide voided/refunded transactions', 'বাতিল বা রিফান্ডকৃত লেনদেন দেখুন অথবা লুকান')}
             >
               {showVoided ? (
                 <Eye className="w-4 h-4 text-emerald-600" />
@@ -341,11 +380,13 @@ export const SalesHistoryView: React.FC = () => {
                 <EyeOff className="w-4 h-4 text-slate-500" />
               )}
               <span>
-                {showVoided ? 'Showing Voided & Returned' : 'Hiding Voided & Returned'}
+                {showVoided
+                  ? bi('Showing Voided & Returned', 'বাতিল ও ফেরতকৃত দেখাচ্ছে')
+                  : bi('Hiding Voided & Returned', 'বাতিল ও ফেরতকৃত লুকানো')}
               </span>
               {voidedCount > 0 && (
                 <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${showVoided ? 'bg-emerald-200 text-emerald-900' : 'bg-slate-300 text-slate-700'}`}>
-                  {toBnNumber(voidedCount)}
+                  {formatNum(voidedCount)}
                 </span>
               )}
             </button>
@@ -357,12 +398,12 @@ export const SalesHistoryView: React.FC = () => {
           {/* Admin Employee / Seller Filter */}
           {!isSeller && (
             <select
-              aria-label={'Filter by Staff Member'}
+              aria-label={bi('Filter by Staff Member', 'কর্মী অনুযায়ী ফিল্টার')}
               value={sellerFilter}
               onChange={(e) => setSellerFilter(e.target.value)}
               className="py-1.5 px-2.5 border border-slate-200 rounded-lg bg-white focus:outline-none focus:ring-1 focus:ring-emerald-500 font-medium text-slate-700"
             >
-              <option value="all">All Staff / Employees</option>
+              <option value="all">{bi('All Staff / Employees', 'সব কর্মী / স্টাফ')}</option>
               {employees.map(emp => (
                 <option key={emp.id} value={emp.id}>
                   {emp.employeeCode ? `${emp.employeeCode} · ` : ''}{emp.name}
@@ -380,26 +421,26 @@ export const SalesHistoryView: React.FC = () => {
 
           {/* Date Filter */}
           <select
-            aria-label={'Filter by Date'}
+            aria-label={bi('Filter by Date', 'তারিখ অনুযায়ী ফিল্টার')}
             value={dateFilter}
             onChange={(e) => setDateFilter(e.target.value as any)}
             className="py-1.5 px-2.5 border border-slate-200 rounded-lg bg-white focus:outline-none focus:ring-1 focus:ring-emerald-500 font-medium text-slate-700"
           >
-            <option value="all">All Dates</option>
-            <option value="today">Today</option>
-            <option value="yesterday">Yesterday</option>
-            <option value="week">This Week</option>
-            <option value="month">This Month</option>
+            <option value="all">{bi('All Dates', 'সব তারিখ')}</option>
+            <option value="today">{bi('Today', 'আজ')}</option>
+            <option value="yesterday">{bi('Yesterday', 'গতকাল')}</option>
+            <option value="week">{bi('This Week', 'এই সপ্তাহ')}</option>
+            <option value="month">{bi('This Month', 'এই মাস')}</option>
           </select>
 
           {/* Branch Filter */}
           <select
-            aria-label={'Filter by Branch'}
+            aria-label={bi('Filter by Branch', 'শাখা অনুযায়ী ফিল্টার')}
             value={branchFilter}
             onChange={(e) => setBranchFilter(e.target.value)}
             className="py-1.5 px-2.5 border border-slate-200 rounded-lg bg-white focus:outline-none focus:ring-1 focus:ring-emerald-500 font-medium text-slate-700"
           >
-            <option value="all">All Branches</option>
+            <option value="all">{bi('All Branches', 'সব শাখা')}</option>
             {branches.map(b => (
               <option key={b.id} value={b.id}>
                 {b.name}
@@ -409,34 +450,34 @@ export const SalesHistoryView: React.FC = () => {
 
           {/* Payment Method Filter */}
           <select
-            aria-label={'Filter by Payment Method'}
+            aria-label={bi('Filter by Payment Method', 'পেমেন্ট মাধ্যম অনুযায়ী ফিল্টার')}
             value={methodFilter}
             onChange={(e) => setMethodFilter(e.target.value)}
             className="py-1.5 px-2.5 border border-slate-200 rounded-lg bg-white focus:outline-none focus:ring-1 focus:ring-emerald-500 font-medium text-slate-700"
           >
-            <option value="all">All Payment Methods</option>
-            <option value="cash">Cash</option>
-            <option value="bkash">bKash</option>
-            <option value="nagad">Nagad</option>
-            <option value="rocket">Rocket</option>
-            <option value="bank">Bank</option>
-            <option value="card">Card</option>
-            <option value="due">Due</option>
+            <option value="all">{bi('All Payment Methods', 'সব পেমেন্ট মাধ্যম')}</option>
+            <option value="cash">{paymentLabel('cash')}</option>
+            <option value="bkash">{paymentLabel('bkash')}</option>
+            <option value="nagad">{paymentLabel('nagad')}</option>
+            <option value="rocket">{paymentLabel('rocket')}</option>
+            <option value="bank">{paymentLabel('bank')}</option>
+            <option value="card">{paymentLabel('card')}</option>
+            <option value="due">{paymentLabel('due')}</option>
           </select>
 
           {/* Status Filter */}
           <select
-            aria-label={'Filter by status'}
+            aria-label={bi('Filter by status', 'অবস্থা অনুযায়ী ফিল্টার')}
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value as any)}
             className="py-1.5 px-2.5 border border-slate-200 rounded-lg bg-white focus:outline-none focus:ring-1 focus:ring-emerald-500 font-medium text-slate-700"
           >
-            <option value="all">{'All Status'}</option>
-            <option value="paid">{'Paid'}</option>
-            <option value="partial">{'Partial'}</option>
-            <option value="due">{'Full Due'}</option>
-            <option value="returned">{'Returned'}</option>
-            <option value="voided">{'Voided'}</option>
+            <option value="all">{bi('All Status', 'সব অবস্থা')}</option>
+            <option value="paid">{statusLabel('paid')}</option>
+            <option value="partial">{statusLabel('partial')}</option>
+            <option value="due">{bi('Full Due', 'সম্পূর্ণ বাকি')}</option>
+            <option value="returned">{statusLabel('returned')}</option>
+            <option value="voided">{statusLabel('voided')}</option>
           </select>
 
           {/* Reset Filters */}
@@ -452,7 +493,7 @@ export const SalesHistoryView: React.FC = () => {
               }}
               className="py-1.5 px-2.5 text-rose-600 hover:text-rose-700 hover:bg-rose-50 rounded-lg font-medium transition-colors"
             >
-              Reset Filters
+              {bi('Reset Filters', 'ফিল্টার রিসেট')}
             </button>
           )}
         </div>
@@ -476,7 +517,7 @@ export const SalesHistoryView: React.FC = () => {
                         {sale.invoiceNumber}
                       </span>
                       <span
-                        className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-md capitalize ${
+                        className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-md ${
                           sale.status === 'paid'
                             ? 'bg-emerald-50 text-emerald-700'
                             : sale.status === 'due'
@@ -486,21 +527,21 @@ export const SalesHistoryView: React.FC = () => {
                             : 'bg-rose-100 text-rose-800'
                         }`}
                       >
-                        {sale.status}
+                        {statusLabel(sale.status)}
                       </span>
                     </div>
                     <p className="font-semibold text-slate-800 mt-0.5 truncate">{sale.customerName}</p>
                     <p className="text-[11px] text-slate-500">
-                      {formatDate(sale.date, lang)} · <span className="capitalize">{sale.paymentMethod}</span>
+                      {formatDate(sale.date)} · <span>{paymentLabel(sale.paymentMethod)}</span>
                     </p>
                   </div>
                   <div className="text-right shrink-0">
                     <span className="font-mono-num font-bold text-sm text-slate-900 block">
-                      {formatCurrency(sale.total, lang)}
+                      {formatMoney(sale.total)}
                     </span>
                     {sale.due > 0 && (
                       <span className="font-mono-num text-[11px] font-bold text-rose-700">
-                        Due: {formatCurrency(sale.due, lang)}
+                        {bi('Due:', 'বাকি:')} {formatMoney(sale.due)}
                       </span>
                     )}
                   </div>
@@ -512,7 +553,7 @@ export const SalesHistoryView: React.FC = () => {
                     className="min-h-[38px] px-3 inline-flex items-center gap-1 text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg font-semibold cursor-pointer"
                   >
                     <FileText className="w-3.5 h-3.5" />
-                    <span>View</span>
+                    <span>{bi('View', 'দেখুন')}</span>
                   </button>
                   {canPrintInvoice && (
                     <button
@@ -520,17 +561,21 @@ export const SalesHistoryView: React.FC = () => {
                         setPrintError(null);
                         const res = printInvoice(sale, settings);
                         if (res.opened) {
-                          feedback.showInfo('Print dialog opened', `Invoice ${sale.invoiceNumber}`, 'sales_print');
+                          feedback.showInfo(
+                            bi('Print dialog opened', 'প্রিন্ট ডায়ালগ খোলা হয়েছে'),
+                            bi(`Invoice ${sale.invoiceNumber}`, `ইনভয়েস ${sale.invoiceNumber}`),
+                            'sales_print'
+                          );
                         } else if (!res.cancelled) {
-                          const msg = res.error || 'Could not open system print dialog.';
+                          const msg = res.error || bi('Could not open system print dialog.', 'সিস্টেম প্রিন্ট ডায়ালগ খোলা যায়নি।');
                           setPrintError(msg);
-                          feedback.showError('Print failed', msg);
+                          feedback.showError(bi('Print failed', 'প্রিন্ট ব্যর্থ হয়েছে'), msg);
                         }
                       }}
                       className="min-h-[38px] px-3 inline-flex items-center gap-1 text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg font-semibold cursor-pointer"
                     >
                       <Printer className="w-3.5 h-3.5" />
-                      <span>Print</span>
+                      <span>{bi('Print', 'প্রিন্ট')}</span>
                     </button>
                   )}
                   {!isReturnedOrVoid && canEditSale && (
@@ -539,14 +584,14 @@ export const SalesHistoryView: React.FC = () => {
                       className="min-h-[38px] px-3 inline-flex items-center gap-1 text-rose-700 bg-rose-50 border border-rose-200 rounded-lg font-semibold cursor-pointer"
                     >
                       <Undo2 className="w-3.5 h-3.5" />
-                      <span>Refund</span>
+                      <span>{bi('Refund', 'রিফান্ড')}</span>
                     </button>
                   )}
                   {(canDeleteSale || isAdmin) && (
                     <button
                       onClick={() => setSaleToDelete(sale)}
                       className="min-w-[38px] min-h-[38px] inline-flex items-center justify-center text-rose-600 bg-rose-50 border border-rose-200 rounded-lg cursor-pointer"
-                      aria-label={`Delete invoice ${sale.invoiceNumber}`}
+                      aria-label={bi(`Delete invoice ${sale.invoiceNumber}`, `ইনভয়েস ${sale.invoiceNumber} মুছুন`)}
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
@@ -558,7 +603,7 @@ export const SalesHistoryView: React.FC = () => {
           {filteredSales.length === 0 && (
             <div className="py-10 text-center text-slate-400 text-xs flex flex-col items-center gap-2">
               <Module2DIcon moduleId="invoice" size="empty" variant="badge" />
-              <span className="font-medium text-slate-500">{'No sales records found.'}</span>
+              <span className="font-medium text-slate-500">{bi('No sales records found.', 'কোনো বিক্রয়ের রেকর্ড পাওয়া যায়নি।')}</span>
             </div>
           )}
         </div>
@@ -568,16 +613,16 @@ export const SalesHistoryView: React.FC = () => {
           <table className="w-full text-left text-xs">
             <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
               <tr>
-                <th className="px-4 py-3 font-semibold">{'Invoice #'}</th>
-                <th className="px-4 py-3 font-semibold">{'Date'}</th>
-                <th className="px-4 py-3 font-semibold">{'Customer'}</th>
-                {!isSeller && <th className="px-4 py-3 font-semibold">{'Seller'}</th>}
-                <th className="px-4 py-3 font-semibold text-right">{'Total'}</th>
-                <th className="px-4 py-3 font-semibold text-right">{'Paid'}</th>
-                <th className="px-4 py-3 font-semibold text-right">{'Due'}</th>
-                <th className="px-4 py-3 font-semibold">{'Method'}</th>
-                <th className="px-4 py-3 font-semibold">{'Status'}</th>
-                <th className="px-4 py-3 font-semibold text-right">{'Actions'}</th>
+                <th className="px-4 py-3 font-semibold">{bi('Invoice #', 'ইনভয়েস #')}</th>
+                <th className="px-4 py-3 font-semibold">{bi('Date', 'তারিখ')}</th>
+                <th className="px-4 py-3 font-semibold">{bi('Customer', 'ক্রেতা')}</th>
+                {!isSeller && <th className="px-4 py-3 font-semibold">{bi('Seller', 'বিক্রেতা')}</th>}
+                <th className="px-4 py-3 font-semibold text-right">{bi('Total', 'মোট')}</th>
+                <th className="px-4 py-3 font-semibold text-right">{bi('Paid', 'পরিশোধিত')}</th>
+                <th className="px-4 py-3 font-semibold text-right">{bi('Due', 'বাকি')}</th>
+                <th className="px-4 py-3 font-semibold">{bi('Method', 'মাধ্যম')}</th>
+                <th className="px-4 py-3 font-semibold">{bi('Status', 'অবস্থা')}</th>
+                <th className="px-4 py-3 font-semibold text-right">{bi('Actions', 'কার্যক্রম')}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -600,7 +645,7 @@ export const SalesHistoryView: React.FC = () => {
                         </span>
                         {((sale.comboPackages && sale.comboPackages.length > 0) || (sale.appliedOffers && sale.appliedOffers.length > 0)) && (
                           <span className="text-[10px] bg-emerald-50 text-emerald-700 border border-emerald-200 font-sans font-semibold px-1.5 py-0.2 rounded">
-                            Combo
+                            {bi('Combo', 'কম্বো')}
                           </span>
                         )}
                         {sale.isOfflineSale && (
@@ -611,18 +656,18 @@ export const SalesHistoryView: React.FC = () => {
                                 : 'bg-amber-50 text-amber-800 border-amber-300'
                             }`}
                           >
-                            {sale.syncedAt ? 'Offline Synced' : 'Offline Pending'}
+                            {sale.syncedAt ? bi('Offline Synced', 'অফলাইন সিঙ্কড') : bi('Offline Pending', 'অফলাইন পেন্ডিং')}
                           </span>
                         )}
                         {isReturnedOrVoid && (
                           <span className="text-[10px] bg-rose-100 text-rose-800 font-semibold px-1 rounded">
-                            {sale.status === 'voided' ? ('Void') : ('Refund')}
+                            {sale.status === 'voided' ? bi('Void', 'বাতিল') : bi('Refund', 'রিফান্ড')}
                           </span>
                         )}
                       </div>
                     </td>
                     <td className="px-4 py-3 text-slate-600 whitespace-nowrap">
-                      {formatDate(sale.date, lang)}
+                      {formatDate(sale.date)}
                     </td>
                     <td className="px-4 py-3 text-slate-800">
                       <span className="font-semibold block">{sale.customerName}</span>
@@ -634,34 +679,34 @@ export const SalesHistoryView: React.FC = () => {
                       <td className="px-4 py-3 whitespace-nowrap">
                         <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-800 font-medium text-[11px] border border-slate-200">
                           {sale.employeeCode ? `${sale.employeeCode} · ` : ''}
-                          {sale.employeeName || sale.sellerName || sale.servedBy || 'Staff'}
+                          {sale.employeeName || sale.sellerName || sale.servedBy || bi('Staff', 'স্টাফ')}
                         </span>
                       </td>
                     )}
                     <td className="px-4 py-3 text-right font-mono-num font-bold text-slate-900">
                       <span className={isReturnedOrVoid ? 'line-through text-slate-400' : ''}>
-                        {formatCurrency(sale.total, lang)}
+                        {formatMoney(sale.total)}
                       </span>
                     </td>
                     <td className="px-4 py-3 text-right font-mono-num text-emerald-700 font-semibold">
-                      {formatCurrency(sale.paid, lang)}
+                      {formatMoney(sale.paid)}
                     </td>
                     <td className="px-4 py-3 text-right font-mono-num font-bold">
                       <span className={sale.due > 0 ? 'text-rose-700' : 'text-slate-400'}>
-                        {sale.due > 0 ? formatCurrency(sale.due, lang) : '—'}
+                        {sale.due > 0 ? formatMoney(sale.due) : '—'}
                       </span>
                       {sale.dueDate && sale.due > 0 && (() => {
                         const overdueDays = computeOverdueDays(sale.dueDate, sale.due, getLocalIsoDate());
                         return (
                           <div className={`text-[10px] font-sans mt-0.5 ${overdueDays > 0 ? 'text-rose-700 font-bold' : 'text-slate-500 font-normal'}`}>
-                            Due: {formatDate(sale.dueDate, 'en')}
-                            {overdueDays > 0 ? ` (${overdueDays}d overdue)` : ''}
+                            {bi('Due:', 'বাকি তারিখ:')} {formatDate(sale.dueDate)}
+                            {overdueDays > 0 ? bi(` (${overdueDays}d overdue)`, ` (${formatNum(overdueDays)} দিন অতিক্রান্ত)`) : ''}
                           </div>
                         );
                       })()}
                     </td>
-                    <td className="px-4 py-3 capitalize text-slate-700">
-                      {sale.paymentMethod}
+                    <td className="px-4 py-3 text-slate-700">
+                      {paymentLabel(sale.paymentMethod)}
                     </td>
                     <td className="px-4 py-3">
                       <span
@@ -677,15 +722,7 @@ export const SalesHistoryView: React.FC = () => {
                             : 'bg-rose-100 text-rose-800'
                         }`}
                       >
-                        {sale.status === 'paid'
-                          ? ('Paid')
-                          : sale.status === 'due'
-                          ? ('Due')
-                          : sale.status === 'partial'
-                          ? ('Partial')
-                          : sale.status === 'voided'
-                          ? ('Voided')
-                          : ('Returned')}
+                        {statusLabel(sale.status)}
                       </span>
                     </td>
                     <td className="px-4 py-3 text-right whitespace-nowrap">
@@ -694,10 +731,10 @@ export const SalesHistoryView: React.FC = () => {
                         <button
                           onClick={() => setSelectedInvoice(sale)}
                           className="flex items-center gap-1 px-2 py-1 text-slate-700 bg-slate-100 hover:bg-slate-200 rounded font-medium transition-colors cursor-pointer"
-                          title={'View Invoice Details'}
+                          title={bi('View Invoice Details', 'ইনভয়েস বিস্তারিত দেখুন')}
                         >
                           <FileText className="w-3.5 h-3.5" />
-                          <span>{'View'}</span>
+                          <span>{bi('View', 'দেখুন')}</span>
                         </button>
 
                         {/* Print Preview & Direct Print (guarded by invoice_printing permission) */}
@@ -707,11 +744,15 @@ export const SalesHistoryView: React.FC = () => {
                               onClick={() => {
                                 setPrintError(null);
                                 setPreviewPayload(previewInvoice(sale, settings));
-                                feedback.showInfo('Preview ready', `Invoice ${sale.invoiceNumber}`, 'sales_preview');
+                                feedback.showInfo(
+                                  bi('Preview ready', 'প্রিভিউ প্রস্তুত'),
+                                  bi(`Invoice ${sale.invoiceNumber}`, `ইনভয়েস ${sale.invoiceNumber}`),
+                                  'sales_preview'
+                                );
                               }}
                               className="p-1 text-slate-600 hover:text-slate-900 hover:bg-slate-100 active:scale-95 rounded transition-all cursor-pointer"
-                              title={'Print Preview'}
-                              aria-label={`Print preview ${sale.invoiceNumber}`}
+                              title={bi('Print Preview', 'প্রিন্ট প্রিভিউ')}
+                              aria-label={bi(`Print preview ${sale.invoiceNumber}`, `${sale.invoiceNumber} প্রিন্ট প্রিভিউ`)}
                             >
                               <Eye className="w-3.5 h-3.5" />
                             </button>
@@ -721,19 +762,23 @@ export const SalesHistoryView: React.FC = () => {
                                 setPrintError(null);
                                 const res = printInvoice(sale, settings);
                                 if (res.opened) {
-                                  feedback.showInfo('Print dialog opened', `Invoice ${sale.invoiceNumber}`, 'sales_print');
+                                  feedback.showInfo(
+                                    bi('Print dialog opened', 'প্রিন্ট ডায়ালগ খোলা হয়েছে'),
+                                    bi(`Invoice ${sale.invoiceNumber}`, `ইনভয়েস ${sale.invoiceNumber}`),
+                                    'sales_print'
+                                  );
                                 } else if (!res.cancelled) {
-                                  const msg = res.error || 'Could not open system print dialog.';
+                                  const msg = res.error || bi('Could not open system print dialog.', 'সিস্টেম প্রিন্ট ডায়ালগ খোলা যায়নি।');
                                   setPrintError(msg);
-                                  feedback.showError('Print failed', msg);
+                                  feedback.showError(bi('Print failed', 'প্রিন্ট ব্যর্থ হয়েছে'), msg);
                                 }
                               }}
                               className="flex items-center gap-1 px-2 py-1 text-emerald-700 bg-emerald-50 hover:bg-emerald-100 active:scale-95 border border-emerald-200 rounded font-medium transition-all cursor-pointer"
-                              title={'Print Invoice Directly'}
-                              aria-label={`Print invoice ${sale.invoiceNumber}`}
+                              title={bi('Print Invoice Directly', 'সরাসরি ইনভয়েস প্রিন্ট করুন')}
+                              aria-label={bi(`Print invoice ${sale.invoiceNumber}`, `${sale.invoiceNumber} ইনভয়েস প্রিন্ট`)}
                             >
                               <Printer className="w-3.5 h-3.5" />
-                              <span>{'Print'}</span>
+                              <span>{bi('Print', 'প্রিন্ট')}</span>
                             </button>
                           </>
                         )}
@@ -743,11 +788,11 @@ export const SalesHistoryView: React.FC = () => {
                           <button
                             onClick={() => handleOpenQuickRefund(sale)}
                             className="flex items-center gap-1 px-2 py-1 text-rose-700 bg-rose-50 hover:bg-rose-100 active:scale-95 border border-rose-200 rounded font-semibold transition-all cursor-pointer"
-                            title={'Quick Refund Transaction'}
-                            aria-label={`Quick refund ${sale.invoiceNumber}`}
+                            title={bi('Quick Refund Transaction', 'দ্রুত রিফান্ড করুন')}
+                            aria-label={bi(`Quick refund ${sale.invoiceNumber}`, `${sale.invoiceNumber} দ্রুত রিফান্ড`)}
                           >
                             <Undo2 className="w-3.5 h-3.5 text-rose-600" />
-                            <span>{'Refund'}</span>
+                            <span>{bi('Refund', 'রিফান্ড')}</span>
                           </button>
                         )}
 
@@ -756,8 +801,8 @@ export const SalesHistoryView: React.FC = () => {
                           <button
                             onClick={() => handleOpenReturnModal(sale)}
                             className="p-1 text-amber-600 hover:text-amber-800 hover:bg-amber-50 active:scale-95 rounded transition-all cursor-pointer"
-                            title={'Item Return'}
-                            aria-label={`Return item from ${sale.invoiceNumber}`}
+                            title={bi('Item Return', 'পণ্য ফেরত')}
+                            aria-label={bi(`Return item from ${sale.invoiceNumber}`, `${sale.invoiceNumber} থেকে পণ্য ফেরত`)}
                           >
                             <RotateCcw className="w-3.5 h-3.5" />
                           </button>
@@ -768,8 +813,8 @@ export const SalesHistoryView: React.FC = () => {
                           <button
                             onClick={() => setSaleToDelete(sale)}
                             className="p-1 text-rose-500 hover:text-rose-700 hover:bg-rose-50 active:scale-95 rounded transition-all cursor-pointer"
-                            title={'Delete Invoice (Authorized Only)'}
-                            aria-label={`Delete invoice ${sale.invoiceNumber}`}
+                            title={bi('Delete Invoice (Authorized Only)', 'ইনভয়েস মুছুন (শুধুমাত্র অনুমোদিত)')}
+                            aria-label={bi(`Delete invoice ${sale.invoiceNumber}`, `ইনভয়েস ${sale.invoiceNumber} মুছুন`)}
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -785,7 +830,7 @@ export const SalesHistoryView: React.FC = () => {
                   <td colSpan={!isSeller ? 10 : 9} className="py-12 text-center text-slate-400 text-xs">
                     <div className="flex flex-col items-center justify-center gap-2.5">
                       <Module2DIcon moduleId="invoice" size="empty" variant="badge" />
-                      <span className="font-medium text-slate-500">{'No sales records found.'}</span>
+                      <span className="font-medium text-slate-500">{bi('No sales records found.', 'কোনো বিক্রয়ের রেকর্ড পাওয়া যায়নি।')}</span>
                     </div>
                   </td>
                 </tr>
@@ -830,7 +875,7 @@ export const SalesHistoryView: React.FC = () => {
                 </div>
                 <div>
                   <h3 className="font-bold text-sm text-slate-900">
-                    {'Quick Refund Confirmation'}
+                    {bi('Quick Refund Confirmation', 'দ্রুত রিফান্ড নিশ্চিতকরণ')}
                   </h3>
                   <span className="text-[11px] text-slate-500 font-mono">
                     {quickRefundTarget.invoiceNumber} · {quickRefundTarget.customerName}
@@ -849,25 +894,25 @@ export const SalesHistoryView: React.FC = () => {
             {/* Refund Overview Breakdown */}
             <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-2 text-xs">
               <div className="flex justify-between text-slate-700">
-                <span>{'Sale Total'}:</span>
-                <span className="font-bold font-mono-num">{formatCurrency(quickRefundTarget.total, lang)}</span>
+                <span>{bi('Sale Total', 'মোট বিক্রয়')}:</span>
+                <span className="font-bold font-mono-num">{formatMoney(quickRefundTarget.total)}</span>
               </div>
               <div className="flex justify-between text-emerald-700 font-medium">
-                <span>{'Cash/Bank to Refund'}:</span>
-                <span className="font-bold font-mono-num">{formatCurrency(quickRefundTarget.paid, lang)}</span>
+                <span>{bi('Cash/Bank to Refund', 'ফেরতযোগ্য নগদ/ব্যাংক')}:</span>
+                <span className="font-bold font-mono-num">{formatMoney(quickRefundTarget.paid)}</span>
               </div>
               {quickRefundTarget.due > 0 && (
                 <div className="flex justify-between text-rose-700 font-medium">
-                  <span>{'Customer Due Adjusted'}:</span>
-                  <span className="font-bold font-mono-num">-{formatCurrency(quickRefundTarget.due, lang)}</span>
+                  <span>{bi('Customer Due Adjusted', 'ক্রেতার বাকি সমন্বয়')}:</span>
+                  <span className="font-bold font-mono-num">-{formatMoney(quickRefundTarget.due)}</span>
                 </div>
               )}
               <div className="border-t pt-2 text-[11px] text-slate-600">
-                <span className="font-semibold block mb-1">{'Items to Restock:'}</span>
+                <span className="font-semibold block mb-1">{bi('Items to Restock:', 'স্টকে ফেরত যাবে:')}</span>
                 <ul className="list-disc list-inside space-y-0.5 text-slate-700">
                   {quickRefundTarget.items.map((it, idx) => (
                     <li key={idx}>
-                      {it.productName} — <strong className="font-mono-num">{toBnNumber(it.quantity)}</strong> pcs
+                      {it.productName} — <strong className="font-mono-num">{formatNum(it.quantity)}</strong> {bi('pcs', 'টি')}
                     </li>
                   ))}
                 </ul>
@@ -876,14 +921,14 @@ export const SalesHistoryView: React.FC = () => {
 
             <div className="space-y-1.5 text-xs">
               <label className="block font-medium text-slate-700">
-                {'Refund Reason *'}
+                {bi('Refund Reason *', 'রিফান্ডের কারণ *')}
               </label>
               <input
                 type="text"
                 required
                 value={quickRefundReason}
                 onChange={(e) => setQuickRefundReason(e.target.value)}
-                placeholder="Enter reason for refund..."
+                placeholder={bi('Enter reason for refund...', 'রিফান্ডের কারণ লিখুন...')}
                 className="w-full p-2 border border-slate-200 rounded-lg text-xs focus:outline-none focus:ring-1 focus:ring-rose-500"
               />
             </div>
@@ -891,7 +936,10 @@ export const SalesHistoryView: React.FC = () => {
             <div className="p-2.5 bg-rose-50 border border-rose-200 rounded-lg text-rose-800 text-[11px] flex items-start gap-2">
               <AlertTriangle className="w-4 h-4 shrink-0 text-rose-600 mt-0.5" />
               <span>
-                {'This action will instantly restore product stocks, adjust account balances, and update the audit log.'}
+                {bi(
+                  'This action will instantly restore product stocks, adjust account balances, and update the audit log.',
+                  'এই প্রক্রিয়ায় পণ্যের স্টক, অ্যাকাউন্ট ব্যালেন্স এবং অডিট লগ তাৎক্ষণিকভাবে সমন্বয় হবে।'
+                )}
               </span>
             </div>
 
@@ -902,7 +950,7 @@ export const SalesHistoryView: React.FC = () => {
                 onClick={() => setQuickRefundTarget(null)}
                 className="px-3 py-1.5 text-xs text-slate-600 hover:bg-slate-100 rounded-lg font-medium"
               >
-                {'Cancel'}
+                {bi('Cancel', 'বাতিল')}
               </button>
               <button
                 type="submit"
@@ -910,7 +958,7 @@ export const SalesHistoryView: React.FC = () => {
                 className="px-4 py-1.5 text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 rounded-lg flex items-center gap-1.5 shadow-xs transition-colors"
               >
                 <Undo2 className="w-3.5 h-3.5" />
-                <span>{isProcessingRefund ? ('Processing...') : ('Confirm Quick Refund')}</span>
+                <span>{isProcessingRefund ? bi('Processing...', 'প্রক্রিয়াকরণ হচ্ছে...') : bi('Confirm Quick Refund', 'কুইক রিফান্ড নিশ্চিত করুন')}</span>
               </button>
             </div>
           </form>
@@ -928,7 +976,7 @@ export const SalesHistoryView: React.FC = () => {
               <div>
                 <h3 className="font-bold text-sm text-slate-900 flex items-center gap-1.5">
                   <RotateCcw className="w-4 h-4 text-amber-600" />
-                  <span>{'Item Return'}</span>
+                  <span>{bi('Item Return', 'পণ্য ফেরত')}</span>
                 </h3>
                 <span className="text-[11px] text-slate-500 font-mono">
                   {returnSale.invoiceNumber} · {returnSale.customerName}
@@ -946,10 +994,10 @@ export const SalesHistoryView: React.FC = () => {
             <div className="space-y-3 text-xs">
               <div>
                 <label className="block font-medium text-slate-700 mb-1">
-                  {'Select Item *'}
+                  {bi('Select Item *', 'পণ্য নির্বাচন করুন *')}
                 </label>
                 <select
-                  aria-label={'Select Item'}
+                  aria-label={bi('Select Item', 'পণ্য নির্বাচন করুন')}
                   value={returnItemIdx}
                   onChange={(e) => setReturnItemIdx(Number(e.target.value))}
                   className="w-full p-2 border border-slate-200 rounded-lg bg-white"
@@ -961,7 +1009,7 @@ export const SalesHistoryView: React.FC = () => {
                         : item.unitPrice;
                     return (
                       <option key={idx} value={idx}>
-                        {item.productName}{item.variantDetails ? ` (${item.variantDetails})` : ''}{item.comboOfferName ? ` [Combo: ${item.comboOfferName}]` : ''} — {item.quantity} pcs @ ৳{effectivePrice}
+                        {item.productName}{item.variantDetails ? ` (${item.variantDetails})` : ''}{item.comboOfferName ? ` [${bi('Combo', 'কম্বো')}: ${item.comboOfferName}]` : ''} — {formatNum(item.quantity)} {bi('pcs', 'টি')} @ {formatMoney(effectivePrice)}
                       </option>
                     );
                   })}
@@ -971,7 +1019,7 @@ export const SalesHistoryView: React.FC = () => {
               <div className="grid grid-cols-2 gap-2">
                 <div>
                   <label className="block font-medium text-slate-700 mb-1">
-                    {'Return Quantity *'}
+                    {bi('Return Quantity *', 'ফেরতের পরিমাণ *')}
                   </label>
                   <input
                     type="number"
@@ -985,52 +1033,58 @@ export const SalesHistoryView: React.FC = () => {
                 </div>
                 <div>
                   <label className="block font-medium text-slate-700 mb-1">
-                    {'Item Condition *'}
+                    {bi('Item Condition *', 'পণ্যের অবস্থা *')}
                   </label>
                   <select
-                    aria-label={'Item Condition'}
+                    aria-label={bi('Item Condition', 'পণ্যের অবস্থা')}
                     value={returnCondition}
                     onChange={(e) => setReturnCondition(e.target.value as 'sellable' | 'damaged')}
                     className="w-full p-2 border border-slate-200 rounded-lg bg-white"
                   >
-                    <option value="sellable">Sellable (Restock)</option>
-                    <option value="damaged">Damaged (Quarantine)</option>
+                    <option value="sellable">{bi('Sellable (Restock)', 'বিক্রয়যোগ্য (পুনরায় স্টকে যোগ)')}</option>
+                    <option value="damaged">{bi('Damaged (Quarantine)', 'ক্ষতিগ্রস্ত (পৃথক সংরক্ষণ)')}</option>
                   </select>
                 </div>
               </div>
 
               <div>
                 <label className="block font-medium text-slate-700 mb-1">
-                  {'Refund Type *'}
+                  {bi('Refund Type *', 'রিফান্ডের ধরন *')}
                 </label>
                 <select
-                  aria-label={'Refund Type'}
+                  aria-label={bi('Refund Type', 'রিফান্ডের ধরন')}
                   value={refundType}
                   onChange={(e) => setRefundType(e.target.value as any)}
                   className="w-full p-2 border border-slate-200 rounded-lg bg-white"
                 >
-                  <option value="cash">{'Cash Refund'}</option>
-                  <option value="adjust_due">{'Adjust Customer Due'}</option>
+                  <option value="cash">{bi('Cash Refund', 'নগদ রিফান্ড')}</option>
+                  <option value="adjust_due">{bi('Adjust Customer Due', 'ক্রেতার বাকিতে সমন্বয়')}</option>
                 </select>
               </div>
 
               <div>
                 <label className="block font-medium text-slate-700 mb-1">
-                  {'Reason'}
+                  {bi('Reason', 'কারণ')}
                 </label>
                 <input
                   type="text"
                   value={returnReason}
                   onChange={(e) => setReturnReason(e.target.value)}
-                  placeholder="e.g. Size change or defective item"
+                  placeholder={bi('e.g. Size change or defective item', 'যেমন: সাইজ পরিবর্তন বা ত্রুটিপূর্ণ পণ্য')}
                   className="w-full p-2 border border-slate-200 rounded-lg"
                 />
               </div>
 
               <div className="p-2.5 bg-amber-50 border border-amber-200 rounded-lg text-amber-800 text-[11px]">
                 {returnCondition === 'sellable'
-                  ? 'Confirming return will restore sellable product stock, refund net price, and log in audit trail.'
-                  : 'Damaged items will be quarantined without inflating sellable stock, and refund will be issued.'}
+                  ? bi(
+                      'Confirming return will restore sellable product stock, refund net price, and log in audit trail.',
+                      'রিটার্ন নিশ্চিত করলে বিক্রয়যোগ্য পণ্যের স্টক পুনরুদ্ধার হবে, নিট মূল্য রিফান্ড হবে এবং অডিট লগে সংরক্ষিত হবে।'
+                    )
+                  : bi(
+                      'Damaged items will be quarantined without inflating sellable stock, and refund will be issued.',
+                      'ক্ষতিগ্রস্ত পণ্যগুলো বিক্রয়যোগ্য স্টকে যোগ না করে পৃথক রাখা হবে এবং রিফান্ড দেওয়া হবে।'
+                    )}
               </div>
             </div>
 
@@ -1041,14 +1095,14 @@ export const SalesHistoryView: React.FC = () => {
                 onClick={() => setReturnSale(null)}
                 className="px-3 py-1.5 text-xs text-slate-600 hover:bg-slate-100 rounded-lg"
               >
-                {'Cancel'}
+                {bi('Cancel', 'বাতিল')}
               </button>
               <button
                 type="submit"
                 disabled={isProcessingRefund}
                 className="px-4 py-1.5 text-xs font-bold text-white bg-amber-600 hover:bg-amber-700 disabled:opacity-60 rounded-lg cursor-pointer"
               >
-                {isProcessingRefund ? 'Processing...' : 'Confirm Return'}
+                {isProcessingRefund ? bi('Processing...', 'প্রক্রিয়াকরণ হচ্ছে...') : bi('Confirm Return', 'রিটার্ন নিশ্চিত করুন')}
               </button>
             </div>
           </form>
@@ -1063,7 +1117,7 @@ export const SalesHistoryView: React.FC = () => {
               <div className="flex items-center gap-2">
                 <ShieldCheck className="w-5 h-5 text-emerald-600" />
                 <h3 className="font-bold text-sm text-slate-900">
-                  {'Sales & Refund Audit Logs'}
+                  {bi('Sales & Refund Audit Logs', 'বিক্রয় ও রিফান্ড অডিট লগ')}
                 </h3>
               </div>
               <button
@@ -1088,7 +1142,7 @@ export const SalesHistoryView: React.FC = () => {
                         {log.action}
                       </span>
                       <span className="text-[10px] text-slate-500 font-mono">
-                        {formatDate(log.date, lang)}
+                        {formatDate(log.date)}
                       </span>
                     </div>
                     <p className="text-slate-800 font-medium">{log.details}</p>
@@ -1101,7 +1155,7 @@ export const SalesHistoryView: React.FC = () => {
 
               {salesAuditLogs.length === 0 && (
                 <div className="py-8 text-center text-slate-400 text-xs">
-                  {'No sales audit logs recorded yet.'}
+                  {bi('No sales audit logs recorded yet.', 'এখনও কোনো বিক্রয় অডিট লগ সংরক্ষিত হয়নি।')}
                 </div>
               )}
             </div>
@@ -1112,7 +1166,7 @@ export const SalesHistoryView: React.FC = () => {
                 onClick={() => setShowAuditLogsModal(false)}
                 className="px-4 py-1.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg"
               >
-                {'Close'}
+                {bi('Close', 'বন্ধ করুন')}
               </button>
             </div>
           </div>
@@ -1130,7 +1184,7 @@ export const SalesHistoryView: React.FC = () => {
                 </div>
                 <div>
                   <h3 className="font-bold text-sm text-slate-900">
-                    {'Delete Invoice?'}
+                    {bi('Delete Invoice?', 'ইনভয়েস মুছবেন?')}
                   </h3>
                   <span className="text-[11px] text-slate-500 font-mono">
                     {saleToDelete.invoiceNumber} · {saleToDelete.customerName}
@@ -1148,25 +1202,31 @@ export const SalesHistoryView: React.FC = () => {
 
             <div className="space-y-2 text-xs text-slate-700">
               <p className="font-medium text-slate-800">
-                {'Are you sure you want to delete this invoice? This action may affect stock, customer due, payments and reports.'}
+                {bi(
+                  'Are you sure you want to delete this invoice? This action may affect stock, customer due, payments and reports.',
+                  'আপনি কি নিশ্চিতভাবে এই ইনভয়েসটি মুছতে চান? এটি স্টক, ক্রেতার বাকি, পেমেন্ট এবং রিপোর্টে প্রভাব ফেলতে পারে।'
+                )}
               </p>
               <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl space-y-1 text-rose-900 text-[11px]">
                 <div className="flex justify-between font-semibold">
-                  <span>{'Total Amount'}:</span>
-                  <span className="font-mono-num">{formatCurrency(saleToDelete.total, lang)}</span>
+                  <span>{bi('Total Amount', 'মোট পরিমাণ')}:</span>
+                  <span className="font-mono-num">{formatMoney(saleToDelete.total)}</span>
                 </div>
                 <div className="flex justify-between text-emerald-800">
-                  <span>{'Paid amount to reverse'}:</span>
-                  <span className="font-mono-num">{formatCurrency(saleToDelete.paid, lang)}</span>
+                  <span>{bi('Paid amount to reverse', 'সমন্বয়যোগ্য পরিশোধিত অর্থ')}:</span>
+                  <span className="font-mono-num">{formatMoney(saleToDelete.paid)}</span>
                 </div>
                 {saleToDelete.due > 0 && (
                   <div className="flex justify-between text-rose-800">
-                    <span>{'Due to reverse'}:</span>
-                    <span className="font-mono-num">{formatCurrency(saleToDelete.due, lang)}</span>
+                    <span>{bi('Due to reverse', 'সমন্বয়যোগ্য বাকি')}:</span>
+                    <span className="font-mono-num">{formatMoney(saleToDelete.due)}</span>
                   </div>
                 )}
                 <p className="pt-1 text-rose-700 text-[10px]">
-                  {'⚠ Sold items will be restocked to inventory and account balances reversed.'}
+                  {bi(
+                    '⚠ Sold items will be restocked to inventory and account balances reversed.',
+                    '⚠ বিক্রিত পণ্যগুলো ইনভেন্টরিতে ফেরত যোগ হবে এবং অ্যাকাউন্ট ব্যালেন্স সমন্বয় করা হবে।'
+                  )}
                 </p>
               </div>
             </div>
@@ -1178,7 +1238,7 @@ export const SalesHistoryView: React.FC = () => {
                 onClick={() => setSaleToDelete(null)}
                 className="px-3 py-1.5 text-xs text-slate-600 hover:bg-slate-100 rounded-lg font-medium"
               >
-                {'Cancel'}
+                {bi('Cancel', 'বাতিল')}
               </button>
               <button
                 type="button"
@@ -1187,16 +1247,24 @@ export const SalesHistoryView: React.FC = () => {
                   const target = saleToDelete;
                   setIsDeletingSale(true);
                   const toastId = `delete_sale_${target.id}`;
-                  feedback.showLoading('Deleting invoice...', `Reversing stock & ledger for ${target.invoiceNumber}`, toastId);
+                  feedback.showLoading(
+                    bi('Deleting invoice...', 'ইনভয়েস মুছে ফেলা হচ্ছে...'),
+                    bi(`Reversing stock & ledger for ${target.invoiceNumber}`, `${target.invoiceNumber}-এর স্টক ও খতিয়ান সমন্বয় হচ্ছে`),
+                    toastId
+                  );
                   try {
                     await deleteSale(target.id);
                     setSaleToDelete(null);
-                    feedback.showSuccess('Invoice Deleted', `${target.invoiceNumber} deleted and stock reversed.`, toastId);
+                    feedback.showSuccess(
+                      bi('Invoice Deleted', 'ইনভয়েস মুছে ফেলা হয়েছে'),
+                      bi(`${target.invoiceNumber} deleted and stock reversed.`, `${target.invoiceNumber} মুছে ফেলা হয়েছে এবং স্টক পুনরুদ্ধার করা হয়েছে।`),
+                      toastId
+                    );
                   } catch (err: any) {
-                    const msg = err?.message || 'Database error';
-                    setActionError(`Failed to delete invoice: ${msg}`);
+                    const msg = err?.message || bi('Database error', 'ডাটাবেস ত্রুটি');
+                    setActionError(bi(`Failed to delete invoice: ${msg}`, `ইনভয়েস মুছতে ব্যর্থ: ${msg}`));
                     setSaleToDelete(null);
-                    feedback.showError('Failed to delete invoice', msg, { id: toastId });
+                    feedback.showError(bi('Failed to delete invoice', 'ইনভয়েস মুছতে ব্যর্থ'), msg, { id: toastId });
                   } finally {
                     setIsDeletingSale(false);
                   }
@@ -1204,7 +1272,7 @@ export const SalesHistoryView: React.FC = () => {
                 className="px-4 py-1.5 text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 active:scale-95 disabled:opacity-60 rounded-lg flex items-center gap-1.5 shadow-xs transition-all cursor-pointer"
               >
                 <Trash2 className="w-3.5 h-3.5" />
-                <span>{isDeletingSale ? ('Deleting...') : ('Delete Invoice')}</span>
+                <span>{isDeletingSale ? bi('Deleting...', 'মুছে ফেলা হচ্ছে...') : bi('Delete Invoice', 'ইনভয়েস মুছুন')}</span>
               </button>
             </div>
           </div>

@@ -55,6 +55,7 @@ import {
   unlockVoiceEngine,
 } from '../utils/voiceAssistant';
 import { formatCurrency } from '../utils/formatters';
+import { formatLocalizedNumber, pickLocalizedText } from '../i18n/translator';
 import { isSupabaseConfigured } from '../lib/supabase';
 
 export interface ProductivityActionHandlers {
@@ -349,41 +350,62 @@ export const ProductivityProvider: React.FC<{
 
   const setThemePreference = useCallback(
     (mode: ThemePreference) => {
+      const lang = settings.language;
       setThemeMode(mode);
       persistPreferences(prev => ({ ...prev, themeMode: mode }));
       showToast({
         tone: 'info',
-        title: `Theme: ${mode === 'system' ? 'System Auto' : mode === 'dark' ? 'Dark Mode' : 'Light Mode'}`,
+        title:
+          mode === 'system'
+            ? pickLocalizedText(lang, 'Theme: System Auto', 'থিম: সিস্টেম অটো')
+            : mode === 'dark'
+            ? pickLocalizedText(lang, 'Theme: Dark Mode', 'থিম: ডার্ক মোড')
+            : pickLocalizedText(lang, 'Theme: Light Mode', 'থিম: লাইট মোড'),
         durationMs: 2200,
       });
     },
-    [setThemeMode, persistPreferences, showToast]
+    [setThemeMode, persistPreferences, showToast, settings.language]
   );
 
   const cycleThemePreference = useCallback(() => {
+    const lang = settings.language;
     const next: ThemePreference =
       themeMode === 'light' ? 'dark' : themeMode === 'dark' ? 'system' : 'light';
     cycleThemeMode();
     persistPreferences(prev => ({ ...prev, themeMode: next }));
     showToast({
       tone: 'info',
-      title: `Theme: ${next === 'system' ? 'System Auto' : next === 'dark' ? 'Dark Mode' : 'Light Mode'}`,
+      title:
+        next === 'system'
+          ? pickLocalizedText(lang, 'Theme: System Auto', 'থিম: সিস্টেম অটো')
+          : next === 'dark'
+          ? pickLocalizedText(lang, 'Theme: Dark Mode', 'থিম: ডার্ক মোড')
+          : pickLocalizedText(lang, 'Theme: Light Mode', 'থিম: লাইট মোড'),
       durationMs: 2000,
     });
-  }, [themeMode, cycleThemeMode, persistPreferences, showToast]);
+  }, [themeMode, cycleThemeMode, persistPreferences, showToast, settings.language]);
 
   const setFocusMode = useCallback(
     (enabled: boolean) => {
+      const lang = settings.language;
       persistPreferences(prev => ({ ...prev, focusMode: enabled }));
       triggerHaptic('tap');
       showToast({
         tone: 'info',
-        title: enabled ? 'Focus Mode Enabled' : 'Focus Mode Exited',
-        message: enabled ? 'Press F10 or click Exit Focus to restore full navigation.' : undefined,
+        title: enabled
+          ? pickLocalizedText(lang, 'Focus Mode Enabled', 'ফোকাস মোড চালু')
+          : pickLocalizedText(lang, 'Focus Mode Exited', 'ফোকাস মোড বন্ধ'),
+        message: enabled
+          ? pickLocalizedText(
+              lang,
+              'Press F10 or click Exit Focus to restore full navigation.',
+              'সম্পূর্ণ মেনু দেখতে F10 চাপুন বা এক্সিট ফোকাস ক্লিক করুন।'
+            )
+          : undefined,
         durationMs: 2400,
       });
     },
-    [persistPreferences, showToast]
+    [persistPreferences, showToast, settings.language]
   );
 
   const toggleFocusMode = useCallback(() => {
@@ -391,11 +413,16 @@ export const ProductivityProvider: React.FC<{
   }, [prefs.focusMode, setFocusMode]);
 
   const toggleFullscreen = useCallback(async () => {
+    const lang = settings.language;
     if (!fullscreenSupported) {
       showToast({
         tone: 'warning',
-        title: 'Full Screen Unavailable',
-        message: 'Your browser or preview frame restricts Full Screen API.',
+        title: pickLocalizedText(lang, 'Full Screen Unavailable', 'ফুল স্ক্রিন পাওয়া যায়নি'),
+        message: pickLocalizedText(
+          lang,
+          'Your browser or preview frame restricts Full Screen API.',
+          'আপনার ব্রাউজার ফুল স্ক্রিন মোড সমর্থন বা অনুমোদন করছে না।'
+        ),
       });
       return;
     }
@@ -416,11 +443,15 @@ export const ProductivityProvider: React.FC<{
     } catch {
       showToast({
         tone: 'warning',
-        title: 'Full Screen Blocked',
-        message: 'Browser frame blocked Full Screen request. Press browser F11 or expand window.',
+        title: pickLocalizedText(lang, 'Full Screen Blocked', 'ফুল স্ক্রিন অনুমোদিত নয়'),
+        message: pickLocalizedText(
+          lang,
+          'Browser frame blocked Full Screen request. Press browser F11 or expand window.',
+          'ব্রাউজার ফুল স্ক্রিন অনুরোধ আটকে দিয়েছে। অনুগ্রহ করে F11 চাপুন।'
+        ),
       });
     }
-  }, [fullscreenSupported, showToast]);
+  }, [fullscreenSupported, showToast, settings.language]);
 
   const updateSoundPreferences = useCallback(
     (patch: Partial<SoundPreferences>) => {
@@ -611,11 +642,19 @@ export const ProductivityProvider: React.FC<{
         list.push({
           id: `low-stock-${outCount}-${lowCount}`,
           category: 'low_stock',
-          title: `${outCount + lowCount} Stock Alert${outCount + lowCount === 1 ? '' : 's'}`,
-          detail: `${outCount} out of stock · ${lowCount} at/below reorder point`,
+          title: pickLocalizedText(
+            lang,
+            `${outCount + lowCount} Stock Alert${outCount + lowCount === 1 ? '' : 's'}`,
+            `${formatLocalizedNumber(outCount + lowCount, lang)}টি স্টক সতর্কতা`
+          ),
+          detail: pickLocalizedText(
+            lang,
+            `${outCount} out of stock · ${lowCount} at/below reorder point`,
+            `${formatLocalizedNumber(outCount, lang)}টি স্টক শেষ · ${formatLocalizedNumber(lowCount, lang)}টি কম স্টক`
+          ),
           tone: outCount > 0 ? 'coral' : 'amber',
           targetTab: canAccess('reorder') ? 'reorder' : 'inventory',
-          actionLabel: 'Review Stock',
+          actionLabel: pickLocalizedText(lang, 'Review Stock', 'স্টক দেখুন'),
         });
       }
     }
@@ -628,12 +667,16 @@ export const ProductivityProvider: React.FC<{
         list.push({
           id: `new-orders-${pendingOrders.length}-${latest.id}`,
           category: 'new_order',
-          title: `${pendingOrders.length} New Online Combo Order${pendingOrders.length === 1 ? '' : 's'}`,
-          detail: `Latest: ${latest.orderNumber} (${latest.customerName})`,
+          title: pickLocalizedText(
+            lang,
+            `${pendingOrders.length} New Online Combo Order${pendingOrders.length === 1 ? '' : 's'}`,
+            `${formatLocalizedNumber(pendingOrders.length, lang)}টি নতুন অনলাইন কম্বো অর্ডার`
+          ),
+          detail: `${pickLocalizedText(lang, 'Latest', 'সর্বশেষ')}: ${latest.orderNumber} (${latest.customerName})`,
           tone: 'teal',
           targetTab: 'combos',
           timestamp: latest.createdAt,
-          actionLabel: 'View Orders',
+          actionLabel: pickLocalizedText(lang, 'View Orders', 'অর্ডার দেখুন'),
         });
       }
     }
@@ -646,16 +689,24 @@ export const ProductivityProvider: React.FC<{
         list.push({
           id: `pending-dues-${dueCustomers.length}-${Math.round(totalDue)}`,
           category: 'pending_payment',
-          title: `${dueCustomers.length} Pending Customer Payment${dueCustomers.length === 1 ? '' : 's'}`,
-          detail: `${formatCurrency(totalDue, lang)} total receivable open`,
+          title: pickLocalizedText(
+            lang,
+            `${dueCustomers.length} Pending Customer Payment${dueCustomers.length === 1 ? '' : 's'}`,
+            `${formatLocalizedNumber(dueCustomers.length, lang)}টি ক্রেতার বাকি হিসাব`
+          ),
+          detail: pickLocalizedText(
+            lang,
+            `${formatCurrency(totalDue, lang)} total receivable open`,
+            `মোট ${formatCurrency(totalDue, lang)} পাওনা রয়েছে`
+          ),
           tone: 'amber',
           targetTab: 'customers',
-          actionLabel: 'Collect Due',
+          actionLabel: pickLocalizedText(lang, 'Collect Due', 'বাকি আদায়'),
         });
       }
     }
 
-    // 4. Daily Sales Summary (respecting permission & always helpful on counter)
+    // 4. Daily Sales Summary
     if (canAccess('sales') || canAccess('pos')) {
       const todayKey = new Date().toISOString().slice(0, 10);
       const todaySales = sales.filter(
@@ -666,11 +717,19 @@ export const ProductivityProvider: React.FC<{
       list.push({
         id: `daily-summary-${todayKey}-${todaySales.length}`,
         category: 'daily_summary',
-        title: `Today's Sales Summary (${todaySales.length} Invoice${todaySales.length === 1 ? '' : 's'})`,
-        detail: `Sales: ${formatCurrency(todayRevenue, lang)} · Collected: ${formatCurrency(todayPaid, lang)}`,
+        title: pickLocalizedText(
+          lang,
+          `Today's Sales Summary (${todaySales.length} Invoice${todaySales.length === 1 ? '' : 's'})`,
+          `আজকের বিক্রয় সারসংক্ষেপ (${formatLocalizedNumber(todaySales.length, lang)}টি বিল)`
+        ),
+        detail: pickLocalizedText(
+          lang,
+          `Sales: ${formatCurrency(todayRevenue, lang)} · Collected: ${formatCurrency(todayPaid, lang)}`,
+          `বিক্রয়: ${formatCurrency(todayRevenue, lang)} · আদায়: ${formatCurrency(todayPaid, lang)}`
+        ),
         tone: 'emerald',
         targetTab: canAccess('sales') ? 'sales' : 'pos',
-        actionLabel: 'Open Sales',
+        actionLabel: pickLocalizedText(lang, 'Open Sales', 'বিক্রয় দেখুন'),
       });
     }
 
@@ -679,20 +738,24 @@ export const ProductivityProvider: React.FC<{
       list.push({
         id: 'system-offline',
         category: 'system_alert',
-        title: 'Offline Connection Detected',
-        detail: 'Cloud sync paused until internet connection returns.',
+        title: pickLocalizedText(lang, 'Offline Connection Detected', 'অফলাইন সংযোগ'),
+        detail: pickLocalizedText(
+          lang,
+          'Cloud sync paused until internet connection returns.',
+          'ইন্টারনেট ফিরে না আসা পর্যন্ত ক্লাউড সিঙ্ক স্থগিত রয়েছে।'
+        ),
         tone: 'coral',
-        actionLabel: 'System Status',
+        actionLabel: pickLocalizedText(lang, 'System Status', 'সিস্টেম অবস্থা'),
       });
     }
     if (lastSyncError) {
       list.push({
         id: `system-sync-err-${lastSyncError.slice(0, 24)}`,
         category: 'system_alert',
-        title: 'Cloud Sync Warning',
+        title: pickLocalizedText(lang, 'Cloud Sync Warning', 'ক্লাউড সিঙ্ক সতর্কতা'),
         detail: lastSyncError,
         tone: 'coral',
-        actionLabel: 'System Status',
+        actionLabel: pickLocalizedText(lang, 'System Status', 'সিস্টেম অবস্থা'),
       });
     }
     if (businessStatusBanner) {
@@ -703,7 +766,7 @@ export const ProductivityProvider: React.FC<{
         detail: businessStatusBanner.message,
         tone: businessStatusBanner.tone === 'danger' ? 'coral' : 'amber',
         targetTab: canAccess('billing') ? 'billing' : undefined,
-        actionLabel: 'View Billing',
+        actionLabel: pickLocalizedText(lang, 'View Billing', 'বিলিং দেখুন'),
       });
     }
 

@@ -1,3 +1,6 @@
+import type { AppLanguage } from '../i18n/types';
+export type { AppLanguage };
+
 export type SystemRoleKey =
   | 'super_admin'
   | 'store_manager'
@@ -577,6 +580,7 @@ export interface Expense {
   paymentStatus?: ExpensePaymentStatus; // Defaults to 'paid' for legacy records
   paidTo?: string;
   note?: string;
+  branchId?: string;
 }
 
 export interface MonthlyOperatingBudget {
@@ -663,7 +667,7 @@ export interface ShopSettings {
   vatTaxRate: number;
   invoiceFormat: InvoicePaperSize;
   businessType: BusinessType;
-  language: 'bn' | 'en';
+  language: AppLanguage;
   uiMode: 'easy' | 'advanced';
   isConfigured?: boolean;
   printerSettings?: PrinterSettings;
@@ -729,6 +733,7 @@ export interface AccountTransaction {
   balanceAfter: number;
   referenceId?: string;
   note?: string;
+  branchId?: string;
 }
 
 // ========================
@@ -1491,6 +1496,7 @@ export interface VoiceAssistantSettings {
 }
 
 export interface UserProductivityPreferences {
+  language?: AppLanguage;
   themeMode: ThemePreference;
   sound: SoundPreferences;
   voiceAssistant?: VoiceAssistantSettings;

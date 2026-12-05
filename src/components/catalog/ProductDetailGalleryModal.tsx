@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { X, ShoppingBag, Camera, Layers, Shirt } from 'lucide-react';
 import { Product, ProductVariant } from '../../types';
-import { formatCurrency } from '../../utils/formatters';
+import { useTranslation } from '../../i18n';
 import {
   normalizeColorKey,
   resolveColorImages,
@@ -30,6 +30,7 @@ export const ProductDetailGalleryModal: React.FC<ProductDetailGalleryModalProps>
   onManagePhotos,
   onAddToPOS,
 }) => {
+  const { bi, formatMoney, formatNum } = useTranslation();
   const colors = useMemo(() => resolveProductColors(product), [product]);
   const [selectedColorId, setSelectedColorId] = useState<string>('');
   const [selectedVariantId, setSelectedVariantId] = useState<string>('');
@@ -151,7 +152,10 @@ export const ProductDetailGalleryModal: React.FC<ProductDetailGalleryModalProps>
                 <div className="flex flex-col items-center gap-2 text-slate-400 dark:text-slate-500 p-6 text-center">
                   <Shirt className="w-12 h-12" strokeWidth={1.4} />
                   <span className="text-xs font-medium">
-                    No photo uploaded for {activeColor?.colorName || 'this item'} yet
+                    {bi(
+                      `No photo uploaded for ${activeColor?.colorName || 'this item'} yet`,
+                      `${activeColor?.colorName || 'এই পণ্যের'} জন্য এখনো কোনো ছবি আপলোড হয়নি`
+                    )}
                   </span>
                 </div>
               )}
@@ -198,20 +202,20 @@ export const ProductDetailGalleryModal: React.FC<ProductDetailGalleryModalProps>
               <div className="flex items-baseline justify-between gap-3">
                 <div>
                   <span className="text-[11px] font-semibold uppercase tracking-wider text-[#64748B] dark:text-slate-400 block">
-                    Retail Selling Price
+                    {bi('Retail Selling Price', 'খুচরা বিক্রয়মূল্য')}
                   </span>
                   <span className="text-2xl font-black font-mono-num text-[#172033] dark:text-white">
-                    {formatCurrency(effectivePrice, 'en')}
+                    {formatMoney(effectivePrice)}
                   </span>
                 </div>
 
                 {!showcaseMode && (
                   <div className="text-right">
                     <span className="text-[11px] text-[#64748B] dark:text-slate-400 block">
-                      Cost: <span className="font-mono-num font-bold">{formatCurrency(effectiveCost, 'en')}</span>
+                      {bi('Cost:', 'ক্রয়মূল্য:')} <span className="font-mono-num font-bold">{formatMoney(effectiveCost)}</span>
                     </span>
                     <span className="text-[11px] font-bold text-emerald-700 dark:text-emerald-400 font-mono-num">
-                      Margin: {marginPct}%
+                      {bi('Margin:', 'লাভ:')} {formatNum(marginPct)}%
                     </span>
                   </div>
                 )}
@@ -227,11 +231,11 @@ export const ProductDetailGalleryModal: React.FC<ProductDetailGalleryModalProps>
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
                   <span className="text-[11px] font-bold uppercase tracking-wider text-[#64748B] dark:text-slate-400">
-                    Available Colors ({colors.length})
+                    {bi(`Available Colors (${formatNum(colors.length)})`, `উপলব্ধ রঙ (${formatNum(colors.length)})`)}
                   </span>
                   {activeColor && (
                     <span className="text-[11px] font-semibold text-[#087F8C] dark:text-[#5EEAD4]">
-                      {colorImages.length} photo{colorImages.length === 1 ? '' : 's'}
+                      {bi(`${formatNum(colorImages.length)} photo${colorImages.length === 1 ? '' : 's'}`, `${formatNum(colorImages.length)}টি ছবি`)}
                     </span>
                   )}
                 </div>
@@ -258,7 +262,7 @@ export const ProductDetailGalleryModal: React.FC<ProductDetailGalleryModalProps>
                           />
                           <span>{color.colorName}</span>
                           {imgs.length > 0 && (
-                            <span className="text-[10px] font-mono opacity-75">({imgs.length})</span>
+                            <span className="text-[10px] font-mono opacity-75">({formatNum(imgs.length)})</span>
                           )}
                         </button>
                       );
@@ -266,7 +270,7 @@ export const ProductDetailGalleryModal: React.FC<ProductDetailGalleryModalProps>
                   </div>
                 ) : (
                   <div className="text-xs text-slate-500 dark:text-slate-400">
-                    Single-style item (no color swatches added yet)
+                    {bi('Single-style item (no color swatches added yet)', 'একক-স্টাইল পণ্য (এখনো কোনো রঙ যোগ হয়নি)')}
                   </div>
                 )}
               </div>
@@ -276,7 +280,7 @@ export const ProductDetailGalleryModal: React.FC<ProductDetailGalleryModalProps>
                 <div className="space-y-2">
                   <span className="text-[11px] font-bold uppercase tracking-wider text-[#64748B] dark:text-slate-400 flex items-center gap-1">
                     <Layers className="w-3.5 h-3.5" />
-                    <span>Sizes &amp; Stock {activeColor ? `(${activeColor.colorName})` : ''}</span>
+                    <span>{bi('Sizes & Stock', 'সাইজ ও স্টক')} {activeColor ? `(${activeColor.colorName})` : ''}</span>
                   </span>
                   <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 max-h-36 overflow-y-auto pr-1">
                     {variantsForColor.map(v => {
@@ -293,7 +297,7 @@ export const ProductDetailGalleryModal: React.FC<ProductDetailGalleryModalProps>
                           }`}
                         >
                           <div className="text-xs font-bold text-[#172033] dark:text-white">
-                            {v.size || 'Std'}
+                            {v.size || bi('Std', 'স্ট্যান্ডার্ড')}
                           </div>
                           <div className="text-[10px] font-mono text-[#64748B] dark:text-slate-400 truncate">
                             {v.sku}
@@ -305,7 +309,7 @@ export const ProductDetailGalleryModal: React.FC<ProductDetailGalleryModalProps>
                                 : 'text-rose-600 dark:text-rose-400'
                             }`}
                           >
-                            Stock: {v.stock}
+                            {bi('Stock:', 'স্টক:')} {formatNum(v.stock)}
                           </div>
                         </button>
                       );
@@ -317,9 +321,9 @@ export const ProductDetailGalleryModal: React.FC<ProductDetailGalleryModalProps>
               <div className="pt-2 border-t border-slate-100 dark:border-[#1F3158] flex items-center justify-between gap-3">
                 <div className="text-xs text-[#64748B] dark:text-slate-400 space-y-1 min-w-0">
                   <div>
-                    Total Stock:{' '}
+                    {bi('Total Stock:', 'মোট স্টক:')}{' '}
                     <strong className="font-mono-num text-[#172033] dark:text-white">
-                      {product.currentStock} {product.unit}
+                      {formatNum(product.currentStock)} {product.unit}
                     </strong>
                   </div>
                   <div className="font-mono text-[11px] truncate">
@@ -330,7 +334,7 @@ export const ProductDetailGalleryModal: React.FC<ProductDetailGalleryModalProps>
                   </div>
                   {(selectedVariant?.barcode || product.barcode) && (
                     <div className="font-mono text-[11px] truncate">
-                      Barcode:{' '}
+                      {bi('Barcode:', 'বারকোড:')}{' '}
                       <strong className="text-[#172033] dark:text-white">
                         {selectedVariant?.barcode || product.barcode}
                       </strong>
@@ -338,12 +342,12 @@ export const ProductDetailGalleryModal: React.FC<ProductDetailGalleryModalProps>
                   )}
                   {product.brand && (
                     <div>
-                      Brand: <strong>{product.brand}</strong>
+                      {bi('Brand:', 'ব্র্যান্ড:')} <strong>{product.brand}</strong>
                     </div>
                   )}
                 </div>
 
-                <div className="p-1.5 rounded-lg bg-white border border-slate-200 shrink-0" title="Product QR Tag">
+                <div className="p-1.5 rounded-lg bg-white border border-slate-200 shrink-0" title={bi('Product QR Tag', 'পণ্যের QR ট্যাগ')}>
                   <QrCodeSvg
                     value={buildProductQrPayload(
                       product.id,
@@ -367,7 +371,7 @@ export const ProductDetailGalleryModal: React.FC<ProductDetailGalleryModalProps>
                   className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-[10px] border border-slate-200 dark:border-[#1F3158] bg-slate-50 dark:bg-[#0E182E] hover:bg-slate-100 text-xs font-bold text-[#172033] dark:text-white cursor-pointer"
                 >
                   <Camera className="w-3.5 h-3.5 text-[#087F8C]" />
-                  <span>Manage Color Photos</span>
+                  <span>{bi('Manage Color Photos', 'রঙের ছবি পরিচালনা')}</span>
                 </button>
               )}
 
@@ -382,7 +386,7 @@ export const ProductDetailGalleryModal: React.FC<ProductDetailGalleryModalProps>
                   className="inline-flex items-center gap-1.5 px-4 py-2 rounded-[10px] bg-[#087F8C] hover:bg-[#066974] text-white text-xs font-bold shadow-xs disabled:opacity-50 cursor-pointer"
                 >
                   <ShoppingBag className="w-3.5 h-3.5" />
-                  <span>Send to POS</span>
+                  <span>{bi('Send to POS', 'POS-এ পাঠান')}</span>
                 </button>
               )}
             </div>

@@ -1,9 +1,11 @@
 import React, { useEffect } from 'react';
 import { AlertTriangle, HelpCircle, X } from 'lucide-react';
 import { useProductivity } from '../../context/ProductivityContext';
+import { useTranslation } from '../../i18n';
 
 export const ConfirmDialogModal: React.FC = () => {
   const { pendingConfirm, resolveConfirm } = useProductivity();
+  const { t, bi } = useTranslation();
 
   useEffect(() => {
     if (!pendingConfirm) return;
@@ -62,8 +64,8 @@ export const ConfirmDialogModal: React.FC = () => {
           <button
             type="button"
             onClick={() => resolveConfirm(false)}
-            aria-label="Close confirmation dialog"
             className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer"
+            aria-label={bi('Close confirmation dialog', 'নিশ্চিতকরণ ডায়ালগ বন্ধ করুন')}
           >
             <X className="w-4 h-4" />
           </button>
@@ -75,7 +77,7 @@ export const ConfirmDialogModal: React.FC = () => {
             onClick={() => resolveConfirm(false)}
             className="px-4 py-2 min-h-[40px] rounded-xl border border-[#E2E8F0] dark:border-[#243B70] text-xs font-semibold text-[#172033] dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-[#182954] transition-colors cursor-pointer"
           >
-            {options.cancelLabel || 'Cancel'}
+            {options.cancelLabel || t('common.cancel')}
           </button>
           <button
             type="button"
@@ -89,7 +91,7 @@ export const ConfirmDialogModal: React.FC = () => {
                 : 'bg-[#087F8C] hover:bg-[#066974]'
             }`}
           >
-            {options.confirmLabel || 'Confirm'}
+            {options.confirmLabel || t('common.confirm')}
           </button>
         </div>
       </div>

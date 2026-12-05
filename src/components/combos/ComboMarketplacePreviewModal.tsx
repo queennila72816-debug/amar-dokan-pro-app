@@ -28,6 +28,7 @@ import {
   resolveComboMarketplaceQrUrl,
   resolvePosterProductItems,
 } from '../../utils/comboPosterEngine';
+import { useTranslation } from '../../i18n';
 
 interface ComboMarketplacePreviewModalProps {
   offer: ComboOffer;
@@ -56,7 +57,7 @@ export const ComboMarketplacePreviewModal: React.FC<ComboMarketplacePreviewModal
   onClose,
   onSubmitOrder,
 }) => {
-  const lang = settings.language || 'en';
+  const { bi, formatMoney, formatNum, paymentLabel } = useTranslation();
   const biz = resolveBusinessProfile(settings, activeBranch);
   const resolvedItems = useMemo(
     () => resolvePosterProductItems(offer, products, offer.posterConfig?.posterProductImages),
@@ -115,7 +116,7 @@ export const ComboMarketplacePreviewModal: React.FC<ComboMarketplacePreviewModal
       setCopiedLink(true);
       setTimeout(() => setCopiedLink(false), 2000);
     } catch {
-      setErrorMsg('Copy failed — please copy URL manually.');
+      setErrorMsg(bi('Copy failed — please copy URL manually.', 'কপি ব্যর্থ হয়েছে — অনুগ্রহ করে URL-টি ম্যানুয়ালি কপি করুন।'));
     }
   };
 
@@ -123,15 +124,25 @@ export const ComboMarketplacePreviewModal: React.FC<ComboMarketplacePreviewModal
     e.preventDefault();
     setErrorMsg(null);
     if (maxOrderQty <= 0) {
-      setErrorMsg('This combo offer is currently out of stock.');
+      setErrorMsg(bi('This combo offer is currently out of stock.', 'এই কম্বো অফারটি বর্তমানে স্টকে নেই।'));
       return;
     }
     if (comboQty < 1 || comboQty > maxOrderQty) {
-      setErrorMsg(`Quantity must be between 1 and ${maxOrderQty}.`);
+      setErrorMsg(
+        bi(
+          `Quantity must be between 1 and ${maxOrderQty}.`,
+          `পরিমাণ ১ থেকে ${formatNum(maxOrderQty)}-এর মধ্যে হতে হবে।`
+        )
+      );
       return;
     }
     if (!customerName.trim() || !customerPhone.trim() || !customerAddress.trim()) {
-      setErrorMsg('Customer name, phone number, and delivery address are required.');
+      setErrorMsg(
+        bi(
+          'Customer name, phone number, and delivery address are required.',
+          'ক্রেতার নাম, ফোন নম্বর এবং ডেলিভারি ঠিকানা প্রয়োজন।'
+        )
+      );
       return;
     }
 
@@ -150,7 +161,7 @@ export const ComboMarketplacePreviewModal: React.FC<ComboMarketplacePreviewModal
       });
       setPlacedOrder(order);
     } catch (err: any) {
-      setErrorMsg(err?.message || 'Failed to place online combo order.');
+      setErrorMsg(err?.message || bi('Failed to place online combo order.', 'অনলাইন কম্বো অর্ডার জমা দিতে ব্যর্থ হয়েছে।'));
     } finally {
       setSubmitting(false);
     }
@@ -173,14 +184,16 @@ export const ComboMarketplacePreviewModal: React.FC<ComboMarketplacePreviewModal
             </div>
             <div className="min-w-0">
               <h3 className="text-sm font-bold text-slate-900 truncate">
-                Online Marketplace Storefront Preview — {biz.shopName}
+                {bi('Online Marketplace Storefront Preview', 'অনলাইন মার্কেটপ্লেস স্টোরফ্রন্ট প্রিভিউ')} — {biz.shopName}
               </h3>
               <p className="text-[11px] text-slate-500">
-                Status:{' '}
+                {bi('Status:', 'অবস্থা:')}{' '}
                 <strong className={offer.isPublishedOnline ? 'text-emerald-700' : 'text-amber-700'}>
-                  {offer.isPublishedOnline ? 'Published Online' : 'Draft / Internal Storefront Preview'}
+                  {offer.isPublishedOnline
+                    ? bi('Published Online', 'অনলাইনে প্রকাশিত')
+                    : bi('Draft / Internal Storefront Preview', 'খসড়া / অভ্যন্তরীণ স্টোরফ্রন্ট প্রিভিউ')}
                 </strong>
-                {biz.branchName ? ` · Branch: ${biz.branchName}` : ''}
+                {biz.branchName ? ` · ${bi('Branch:', 'শাখা:')} ${biz.branchName}` : ''}
               </p>
             </div>
           </div>
@@ -192,12 +205,12 @@ export const ComboMarketplacePreviewModal: React.FC<ComboMarketplacePreviewModal
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-bold text-slate-700 cursor-pointer"
             >
               {copiedLink ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
-              <span>{copiedLink ? 'Copied!' : 'Copy Offer Link'}</span>
+              <span>{copiedLink ? bi('Copied!', 'কপি হয়েছে!') : bi('Copy Offer Link', 'অফার লিংক কপি')}</span>
             </button>
             <button
               type="button"
               onClick={onClose}
-              aria-label="Close Online Preview"
+              aria-label={bi('Close Online Preview', 'অনলাইন প্রিভিউ বন্ধ করুন')}
               className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 cursor-pointer"
             >
               <X className="w-4 h-4" />
@@ -224,7 +237,7 @@ export const ComboMarketplacePreviewModal: React.FC<ComboMarketplacePreviewModal
 
               <div className="flex-1 min-w-0 space-y-2">
                 <div className="text-[11px] font-bold uppercase tracking-wider text-teal-700">
-                  {offer.comboCategory || 'Combo Offer'}
+                  {offer.comboCategory || bi('Combo Offer', 'কম্বো অফার')}
                 </div>
                 <h4 className="text-lg font-extrabold text-slate-900">{offer.name}</h4>
                 {offer.description && (
@@ -233,15 +246,15 @@ export const ComboMarketplacePreviewModal: React.FC<ComboMarketplacePreviewModal
 
                 <div className="pt-1 flex flex-wrap items-baseline gap-2.5">
                   <span className="text-2xl font-black font-mono-num text-slate-900">
-                    {formatCurrency(finalUnit, lang)}
+                    {formatMoney(finalUnit)}
                   </span>
                   {savingsUnit > 0 && (
                     <>
                       <span className="text-xs font-mono-num text-slate-400 line-through">
-                        {formatCurrency(regularUnit, lang)}
+                        {formatMoney(regularUnit)}
                       </span>
                       <span className="text-xs font-bold text-emerald-700 font-mono-num">
-                        Save {formatCurrency(savingsUnit, lang)} ({discPct}% OFF)
+                        {bi(`Save ${formatMoney(savingsUnit)} (${formatNum(discPct)}% OFF)`, `${formatMoney(savingsUnit)} সাশ্রয় (${formatNum(discPct)}% ছাড়)`)}
                       </span>
                     </>
                   )}
@@ -250,10 +263,10 @@ export const ComboMarketplacePreviewModal: React.FC<ComboMarketplacePreviewModal
                 <div className="text-[11px] font-semibold">
                   {maxOrderQty > 0 ? (
                     <span className="text-emerald-700">
-                      In Stock · Up to {maxOrderQty} combo pack(s) available
+                      {bi(`In Stock · Up to ${maxOrderQty} combo pack(s) available`, `স্টকে আছে · সর্বোচ্চ ${formatNum(maxOrderQty)}টি কম্বো প্যাক উপলব্ধ`)}
                     </span>
                   ) : (
-                    <span className="text-rose-600">Currently Out of Stock</span>
+                    <span className="text-rose-600">{bi('Currently Out of Stock', 'বর্তমানে স্টকে নেই')}</span>
                   )}
                 </div>
               </div>
@@ -262,7 +275,7 @@ export const ComboMarketplacePreviewModal: React.FC<ComboMarketplacePreviewModal
             {/* Included Products Breakdown */}
             <div className="space-y-2">
               <h5 className="font-bold text-slate-900">
-                Included Items ({resolvedItems.length})
+                {bi(`Included Items (${resolvedItems.length})`, `অন্তর্ভুক্ত পণ্য (${formatNum(resolvedItems.length)})`)}
               </h5>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 {resolvedItems.map(item => (
@@ -278,18 +291,18 @@ export const ComboMarketplacePreviewModal: React.FC<ComboMarketplacePreviewModal
                           className="w-full h-full object-contain"
                         />
                       ) : (
-                        <span className="text-[9px] text-slate-400 font-bold">NO IMG</span>
+                        <span className="text-[9px] text-slate-400 font-bold">{bi('NO IMG', 'ছবি নেই')}</span>
                       )}
                     </div>
                     <div className="min-w-0 flex-1">
                       <div className="font-bold text-slate-900 truncate">
-                        {item.quantity}× {item.productName}
+                        {formatNum(item.quantity)}× {item.productName}
                       </div>
                       <div className="text-[10px] text-slate-500 truncate">
-                        {item.variantDetails || 'Standard'}
+                        {item.variantDetails || bi('Standard', 'স্ট্যান্ডার্ড')}
                       </div>
                       <div className="text-[10px] font-mono-num text-teal-700 font-bold">
-                        {item.isFree ? 'FREE ITEM' : formatCurrency(item.lineRegularTotal, lang)}
+                        {item.isFree ? bi('FREE ITEM', 'ফ্রি পণ্য') : formatMoney(item.lineRegularTotal)}
                       </div>
                     </div>
                   </div>
@@ -299,9 +312,9 @@ export const ComboMarketplacePreviewModal: React.FC<ComboMarketplacePreviewModal
 
             {qrDataUrl && (
               <div className="p-3 rounded-xl border border-slate-200 bg-slate-50 flex items-center gap-3">
-                <img src={qrDataUrl} alt="Combo QR Code" className="w-16 h-16 rounded-lg bg-white p-1 border" />
+                <img src={qrDataUrl} alt={bi('Combo QR Code', 'কম্বো QR কোড')} className="w-16 h-16 rounded-lg bg-white p-1 border" />
                 <div className="min-w-0">
-                  <div className="font-bold text-slate-800">Marketplace QR Link</div>
+                  <div className="font-bold text-slate-800">{bi('Marketplace QR Link', 'মার্কেটপ্লেস QR লিংক')}</div>
                   <div className="text-[11px] text-slate-500 break-all">{shareUrl}</div>
                 </div>
               </div>
@@ -316,22 +329,23 @@ export const ComboMarketplacePreviewModal: React.FC<ComboMarketplacePreviewModal
                   <CheckCircle2 className="w-6 h-6" />
                 </div>
                 <h4 className="text-base font-extrabold text-emerald-950">
-                  Online Order Submitted
+                  {bi('Online Order Submitted', 'অনলাইন অর্ডার জমা হয়েছে')}
                 </h4>
                 <p className="text-xs text-emerald-900">
-                  Order <strong className="font-mono">{placedOrder.orderNumber}</strong> for{' '}
-                  <strong>{placedOrder.comboQuantity}× {placedOrder.comboOfferName}</strong> has been recorded as <strong>Pending</strong>.
+                  {bi('Order', 'অর্ডার')} <strong className="font-mono">{placedOrder.orderNumber}</strong> —{' '}
+                  <strong>{formatNum(placedOrder.comboQuantity)}× {placedOrder.comboOfferName}</strong>{' '}
+                  {bi('has been recorded as Pending.', 'পেন্ডিং হিসেবে সংরক্ষণ করা হয়েছে।')}
                 </p>
                 <div className="p-3 rounded-xl bg-white border border-emerald-200 text-left space-y-1 text-[11px]">
                   <div className="flex justify-between">
-                    <span className="text-slate-500">Total Payable:</span>
+                    <span className="text-slate-500">{bi('Total Payable:', 'মোট প্রদেয়:')}</span>
                     <strong className="font-mono-num text-slate-900">
-                      {formatCurrency(placedOrder.totalAmount, lang)}
+                      {formatMoney(placedOrder.totalAmount)}
                     </strong>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-slate-500">Stock Deducted Yet:</span>
-                    <strong className="text-amber-700">No (Pending Admin Confirmation)</strong>
+                    <span className="text-slate-500">{bi('Stock Deducted Yet:', 'স্টক কাটা হয়েছে কিনা:')}</span>
+                    <strong className="text-amber-700">{bi('No (Pending Admin Confirmation)', 'না (অ্যাডমিন নিশ্চিতকরণের অপেক্ষায়)')}</strong>
                   </div>
                 </div>
                 <button
@@ -339,7 +353,7 @@ export const ComboMarketplacePreviewModal: React.FC<ComboMarketplacePreviewModal
                   onClick={() => setPlacedOrder(null)}
                   className="w-full py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold cursor-pointer"
                 >
-                  Place Another Order
+                  {bi('Place Another Order', 'আরেকটি অর্ডার করুন')}
                 </button>
               </div>
             ) : (
@@ -349,7 +363,7 @@ export const ComboMarketplacePreviewModal: React.FC<ComboMarketplacePreviewModal
               >
                 <h4 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
                   <PackageCheck className="w-4 h-4 text-teal-600" />
-                  <span>Customer Checkout Form</span>
+                  <span>{bi('Customer Checkout Form', 'ক্রেতা চেকআউট ফর্ম')}</span>
                 </h4>
 
                 {errorMsg && (
@@ -361,7 +375,7 @@ export const ComboMarketplacePreviewModal: React.FC<ComboMarketplacePreviewModal
 
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">
-                    Combo Quantity (Max {maxOrderQty})
+                    {bi(`Combo Quantity (Max ${maxOrderQty})`, `কম্বো পরিমাণ (সর্বোচ্চ ${formatNum(maxOrderQty)})`)}
                   </label>
                   <div className="flex items-center gap-2">
                     <button
@@ -397,21 +411,21 @@ export const ComboMarketplacePreviewModal: React.FC<ComboMarketplacePreviewModal
 
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">
-                    Customer Name *
+                    {bi('Customer Name *', 'ক্রেতার নাম *')}
                   </label>
                   <input
                     type="text"
                     required
                     value={customerName}
                     onChange={e => setCustomerName(e.target.value)}
-                    placeholder="Full Name"
+                    placeholder={bi('Full Name', 'পূর্ণ নাম')}
                     className="w-full p-2 rounded-lg border border-slate-200 bg-white"
                   />
                 </div>
 
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">
-                    Mobile Phone *
+                    {bi('Mobile Phone *', 'মোবাইল নম্বর *')}
                   </label>
                   <input
                     type="tel"
@@ -425,21 +439,21 @@ export const ComboMarketplacePreviewModal: React.FC<ComboMarketplacePreviewModal
 
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">
-                    Delivery Address *
+                    {bi('Delivery Address *', 'ডেলিভারি ঠিকানা *')}
                   </label>
                   <textarea
                     rows={2}
                     required
                     value={customerAddress}
                     onChange={e => setCustomerAddress(e.target.value)}
-                    placeholder="House, Road, Area, City"
+                    placeholder={bi('House, Road, Area, City', 'বাসা, রোড, এলাকা, শহর')}
                     className="w-full p-2 rounded-lg border border-slate-200 bg-white"
                   />
                 </div>
 
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">
-                    Payment Option
+                    {bi('Payment Option', 'পেমেন্ট মাধ্যম')}
                   </label>
                   <select
                     value={paymentMethod}
@@ -450,31 +464,31 @@ export const ComboMarketplacePreviewModal: React.FC<ComboMarketplacePreviewModal
                     }
                     className="w-full p-2 rounded-lg border border-slate-200 bg-white"
                   >
-                    <option value="cash_on_delivery">Cash on Delivery</option>
-                    <option value="bkash">bKash</option>
-                    <option value="nagad">Nagad</option>
-                    <option value="card">Card</option>
-                    <option value="bank">Bank Transfer</option>
+                    <option value="cash_on_delivery">{bi('Cash on Delivery', 'ক্যাশ অন ডেলিভারি')}</option>
+                    <option value="bkash">{paymentLabel('bkash')}</option>
+                    <option value="nagad">{paymentLabel('nagad')}</option>
+                    <option value="card">{paymentLabel('card')}</option>
+                    <option value="bank">{paymentLabel('bank')}</option>
                   </select>
                 </div>
 
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">
-                    Order Note (Optional)
+                    {bi('Order Note (Optional)', 'অর্ডার নোট (ঐচ্ছিক)')}
                   </label>
                   <input
                     type="text"
                     value={notes}
                     onChange={e => setNotes(e.target.value)}
-                    placeholder="Preferred delivery window or note"
+                    placeholder={bi('Preferred delivery window or note', 'পছন্দের ডেলিভারি সময় বা নোট')}
                     className="w-full p-2 rounded-lg border border-slate-200 bg-white"
                   />
                 </div>
 
                 <div className="p-3 rounded-xl bg-white border border-slate-200 flex items-center justify-between">
-                  <span className="font-semibold text-slate-600">Total Payable</span>
+                  <span className="font-semibold text-slate-600">{bi('Total Payable', 'মোট প্রদেয়')}</span>
                   <span className="text-lg font-black font-mono-num text-teal-700">
-                    {formatCurrency(finalUnit * Math.max(0, comboQty), lang)}
+                    {formatMoney(finalUnit * Math.max(0, comboQty))}
                   </span>
                 </div>
 
@@ -484,7 +498,7 @@ export const ComboMarketplacePreviewModal: React.FC<ComboMarketplacePreviewModal
                   className="w-full py-2.5 rounded-xl bg-[#101B3F] hover:bg-[#19295c] text-white font-bold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
                 >
                   {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <ShoppingBag className="w-4 h-4" />}
-                  <span>{submitting ? 'Submitting...' : 'Submit Combo Order'}</span>
+                  <span>{submitting ? bi('Submitting...', 'জমা হচ্ছে...') : bi('Submit Combo Order', 'কম্বো অর্ডার জমা দিন')}</span>
                 </button>
               </form>
             )}

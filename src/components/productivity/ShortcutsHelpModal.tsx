@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { useProductivity } from '../../context/ProductivityContext';
+import { useTranslation } from '../../i18n';
 import {
   SHORTCUT_DEFINITIONS,
   detectShortcutConflict,
@@ -18,6 +19,14 @@ import {
 import { ShortcutActionId, ShortcutCategory } from '../../types';
 
 const CATEGORIES: ShortcutCategory[] = ['Global', 'Navigation', 'Quick Create', 'Display', 'POS'];
+
+const CATEGORY_BN: Record<ShortcutCategory, string> = {
+  Global: 'সর্বজনীন',
+  Navigation: 'নেভিগেশন',
+  'Quick Create': 'দ্রুত তৈরি',
+  Display: 'ডিসপ্লে',
+  POS: 'পস (POS)',
+};
 
 export const ShortcutsHelpModal: React.FC = () => {
   const { canAccess } = useApp();
@@ -30,6 +39,7 @@ export const ShortcutsHelpModal: React.FC = () => {
     toggleShortcutsEnabled,
     showToast,
   } = useProductivity();
+  const { isBangla, bi } = useTranslation();
 
   const [capturingId, setCapturingId] = useState<ShortcutActionId | null>(null);
   const [captureError, setCaptureError] = useState<string | null>(null);
@@ -63,7 +73,12 @@ export const ShortcutsHelpModal: React.FC = () => {
         return;
       }
       if (conflict?.conflictLabel) {
-        setCaptureError(`"${combo}" is already assigned to "${conflict.conflictLabel}".`);
+        setCaptureError(
+          bi(
+            `"${combo}" is already assigned to "${conflict.conflictLabel}".`,
+            `"${combo}" ইতিমধ্যে "${conflict.conflictLabel}"-এ নির্ধারিত রয়েছে।`
+          )
+        );
         return;
       }
 
@@ -72,15 +87,18 @@ export const ShortcutsHelpModal: React.FC = () => {
       setCaptureError(null);
       showToast({
         tone: 'success',
-        title: 'Shortcut Updated',
-        message: `Assigned ${combo} and saved to your user preferences.`,
+        title: bi('Shortcut Updated', 'শর্টকাট আপডেট হয়েছে'),
+        message: bi(
+          `Assigned ${combo} and saved to your user preferences.`,
+          `${combo} নির্ধারিত হয়েছে এবং আপনার পছন্দসমূহে সংরক্ষিত হয়েছে।`
+        ),
         durationMs: 2400,
       });
     };
 
     window.addEventListener('keydown', onCaptureKeyDown, true);
     return () => window.removeEventListener('keydown', onCaptureKeyDown, true);
-  }, [capturingId, prefs.customShortcuts, updateShortcutBinding, showToast]);
+  }, [capturingId, prefs.customShortcuts, updateShortcutBinding, showToast, bi]);
 
   const visibleDefs = useMemo(
     () =>
@@ -112,10 +130,13 @@ export const ShortcutsHelpModal: React.FC = () => {
             </div>
             <div>
               <h2 id="protiva-shortcuts-title" className="text-sm sm:text-base font-bold">
-                Keyboard Shortcuts &amp; Custom Keymap
+                {bi('Keyboard Shortcuts & Custom Keymap', 'কীবোর্ড শর্টকাট ও কাস্টম কী-ম্যাপ')}
               </h2>
               <p className="text-[11px] text-slate-300">
-                Click any shortcut key to customize · Input-field safe &amp; browser-conflict guarded
+                {bi(
+                  'Click any shortcut key to customize · Input-field safe & browser-conflict guarded',
+                  'যেকোনো শর্টকাটে ক্লিক করে পরিবর্তন করুন · ইনপুট-নিরাপদ ও ব্রাউজার-সংঘাতমুক্ত'
+                )}
               </p>
             </div>
           </div>
@@ -128,7 +149,7 @@ export const ShortcutsHelpModal: React.FC = () => {
                 onChange={e => toggleShortcutsEnabled(e.target.checked)}
                 className="w-3.5 h-3.5 accent-[#FF9D32]"
               />
-              <span>Enabled</span>
+              <span>{bi('Enabled', 'চালু')}</span>
             </label>
             <button
               type="button"
@@ -136,12 +157,12 @@ export const ShortcutsHelpModal: React.FC = () => {
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-semibold transition-colors cursor-pointer"
             >
               <RotateCcw className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Reset Defaults</span>
+              <span className="hidden sm:inline">{bi('Reset Defaults', 'ডিফল্ট রিসেট')}</span>
             </button>
             <button
               type="button"
               onClick={() => setShortcutsHelpOpen(false)}
-              aria-label="Close shortcuts panel"
+              aria-label={bi('Close shortcuts panel', 'শর্টকাট প্যানেল বন্ধ করুন')}
               className="p-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-white/10 cursor-pointer"
             >
               <X className="w-5 h-5" />
@@ -162,7 +183,10 @@ export const ShortcutsHelpModal: React.FC = () => {
           <div className="p-3 rounded-xl bg-[#F8FAFC] dark:bg-[#0D1736] border border-[#E2E8F0] dark:border-[#243B70] flex items-start gap-2.5 text-xs text-[#64748B] dark:text-slate-300">
             <ShieldCheck className="w-4 h-4 text-[#087F8C] dark:text-[#5EEAD4] shrink-0 mt-0.5" />
             <div>
-              Shortcuts automatically pause while typing inside text inputs (except explicit counter actions like <strong className="text-[#172033] dark:text-white">Esc</strong>, <strong className="text-[#172033] dark:text-white">Ctrl+K</strong>, <strong className="text-[#172033] dark:text-white">Ctrl+S</strong>, <strong className="text-[#172033] dark:text-white">Ctrl+P</strong>, and <strong className="text-[#172033] dark:text-white">F1–F9</strong>). Critical browser tabs/copy/paste keys remain untouched.
+              {bi(
+                'Shortcuts automatically pause while typing inside text inputs (except Esc, Ctrl+K, Ctrl+S, Ctrl+P, and F1–F9). Critical browser keys remain untouched.',
+                'টেক্সট ইনপুটে লেখার সময় শর্টকাট স্বয়ংক্রিয়ভাবে বিরতি নেয় (Esc, Ctrl+K, Ctrl+S, Ctrl+P এবং F1–F9 ছাড়া)। ব্রাউজারের জরুরি কীগুলো অপরিবর্তিত থাকে।'
+              )}
             </div>
           </div>
 
@@ -173,7 +197,7 @@ export const ShortcutsHelpModal: React.FC = () => {
               return (
                 <div key={category} className="space-y-2">
                   <h3 className="text-xs font-bold uppercase tracking-wider text-[#64748B] dark:text-slate-400">
-                    {category}
+                    {isBangla ? CATEGORY_BN[category] : category}
                   </h3>
                   <div className="rounded-xl border border-[#E2E8F0] dark:border-[#243B70] divide-y divide-[#E2E8F0] dark:divide-[#243B70] overflow-hidden">
                     {rows.map(def => {
@@ -192,7 +216,7 @@ export const ShortcutsHelpModal: React.FC = () => {
                               <span className="truncate">{def.label}</span>
                               {isCustom && (
                                 <span className="text-[10px] font-semibold text-[#087F8C] dark:text-[#FF9D32]">
-                                  · Custom
+                                  · {bi('Custom', 'কাস্টম')}
                                 </span>
                               )}
                             </div>
@@ -207,14 +231,14 @@ export const ShortcutsHelpModal: React.FC = () => {
                               setCaptureError(null);
                               setCapturingId(isCapturing ? null : def.id);
                             }}
-                            title="Click and press a key combination to customize"
+                            title={bi('Click and press a key combination to customize', 'ক্লিক করে নতুন কী চাপুন')}
                             className={`shrink-0 px-2.5 py-1.5 min-h-[34px] rounded-lg border text-[11px] font-mono-num font-bold transition-all cursor-pointer ${
                               isCapturing
                                 ? 'bg-[#FF9D32] text-[#101B3F] border-[#FF9D32] animate-pulse'
                                 : 'bg-[#F8FAFC] dark:bg-[#0D1736] border-[#E2E8F0] dark:border-[#243B70] hover:border-[#087F8C] dark:hover:border-[#FF9D32]'
                             }`}
                           >
-                            {isCapturing ? 'Press keys...' : keys.join(' + ')}
+                            {isCapturing ? bi('Press keys...', 'কী চাপুন...') : keys.join(' + ')}
                           </button>
                         </div>
                       );

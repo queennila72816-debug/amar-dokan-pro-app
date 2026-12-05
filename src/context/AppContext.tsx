@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import {
   Product,
   ProductVariant,
@@ -68,7 +68,7 @@ import {
 import { generateInvoiceNumber } from '../utils/formatters';
 import { globalFeedback } from '../utils/feedbackStore';
 import { auditService } from '../services/auditService';
-import { productService } from '../services/productService';
+import { invalidateBarcodeStudioCache, productService } from '../services/productService';
 import { catalogImageService, validateImageFile } from '../services/catalogImageService';
 import {
   inferColorHex,
@@ -129,6 +129,9 @@ import {
 } from '../utils/installmentUtils';
 import { getPrinterSettings, getShopLogo, savePrinterSettings, saveShopLogo } from '../utils/printEngine';
 import { generateSafeUuid } from '../utils/polyfills';
+import { useLanguage } from '../i18n';
+import { loadLocalUserLanguage } from '../utils/userPreferencesService';
+import { appQueryCache, buildScopedCacheKey } from '../utils/queryCache';
 import {
   supabase,
   isSupabaseConfigured,
@@ -164,6 +167,7 @@ interface AppContextType {
 
   settings: ShopSettings;
   updateSettings: (newSettings: Partial<ShopSettings>) => Promise<void>;
+  setLanguage: (lang: ShopSettings['language']) => void;
   currentUserRole: UserRole;
   setCurrentUserRole: (role: UserRole) => void;
   activeBranchId: string;
@@ -527,7 +531,7 @@ interface AppContextType {
   availablePlans: SubscriptionPlan[];
   billingInstructions: PlatformBillingSettings | null;
   subscriptionUsage: { users: number; branches: number; products: number };
-  refreshSubscription: () => Promise<void>;
+  refreshSubscription: (forceRefresh?: boolean) => Promise<void>;
   isBusinessSuspendedOrExpired: boolean;
   businessStatusBanner: { tone: 'danger' | 'warning'; title: string; message: string } | null;
   checkPlanLimit: (resource: 'users' | 'branches' | 'products') => { allowed: boolean; message?: string };
@@ -597,9 +601,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [initError, setInitError] = useState<string | null>(null);
   const initializedUserIdRef = useRef<string | null>(null);
 
+  const { language: activeUserLanguage, setLanguage: setGlobalLanguage, bindUserLanguageScope } = useLanguage();
+  const activeUserLanguageRef = useRef(activeUserLanguage);
+  activeUserLanguageRef.current = activeUserLanguage;
+
   // Business State
   const [isBusinessConfigured, setIsBusinessConfigured] = useState<boolean>(false);
-  const [settings, setSettings] = useState<ShopSettings>(initialSettings);
+  const [settings, setSettings] = useState<ShopSettings>(() => ({
+    ...initialSettings,
+    language: activeUserLanguage,
+  }));
+
+  useEffect(() => {
+    setSettings(prev =>
+      prev.language === activeUserLanguage ? prev : { ...prev, language: activeUserLanguage }
+    );
+  }, [activeUserLanguage]);
   const [currentUserRole, setCurrentUserRoleState] = useState<UserRole>('owner');
   const [authenticatedRoleKey, setAuthenticatedRoleKey] = useState<string>('super_admin');
   const [currentEmployee, setCurrentEmployee] = useState<Employee | null>(null);
@@ -608,15 +625,34 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const handlingSessionExpiryRef = useRef<boolean>(false);
   const isAuthenticatedAdmin = authenticatedRoleKey === 'super_admin';
   const isAdmin = normalizeRoleKey(currentUserRole) === 'super_admin';
-  const [activeBranchId, setActiveBranchId] = useState<string>('');
+  const [activeBranchId, setActiveBranchIdState] = useState<string>('');
+  const activeBusinessIdRef = useRef<string>(activeBusinessId);
+  activeBusinessIdRef.current = activeBusinessId;
+  const activeBranchIdRef = useRef<string>(activeBranchId);
+  activeBranchIdRef.current = activeBranchId;
+  const loadBusinessInFlightRef = useRef<{ bizId: string; promise: Promise<void> } | null>(null);
+
+  const setActiveBranchId = useCallback((nextBranchId: string) => {
+    const prevBranchId = activeBranchIdRef.current;
+    const bizId = activeBusinessIdRef.current;
+    if (bizId && prevBranchId !== nextBranchId) {
+      appQueryCache.invalidateBranchScoped(bizId, nextBranchId);
+    }
+    setActiveBranchIdState(nextBranchId);
+  }, []);
+
   const [branches, setBranches] = useState<Branch[]>([]);
   const [categories, setCategories] = useState<Category[]>(initialCategories);
   const [products, setProducts] = useState<Product[]>([]);
+  const productsRef = useRef<Product[]>(products);
+  productsRef.current = products;
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [customerTransactions, setCustomerTransactions] = useState<CustomerTransaction[]>([]);
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [supplierTransactions, setSupplierTransactions] = useState<SupplierTransaction[]>([]);
   const [sales, setSales] = useState<Sale[]>([]);
+  const salesRef = useRef<Sale[]>(sales);
+  salesRef.current = sales;
   const [purchases, setPurchases] = useState<Purchase[]>([]);
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [accountTransactions, setAccountTransactions] = useState<AccountTransaction[]>([]);
@@ -802,17 +838,34 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return null;
   })();
 
-  const refreshSubscriptionForBusiness = useCallback(async (bizId: string) => {
+  const refreshSubscriptionForBusiness = useCallback(async (bizId: string, forceRefresh = false) => {
     if (!bizId || !isSupabaseConfigured || !isValidUuid(bizId)) {
-      const planRes = await subscriptionService.fetchPlans().catch(() => null);
-      if (planRes) {
-        setAvailablePlans(planRes.plans);
-        setBillingInstructions(planRes.billingInstructions);
+      const plansKey = buildScopedCacheKey({ businessId: 'global', domain: 'subscription_plans' });
+      const res = await appQueryCache
+        .fetch({
+          key: plansKey,
+          tags: ['subscription_plans'],
+          staleTimeMs: 120_000,
+          forceRefresh,
+          fetcher: () => subscriptionService.fetchPlans(),
+        })
+        .catch(() => null);
+      if (res?.data) {
+        setAvailablePlans(res.data.plans);
+        setBillingInstructions(res.data.billingInstructions);
       }
       return;
     }
     try {
-      const snap = await subscriptionService.fetchBusinessBilling(bizId);
+      const billingKey = buildScopedCacheKey({ businessId: bizId, domain: 'subscription_billing' });
+      const { data: snap } = await appQueryCache.fetch({
+        key: billingKey,
+        tags: [`billing:${bizId}`, `biz:${bizId}`],
+        businessId: bizId,
+        staleTimeMs: 30_000,
+        forceRefresh,
+        fetcher: () => subscriptionService.fetchBusinessBilling(bizId),
+      });
       setActiveSubscription(snap.subscription);
       setAvailablePlans(snap.plans);
       setBillingInstructions(snap.billingInstructions);
@@ -822,8 +875,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   }, []);
 
-  const refreshSubscription = useCallback(async () => {
-    await refreshSubscriptionForBusiness(activeBusinessId);
+  const refreshSubscription = useCallback(async (forceRefresh = false) => {
+    await refreshSubscriptionForBusiness(activeBusinessId, forceRefresh);
   }, [activeBusinessId, refreshSubscriptionForBusiness]);
 
   const checkPlanLimit = useCallback(
@@ -947,8 +1000,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setExpenses(exps);
   }, []);
 
-  // Helper: Load all business data from Supabase (parallel core hydration + non-blocking secondary deferral)
+  // Helper: Load all business data from Supabase (parallel core hydration + in-flight deduplication + non-blocking secondary deferral)
   const loadBusinessData = useCallback(async (businessId: string, currentBranchId?: string) => {
+    if (loadBusinessInFlightRef.current && loadBusinessInFlightRef.current.bizId === businessId) {
+      return loadBusinessInFlightRef.current.promise;
+    }
+
+    const execPromise = (async () => {
     try {
       setDbError(null);
 
@@ -1013,7 +1071,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           vatRegistrationNo: bizData.vat_registration_no ?? cachedBizSettings.vatRegistrationNo ?? '',
           invoiceFormat: (bizData.invoice_format as any) || 'thermal',
           businessType: (bizData.business_type as any) || 'general',
-          language: (bizData.language as any) || 'en',
+          language: activeUserLanguageRef.current || loadLocalUserLanguage(user?.id) || 'en',
           clockFormat:
             bizData.clock_format === '24h' || cachedBizSettings.clockFormat === '24h' ? '24h' : '12h',
           uiMode: cachedBizSettings.uiMode || 'advanced',
@@ -1181,6 +1239,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const msg = formatSupabaseError(err, 'Error loading business data from Supabase.');
       setDbError(msg);
       setLastSyncError(msg);
+    }
+    })();
+
+    loadBusinessInFlightRef.current = { bizId: businessId, promise: execPromise };
+    try {
+      await execPromise;
+    } finally {
+      if (loadBusinessInFlightRef.current?.promise === execPromise) {
+        loadBusinessInFlightRef.current = null;
+      }
     }
   }, []);
 
@@ -1357,6 +1425,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             profile = createdProfile;
           }
         }
+
+        const remoteUserLang =
+          (profile as any)?.ui_preferences?.language ||
+          (profile as any)?.preferences?.language ||
+          null;
+        bindUserLanguageScope(authUser.id, remoteUserLang);
 
         const activeMemberships = membershipsList.filter(m => !m.membershipStatus || m.membershipStatus === 'active');
         setUserBusinesses(activeMemberships);
@@ -1575,6 +1649,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const switchBusiness = useCallback(
     async (businessId: string): Promise<void> => {
       if (!user || !isSupabaseConfigured || !isValidUuid(businessId)) return;
+      if (activeBusinessIdRef.current && activeBusinessIdRef.current !== businessId) {
+        appQueryCache.invalidateByBusiness(activeBusinessIdRef.current);
+        invalidateBarcodeStudioCache(activeBusinessIdRef.current);
+      }
       setPlatformViewActive(false);
       setIsLoading(true);
       try {
@@ -1593,7 +1671,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const reloadBelowFloorApprovals = useCallback(async () => {
     const biz = activeBusinessId || 'default';
-    const list = await belowFloorService.fetchApprovals(biz).catch(() => []);
+    const key = buildScopedCacheKey({ businessId: biz, domain: 'below_floor_approvals' });
+    const { data: list } = await appQueryCache
+      .fetch({
+        key,
+        tags: [`biz:${biz}`],
+        businessId: biz,
+        staleTimeMs: 15_000,
+        fetcher: () => belowFloorService.fetchApprovals(biz),
+      })
+      .catch(() => ({ data: [] as BelowFloorApprovalRecord[] }));
     setBelowFloorApprovals(list);
   }, [activeBusinessId]);
 
@@ -1635,7 +1722,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     let failedCount = 0;
 
     try {
-      const liveProds = await productService.fetchProducts(activeBusinessId).catch(() => products);
+      const liveProds = await productService.fetchProducts(activeBusinessId).catch(() => productsRef.current);
 
       for (const entry of pendingEntries) {
         const conflicts = detectOfflineSaleConflicts(entry, liveProds);
@@ -1706,7 +1793,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       offlineFlushInFlightRef.current = false;
       setIsOfflineSyncing(false);
     }
-  }, [activeBusinessId, isOnline, products, pushSyncBanner, refreshAfterSale, user]);
+  }, [activeBusinessId, isOnline, pushSyncBanner, refreshAfterSale, user]);
 
   const retryOfflineSale = useCallback(
     async (
@@ -1728,7 +1815,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       setIsOfflineSyncing(true);
       try {
-        const liveProds = await productService.fetchProducts(activeBusinessId).catch(() => products);
+        const liveProds = await productService.fetchProducts(activeBusinessId).catch(() => productsRef.current);
         const conflicts = detectOfflineSaleConflicts(entry, liveProds);
 
         if (conflicts.length > 0 && !options?.force) {
@@ -1792,7 +1879,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setIsOfflineSyncing(false);
       }
     },
-    [activeBusinessId, isOnline, products, pushSyncBanner, refreshAfterSale, user]
+    [activeBusinessId, isOnline, pushSyncBanner, refreshAfterSale, user]
   );
 
   const discardOfflineSale = useCallback(
@@ -1856,8 +1943,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       await flushOfflineSalesQueue().catch(() => {});
 
       await Promise.all([
-        loadBusinessData(activeBusinessId, activeBranchId),
-        refreshSubscriptionForBusiness(activeBusinessId),
+        loadBusinessData(activeBusinessId, activeBranchIdRef.current),
+        refreshSubscriptionForBusiness(activeBusinessId, true),
         subscriptionService
           .fetchMyBusinessMemberships(validSession.user.id)
           .then(list => {
@@ -1889,7 +1976,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     isOnline,
     user,
     activeBusinessId,
-    activeBranchId,
     lastSyncAt,
     flushOfflineSalesQueue,
     loadBusinessData,
@@ -2078,7 +2164,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           address: bizRow.address ?? prev.address,
           mobile: bizRow.phone ?? prev.mobile,
           email: bizRow.email ?? prev.email,
-          language: (bizRow.language as any) || prev.language,
+          language: activeUserLanguageRef.current || prev.language,
           clockFormat: bizRow.clock_format === '24h' ? '24h' : bizRow.clock_format === '12h' ? '12h' : prev.clockFormat,
           logoUrl: bizRow.logo_url || prev.logoUrl,
         }));
@@ -2173,7 +2259,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (status === 'SUBSCRIBED') {
           if (hasSubscribedOnce) {
             // Silent catch-up sync after any WebSocket reconnect
-            scheduleDomain('reconnect', () => loadBusinessData(activeBusinessId, activeBranchId), 600);
+            scheduleDomain('reconnect', () => loadBusinessData(activeBusinessId, activeBranchIdRef.current), 600);
           }
           hasSubscribedOnce = true;
         }
@@ -2184,20 +2270,30 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       Object.values(timers).forEach(t => clearTimeout(t));
       supabase.removeChannel(channel).catch(() => {});
     };
-  }, [isOnline, user, activeBusinessId, activeBranchId, refreshAfterFinance, loadBusinessData]);
+  }, [isOnline, user, activeBusinessId, refreshAfterFinance, loadBusinessData]);
 
   const fetchBusinessRecord = useCallback(
     async (businessId: string): Promise<Record<string, any> | null> => {
       if (!businessId) return null;
       if (isSupabaseConfigured && isValidUuid(businessId)) {
-        const { data, error } = await supabase
-          .from('businesses')
-          .select('*')
-          .eq('id', businessId)
-          .maybeSingle();
-        if (error) {
-          throw new Error(formatSupabaseError(error, 'Failed to load store details.'));
-        }
+        const key = buildScopedCacheKey({ businessId, domain: 'business_record' });
+        const { data } = await appQueryCache.fetch({
+          key,
+          tags: [`business_record:${businessId}`, `biz:${businessId}`],
+          businessId,
+          staleTimeMs: 60_000,
+          fetcher: async () => {
+            const { data: row, error } = await supabase
+              .from('businesses')
+              .select('*')
+              .eq('id', businessId)
+              .maybeSingle();
+            if (error) {
+              throw new Error(formatSupabaseError(error, 'Failed to load store details.'));
+            }
+            return row;
+          },
+        });
         return data;
       }
       return {
@@ -2261,6 +2357,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (error) {
           throw new Error(formatSupabaseError(error, 'Failed to update store information.'));
         }
+        appQueryCache.invalidateTag(`business_record:${businessId}`);
 
         const refreshedMemberships = await subscriptionService
           .fetchMyBusinessMemberships(user.id)
@@ -2329,6 +2426,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (error) {
         throw new Error(formatSupabaseError(error, 'Failed to delete the selected store.'));
       }
+      appQueryCache.invalidateByBusiness(businessId);
 
       try {
         Object.keys(localStorage).forEach(key => {
@@ -2437,6 +2535,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           if (isMounted) setIsLoading(false);
         } else if (event === 'SIGNED_OUT') {
           initializedUserIdRef.current = null;
+          appQueryCache.clear();
+          invalidateBarcodeStudioCache();
+          bindUserLanguageScope(null);
           setPlatformAdmin(null);
           setPlatformViewActive(false);
           setUserBusinesses([]);
@@ -2826,6 +2927,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const signOut = async () => {
     logUserActivity('LOGOUT', 'user_management', 'logout', 'User signed out');
     initializedUserIdRef.current = null;
+    appQueryCache.clear();
+    invalidateBarcodeStudioCache();
+    bindUserLanguageScope(null);
     if (isSupabaseConfigured) {
       try {
         await supabase.auth.signOut();
@@ -2883,6 +2987,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // Settings (Database-first)
   const updateSettings = async (newSettings: Partial<ShopSettings>): Promise<void> => {
+    if (newSettings.language !== undefined) {
+      setGlobalLanguage(newSettings.language);
+      setSettings(prev => ({ ...prev, language: newSettings.language! }));
+      const nonLangKeys = Object.keys(newSettings).filter(k => k !== 'language');
+      if (nonLangKeys.length === 0) {
+        return;
+      }
+    }
+
     if (!enforcePermission('application_settings', 'edit', 'Application Settings')) {
       throw new Error('Permission denied: You do not have permission to edit Application Settings.');
     }
@@ -6579,6 +6692,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         accountId: targetAccId,
         id: `exp-${Date.now()}`,
         date: effectiveDateIso,
+        branchId: normalizedExpense.branchId || activeBranchId || undefined,
       };
       setExpenses(prev => [createdExp, ...prev]);
 
@@ -6598,6 +6712,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               amount: -normalizedExpense.amount,
               balanceAfter: targetAcc.balance - normalizedExpense.amount,
               note: `${normalizedExpense.category} (${resolvedExpenseMonth}, ${normalizedExpense.paymentMethod})${normalizedExpense.note ? `: ${normalizedExpense.note}` : ''}`,
+              branchId: normalizedExpense.branchId || activeBranchId || undefined,
             },
             ...prev,
           ]);
@@ -6908,10 +7023,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // Sellers Management
   const reloadSellers = useCallback(async () => {
     if (activeBusinessId) {
-      const loaded = await sellerService.fetchSellers(activeBusinessId, sales);
+      const loaded = await sellerService.fetchSellers(activeBusinessId, salesRef.current);
       setSellers(loaded);
     }
-  }, [activeBusinessId, sales]);
+  }, [activeBusinessId]);
 
   const addSeller = async (sellerData: {
     fullName: string;
@@ -8031,205 +8146,284 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return saved;
   };
 
+  const contextValue = useMemo<AppContextType>(
+    () => ({
+      user,
+      session,
+      activeBusinessId,
+      signOut,
+      isLoading,
+      isMigrated,
+      migrateLegacyData,
+      dbError,
+      clearDbError,
+      initError,
+      retryInitialization,
+      isBusinessConfigured,
+      completeBusinessSetup,
+      settings,
+      updateSettings,
+      currentUserRole,
+      setCurrentUserRole,
+      activeBranchId,
+      setActiveBranchId,
+      branches,
+      addBranch,
+      updateBranch,
+      deleteBranch,
+      categories,
+      addCategory,
+      deleteCategory,
+      products,
+      addProduct,
+      updateProduct,
+      deleteProduct,
+      reloadProducts,
+      pendingCatalogProductId,
+      setPendingCatalogProductId,
+      pendingPosSelection,
+      setPendingPosSelection,
+      posCart,
+      setPosCart,
+      addProductToPosCart,
+      pendingLabelSelection,
+      setPendingLabelSelection,
+      pendingNewProductBarcode,
+      setPendingNewProductBarcode,
+      pendingEditProductId,
+      setPendingEditProductId,
+      addProductColor,
+      updateProductColor,
+      deleteProductColor,
+      uploadProductColorImage,
+      replaceProductColorImage,
+      setPrimaryProductColorImage,
+      reorderProductColorImages,
+      reassignProductImageColor,
+      deleteProductColorImage,
+      sales,
+      recordSale,
+      recordSaleReturn,
+      quickRefundSale,
+      voidSale,
+      purchases,
+      recordPurchase,
+      updatePurchase,
+      recordPurchaseReturn,
+      stockMovements,
+      stockAdjustments,
+      stockTransfers,
+      adjustStock,
+      transferStock,
+      recordExchangeEffects,
+      customers,
+      customerTransactions,
+      addCustomer,
+      updateCustomer,
+      collectCustomerDue,
+      installmentAgreements,
+      installmentPayments,
+      createInstallmentAgreement,
+      collectInstallmentPayment,
+      reverseInstallmentPayment,
+      reloadInstallments,
+      suppliers,
+      supplierTransactions,
+      addSupplier,
+      updateSupplier,
+      paySupplierDue,
+      accounts,
+      accountTransactions,
+      addAccount,
+      updateAccount,
+      deleteAccount,
+      expenses,
+      addExpense,
+      updateExpense,
+      transferMoney,
+      employees,
+      addEmployee,
+      updateEmployee,
+      disburseSalary,
+      sellers,
+      addSeller,
+      updateSeller,
+      toggleSellerStatus,
+      resetSellerPassword,
+      reloadSellers,
+      auditLogs,
+      addAuditLog,
+      roles,
+      activeRoleDefinition,
+      authenticatedRoleKey,
+      isAuthenticatedAdmin,
+      currentEmployee,
+      activityLogs,
+      authBlockedReason,
+      clearAuthBlockedReason,
+      sessionExpiredNotice,
+      clearSessionExpiredNotice,
+      hasPermission,
+      enforcePermission,
+      createStaffAccount,
+      updateStaffAccount,
+      changeStaffStatus,
+      resetStaffAccountPassword,
+      repairStaffAuthLinks,
+      createCustomRole,
+      updateRolePermissionsMatrix,
+      deleteCustomRole,
+      logUserActivity,
+      reloadRbacData,
+      isAdmin,
+      deleteSale,
+      deletePurchase,
+      deleteCustomer,
+      deleteSupplier,
+      deleteExpense,
+      deleteEmployee,
+      backupData,
+      restoreData,
+      resetToDemoData,
+      canAccess,
+      comboOffers,
+      comboUsageLogs,
+      addComboOffer,
+      updateComboOffer,
+      toggleOfferStatus,
+      archiveComboOffer,
+      deleteComboOffer,
+      reloadComboOffers,
+      marketplaceOrders,
+      createMarketplaceOrder,
+      updateMarketplaceOrderStatus,
+      reloadMarketplaceOrders,
+      platformAdmin,
+      isPlatformAdmin,
+      platformViewActive,
+      setPlatformViewActive,
+      userBusinesses,
+      activeMembership,
+      switchBusiness,
+      createNewBusinessModalOpen,
+      setCreateNewBusinessModalOpen,
+      activeSubscription,
+      availablePlans,
+      billingInstructions,
+      subscriptionUsage,
+      refreshSubscription,
+      isBusinessSuspendedOrExpired,
+      businessStatusBanner,
+      checkPlanLimit,
+      fetchBusinessRecord,
+      updateBusinessStore,
+      deleteBusinessStore,
+      isSyncing,
+      lastSyncAt,
+      lastSyncError,
+      autoSyncEnabled,
+      setAutoSyncEnabled,
+      isOnline,
+      syncNow,
+      refreshAllData,
+      belowFloorApprovals,
+      reloadBelowFloorApprovals,
+      offlineQueue,
+      pendingOfflineCount,
+      isOfflineSyncing,
+      syncIndicatorState,
+      offlineSyncModalOpen,
+      setOfflineSyncModalOpen,
+      syncBannerNotice,
+      dismissSyncBannerNotice,
+      retryOfflineSale,
+      flushOfflineSalesQueue,
+      discardOfflineSale,
+      clearSyncedOfflineSales,
+      updateSaleDueDate,
+      updateInstallmentDueDate,
+      setLanguage: setGlobalLanguage,
+    }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [
+      user,
+      session,
+      activeBusinessId,
+      isLoading,
+      isMigrated,
+      dbError,
+      initError,
+      isBusinessConfigured,
+      settings,
+      currentUserRole,
+      activeBranchId,
+      branches,
+      categories,
+      products,
+      pendingCatalogProductId,
+      pendingPosSelection,
+      posCart,
+      pendingLabelSelection,
+      pendingNewProductBarcode,
+      pendingEditProductId,
+      sales,
+      purchases,
+      stockMovements,
+      stockAdjustments,
+      stockTransfers,
+      customers,
+      customerTransactions,
+      installmentAgreements,
+      installmentPayments,
+      suppliers,
+      supplierTransactions,
+      accounts,
+      accountTransactions,
+      expenses,
+      employees,
+      sellers,
+      auditLogs,
+      roles,
+      activeRoleDefinition,
+      authenticatedRoleKey,
+      isAuthenticatedAdmin,
+      currentEmployee,
+      activityLogs,
+      authBlockedReason,
+      sessionExpiredNotice,
+      isAdmin,
+      comboOffers,
+      comboUsageLogs,
+      marketplaceOrders,
+      platformAdmin,
+      isPlatformAdmin,
+      platformViewActive,
+      userBusinesses,
+      activeMembership,
+      createNewBusinessModalOpen,
+      activeSubscription,
+      availablePlans,
+      billingInstructions,
+      subscriptionUsage,
+      isBusinessSuspendedOrExpired,
+      businessStatusBanner,
+      isSyncing,
+      lastSyncAt,
+      lastSyncError,
+      autoSyncEnabled,
+      isOnline,
+      belowFloorApprovals,
+      offlineQueue,
+      pendingOfflineCount,
+      isOfflineSyncing,
+      syncIndicatorState,
+      offlineSyncModalOpen,
+      syncBannerNotice,
+    ]
+  );
+
   return (
-    <AppContext.Provider
-      value={{
-        user,
-        session,
-        activeBusinessId,
-        signOut,
-        isLoading,
-        isMigrated,
-        migrateLegacyData,
-        dbError,
-        clearDbError,
-        initError,
-        retryInitialization,
-        isBusinessConfigured,
-        completeBusinessSetup,
-        settings,
-        updateSettings,
-        currentUserRole,
-        setCurrentUserRole,
-        activeBranchId,
-        setActiveBranchId,
-        branches,
-        addBranch,
-        updateBranch,
-        deleteBranch,
-        categories,
-        addCategory,
-        deleteCategory,
-        products,
-        addProduct,
-        updateProduct,
-        deleteProduct,
-        reloadProducts,
-        pendingCatalogProductId,
-        setPendingCatalogProductId,
-        pendingPosSelection,
-        setPendingPosSelection,
-        posCart,
-        setPosCart,
-        addProductToPosCart,
-        pendingLabelSelection,
-        setPendingLabelSelection,
-        pendingNewProductBarcode,
-        setPendingNewProductBarcode,
-        pendingEditProductId,
-        setPendingEditProductId,
-        addProductColor,
-        updateProductColor,
-        deleteProductColor,
-        uploadProductColorImage,
-        replaceProductColorImage,
-        setPrimaryProductColorImage,
-        reorderProductColorImages,
-        reassignProductImageColor,
-        deleteProductColorImage,
-        sales,
-        recordSale,
-        recordSaleReturn,
-        quickRefundSale,
-        voidSale,
-        purchases,
-        recordPurchase,
-        updatePurchase,
-        recordPurchaseReturn,
-        stockMovements,
-        stockAdjustments,
-        stockTransfers,
-        adjustStock,
-        transferStock,
-        recordExchangeEffects,
-        customers,
-        customerTransactions,
-        addCustomer,
-        updateCustomer,
-        collectCustomerDue,
-        installmentAgreements,
-        installmentPayments,
-        createInstallmentAgreement,
-        collectInstallmentPayment,
-        reverseInstallmentPayment,
-        reloadInstallments,
-        suppliers,
-        supplierTransactions,
-        addSupplier,
-        updateSupplier,
-        paySupplierDue,
-        accounts,
-        accountTransactions,
-        addAccount,
-        updateAccount,
-        deleteAccount,
-        expenses,
-        addExpense,
-        updateExpense,
-        transferMoney,
-        employees,
-        addEmployee,
-        updateEmployee,
-        disburseSalary,
-        sellers,
-        addSeller,
-        updateSeller,
-        toggleSellerStatus,
-        resetSellerPassword,
-        reloadSellers,
-        auditLogs,
-        addAuditLog,
-        roles,
-        activeRoleDefinition,
-        authenticatedRoleKey,
-        isAuthenticatedAdmin,
-        currentEmployee,
-        activityLogs,
-        authBlockedReason,
-        clearAuthBlockedReason,
-        sessionExpiredNotice,
-        clearSessionExpiredNotice,
-        hasPermission,
-        enforcePermission,
-        createStaffAccount,
-        updateStaffAccount,
-        changeStaffStatus,
-        resetStaffAccountPassword,
-        repairStaffAuthLinks,
-        createCustomRole,
-        updateRolePermissionsMatrix,
-        deleteCustomRole,
-        logUserActivity,
-        reloadRbacData,
-        isAdmin,
-        deleteSale,
-        deletePurchase,
-        deleteCustomer,
-        deleteSupplier,
-        deleteExpense,
-        deleteEmployee,
-        backupData,
-        restoreData,
-        resetToDemoData,
-        canAccess,
-        comboOffers,
-        comboUsageLogs,
-        addComboOffer,
-        updateComboOffer,
-        toggleOfferStatus,
-        archiveComboOffer,
-        deleteComboOffer,
-        reloadComboOffers,
-        marketplaceOrders,
-        createMarketplaceOrder,
-        updateMarketplaceOrderStatus,
-        reloadMarketplaceOrders,
-        platformAdmin,
-        isPlatformAdmin,
-        platformViewActive,
-        setPlatformViewActive,
-        userBusinesses,
-        activeMembership,
-        switchBusiness,
-        createNewBusinessModalOpen,
-        setCreateNewBusinessModalOpen,
-        activeSubscription,
-        availablePlans,
-        billingInstructions,
-        subscriptionUsage,
-        refreshSubscription,
-        isBusinessSuspendedOrExpired,
-        businessStatusBanner,
-        checkPlanLimit,
-        fetchBusinessRecord,
-        updateBusinessStore,
-        deleteBusinessStore,
-        isSyncing,
-        lastSyncAt,
-        lastSyncError,
-        autoSyncEnabled,
-        setAutoSyncEnabled,
-        isOnline,
-        syncNow,
-        refreshAllData,
-        belowFloorApprovals,
-        reloadBelowFloorApprovals,
-        offlineQueue,
-        pendingOfflineCount,
-        isOfflineSyncing,
-        syncIndicatorState,
-        offlineSyncModalOpen,
-        setOfflineSyncModalOpen,
-        syncBannerNotice,
-        dismissSyncBannerNotice,
-        retryOfflineSale,
-        flushOfflineSalesQueue,
-        discardOfflineSale,
-        clearSyncedOfflineSales,
-        updateSaleDueDate,
-        updateInstallmentDueDate,
-      }}
-    >
+    <AppContext.Provider value={contextValue}>
       {children}
     </AppContext.Provider>
   );

@@ -8,7 +8,7 @@ import {
   PaymentMethod,
   SaleItem,
 } from '../../types';
-import { formatCurrency, formatDate } from '../../utils/formatters';
+import { useTranslation } from '../../i18n/LanguageContext';
 import {
   buildInstallmentItemsFromSaleItems,
   calculateInstallmentSchedule,
@@ -19,11 +19,13 @@ import {
   maskNidNumber,
   roundMoney,
 } from '../../utils/installmentUtils';
+import { getLocalDateKey } from '../../utils/dashboardMetrics';
 import { printInstallmentPaymentReceipt } from '../../utils/installmentSlipExport';
 import { InstallmentSlipPreviewModal } from './InstallmentSlipPreviewModal';
 import { speakVoiceEvent } from '../../utils/voiceAssistant';
 import { useActionFeedback } from '../../context/ActionFeedbackContext';
 import { Module2DIcon } from '../icons/Protiva2DIcons';
+import { PageHeader, KpiCard, ActionButton, FilterBar, SearchInput } from '../ui';
 import {
   AlertTriangle,
   CalendarClock,
@@ -36,7 +38,6 @@ import {
   Plus,
   Printer,
   RotateCcw,
-  Search,
   ShieldCheck,
   ShoppingBag,
   Trash2,
@@ -85,8 +86,16 @@ export const InstallmentsView: React.FC = () => {
     hasPermission,
   } = useApp();
   const feedback = useActionFeedback();
+  const {
+    language,
+    bi,
+    formatMoney,
+    formatNum,
+    formatDate: formatLocalizedDate,
+    paymentLabel,
+    statusLabel,
+  } = useTranslation();
 
-  const lang = settings.language;
   const activeBranch = branches.find(b => b.id === activeBranchId) || branches[0];
   const canCreate = isAdmin || hasPermission('pos_new_sale', 'create') || hasPermission('customer_management', 'edit');
   const canCollect = isAdmin || hasPermission('due_collection', 'create') || hasPermission('due_collection', 'edit');
@@ -157,7 +166,9 @@ export const InstallmentsView: React.FC = () => {
     currentEmployee?.name ||
     user?.user_metadata?.full_name ||
     user?.email?.split('@')[0] ||
-    (currentUserRole === 'seller' || currentUserRole === 'salesman' ? 'Seller' : 'Admin');
+    (currentUserRole === 'seller' || currentUserRole === 'salesman'
+      ? bi('Seller', 'বিক্রেতা')
+      : bi('Admin', 'অ্যাডমিন'));
 
   // Always pick live agreement from state so updates show immediately
   const detailAgreement = useMemo(
@@ -309,7 +320,10 @@ export const InstallmentsView: React.FC = () => {
 
     if (stock < qty) {
       setCreateError(
-        `Insufficient stock for ${selectedPickerProduct.name}${variant ? ` (${variant.color}/${variant.size})` : ''}. Available: ${stock}`
+        bi(
+          `Insufficient stock for ${selectedPickerProduct.name}${variant ? ` (${variant.color}/${variant.size})` : ''}. Available: ${stock}`,
+          `${selectedPickerProduct.name}${variant ? ` (${variant.color}/${variant.size})` : ''}-এর পর্যাপ্ত স্টক নেই। মজুদ আছে: ${formatNum(stock)}`
+        )
       );
       return;
     }
@@ -330,7 +344,12 @@ export const InstallmentsView: React.FC = () => {
       if (existing) {
         const nextQty = existing.quantity + qty;
         if (nextQty > stock) {
-          setCreateError(`Total quantity (${nextQty}) exceeds available stock (${stock}).`);
+          setCreateError(
+            bi(
+              `Total quantity (${nextQty}) exceeds available stock (${stock}).`,
+              `মোট পরিমাণ (${formatNum(nextQty)}) মজুদ স্টকের (${formatNum(stock)}) চেয়ে বেশি।`
+            )
+          );
           return prev;
         }
         return prev.map(r => (r.rowKey === rowKey ? { ...r, quantity: nextQty } : r));
@@ -358,7 +377,7 @@ export const InstallmentsView: React.FC = () => {
 
   const handleSaveQuickCustomer = async () => {
     if (!qcName.trim() || !qcMobile.trim()) {
-      setCreateError('Customer name and mobile number are required.');
+      setCreateError(bi('Customer name and mobile number are required.', 'গ্রাহকের নাম ও মোবাইল নম্বর আবশ্যক।'));
       return;
     }
     try {
@@ -387,7 +406,7 @@ export const InstallmentsView: React.FC = () => {
       setQcConsent(false);
       setCreateError(null);
     } catch (err: any) {
-      setCreateError(err?.message || 'Failed to save customer.');
+      setCreateError(err?.message || bi('Failed to save customer.', 'গ্রাহক সংরক্ষণ ব্যর্থ হয়েছে।'));
     }
   };
 
@@ -401,7 +420,7 @@ export const InstallmentsView: React.FC = () => {
       setter(compressed);
       setCreateError(null);
     } catch (err: any) {
-      setCreateError(err?.message || 'Invalid image file.');
+      setCreateError(err?.message || bi('Invalid image file.', 'অবৈধ ছবির ফাইল।'));
     }
   };
 
@@ -413,12 +432,15 @@ export const InstallmentsView: React.FC = () => {
     if (newMode === 'from_due_sale') {
       const sale = draftTotals.sale;
       if (!sale || !sale.customerId) {
-        setCreateError('Please select a due invoice with a registered customer.');
+        setCreateError(bi('Please select a due invoice with a registered customer.', 'নিবন্ধিত গ্রাহকসহ একটি বাকি চালান নির্বাচন করুন।'));
         return;
       }
       createLockRef.current = true;
       setIsCreatingAgreement(true);
-      const loadingId = feedback.showLoading('Creating installment agreement...', sale.invoiceNumber || sale.customerName);
+      const loadingId = feedback.showLoading(
+        bi('Creating installment agreement...', 'কিস্তি চুক্তি তৈরি হচ্ছে...'),
+        sale.invoiceNumber || sale.customerName
+      );
       try {
         const items: InstallmentProductItem[] = buildInstallmentItemsFromSaleItems(sale.items);
         const created = await createInstallmentAgreement({
@@ -430,16 +452,20 @@ export const InstallmentsView: React.FC = () => {
           downPayment: sale.paid,
           durationMonths,
           firstDueDate,
-          agreementDate: sale.date.slice(0, 10),
+          agreementDate: getLocalDateKey(sale.date) || getTodayIsoDate(),
           notes: agreementNote.trim() || undefined,
         });
-        feedback.showSuccess('Installment Agreement Created', `${created.agreementCode} for ${created.customerName}`, loadingId);
+        feedback.showSuccess(
+          bi('Installment Agreement Created', 'কিস্তি চুক্তি তৈরি হয়েছে'),
+          bi(`${created.agreementCode} for ${created.customerName}`, `${created.customerName}-এর জন্য ${created.agreementCode}`),
+          loadingId
+        );
         setIsNewModalOpen(false);
         setSlipAgreement(created);
       } catch (err: any) {
-        const msg = err?.message || 'Failed to create installment agreement.';
+        const msg = err?.message || bi('Failed to create installment agreement.', 'কিস্তি চুক্তি তৈরি ব্যর্থ হয়েছে।');
         setCreateError(msg);
-        feedback.showError('Failed to create agreement', msg, { id: loadingId });
+        feedback.showError(bi('Failed to create agreement', 'চুক্তি তৈরি ব্যর্থ'), msg, { id: loadingId });
       } finally {
         createLockRef.current = false;
         setIsCreatingAgreement(false);
@@ -449,35 +475,43 @@ export const InstallmentsView: React.FC = () => {
 
     // Mode: Brand-new Installment Sale
     if (!selectedCustomerId) {
-      setCreateError('Please select or register a customer for installment sales.');
+      setCreateError(bi('Please select or register a customer for installment sales.', 'কিস্তি বিক্রয়ের জন্য একজন গ্রাহক নির্বাচন বা নিবন্ধন করুন।'));
       speakVoiceEvent('customer_required');
       return;
     }
     if (draftItems.length === 0) {
-      setCreateError('Please add at least one product to the installment sale.');
+      setCreateError(bi('Please add at least one product to the installment sale.', 'কিস্তি বিক্রয়ে কমপক্ষে একটি পণ্য যোগ করুন।'));
       return;
     }
     if (draftTotals.balance <= 0) {
-      setCreateError('Installment balance must be greater than ৳0 (Down payment cannot equal full price).');
+      setCreateError(
+        bi(
+          'Installment balance must be greater than ৳0 (Down payment cannot equal full price).',
+          'কিস্তির অবশিষ্ট টাকা ৳০-এর বেশি হতে হবে (ডাউন পেমেন্ট সম্পূর্ণ মূল্যের সমান হতে পারবে না)।'
+        )
+      );
       return;
     }
 
     const customer = customers.find(c => c.id === selectedCustomerId);
     if (!customer) {
-      setCreateError('Selected customer not found.');
+      setCreateError(bi('Selected customer not found.', 'নির্বাচিত গ্রাহক পাওয়া যায়নি।'));
       return;
     }
 
     const downAmt = draftTotals.downPaymentAmt;
     const depositAcc = accounts.find(a => a.id === downAccountId) || accounts[0];
     if (downAmt > 0 && !depositAcc) {
-      setCreateError('Please select a valid deposit account for the down payment.');
+      setCreateError(bi('Please select a valid deposit account for the down payment.', 'ডাউন পেমেন্টের জন্য একটি সঠিক অ্যাকাউন্ট নির্বাচন করুন।'));
       return;
     }
 
     createLockRef.current = true;
     setIsCreatingAgreement(true);
-    const loadingId = feedback.showLoading('Creating installment sale & schedule...', customer.name);
+    const loadingId = feedback.showLoading(
+      bi('Creating installment sale & schedule...', 'কিস্তি বিক্রয় ও সময়সূচি তৈরি হচ্ছে...'),
+      customer.name
+    );
     try {
       const saleItems: SaleItem[] = draftItems.map(row => ({
         productId: row.productId,
@@ -556,16 +590,16 @@ export const InstallmentsView: React.FC = () => {
       });
 
       feedback.showSuccess(
-        'Installment Sale Recorded!',
-        `${createdAgreement.agreementCode} · Balance ${formatCurrency(draftTotals.balance, lang)}`,
+        bi('Installment Sale Recorded!', 'কিস্তি বিক্রয় সম্পন্ন হয়েছে!'),
+        `${createdAgreement.agreementCode} · ${bi('Balance', 'অবশিষ্ট')} ${formatMoney(draftTotals.balance)}`,
         loadingId
       );
       setIsNewModalOpen(false);
       setSlipAgreement(createdAgreement);
     } catch (err: any) {
-      const msg = err?.message || 'Failed to record installment sale.';
+      const msg = err?.message || bi('Failed to record installment sale.', 'কিস্তি বিক্রয় সংরক্ষণ ব্যর্থ হয়েছে।');
       setCreateError(msg);
-      feedback.showError('Installment sale failed', msg, { id: loadingId });
+      feedback.showError(bi('Installment sale failed', 'কিস্তি বিক্রয় ব্যর্থ'), msg, { id: loadingId });
     } finally {
       createLockRef.current = false;
       setIsCreatingAgreement(false);
@@ -583,7 +617,7 @@ export const InstallmentsView: React.FC = () => {
     setPayAccountId(accounts[0]?.id || '');
     setPayReceiptNo(generateInstallmentReceiptNumber());
     setPayCollectedBy(staffNameDefault);
-    setPayRemarks(`Installment payment for ${ag.agreementCode}`);
+    setPayRemarks(bi(`Installment payment for ${ag.agreementCode}`, `${ag.agreementCode}-এর কিস্তি পরিশোধ`));
     setPayClientTxId(`inst-pay-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
     setPayError(null);
   };
@@ -595,23 +629,29 @@ export const InstallmentsView: React.FC = () => {
 
     const amountNum = roundMoney(Number(payAmount) || 0);
     if (amountNum <= 0) {
-      setPayError('Payment amount must be greater than ৳0.');
+      setPayError(bi('Payment amount must be greater than ৳0.', 'পরিশোধের পরিমাণ ৳০-এর বেশি হতে হবে।'));
       return;
     }
     if (amountNum > collectingAgreement.remainingDue + 0.01) {
       setPayError(
-        `Amount cannot exceed remaining balance (${formatCurrency(collectingAgreement.remainingDue, lang)}).`
+        bi(
+          `Amount cannot exceed remaining balance (${formatMoney(collectingAgreement.remainingDue)}).`,
+          `পরিমাণ অবশিষ্ট বকেয়ার (${formatMoney(collectingAgreement.remainingDue)}) বেশি হতে পারবে না।`
+        )
       );
       return;
     }
     if (!payAccountId) {
-      setPayError('Please select a deposit account.');
+      setPayError(bi('Please select a deposit account.', 'একটি জমার অ্যাকাউন্ট নির্বাচন করুন।'));
       return;
     }
 
     payLockRef.current = true;
     setIsSubmittingPay(true);
-    const loadingId = feedback.showLoading('Recording installment payment...', collectingAgreement.agreementCode);
+    const loadingId = feedback.showLoading(
+      bi('Recording installment payment...', 'কিস্তির টাকা জমা হচ্ছে...'),
+      collectingAgreement.agreementCode
+    );
     try {
       const payment = await collectInstallmentPayment({
         agreementId: collectingAgreement.id,
@@ -633,14 +673,17 @@ export const InstallmentsView: React.FC = () => {
 
       setLastCompletedPayment({ payment, agreement: refreshedAg });
       feedback.showSuccess(
-        'Installment Payment Recorded!',
-        `${formatCurrency(payment.amount, lang)} collected (${payment.receiptNumber}).`,
+        bi('Installment Payment Recorded!', 'কিস্তির টাকা জমা হয়েছে!'),
+        bi(
+          `${formatMoney(payment.amount)} collected (${payment.receiptNumber}).`,
+          `${formatMoney(payment.amount)} আদায় হয়েছে (${payment.receiptNumber})।`
+        ),
         loadingId
       );
     } catch (err: any) {
-      const msg = err?.message || 'Failed to record installment payment.';
+      const msg = err?.message || bi('Failed to record installment payment.', 'কিস্তির টাকা জমা ব্যর্থ হয়েছে।');
       setPayError(msg);
-      feedback.showError('Installment payment failed', msg, { id: loadingId });
+      feedback.showError(bi('Installment payment failed', 'কিস্তি আদায় ব্যর্থ'), msg, { id: loadingId });
     } finally {
       payLockRef.current = false;
       setIsSubmittingPay(false);
@@ -649,7 +692,10 @@ export const InstallmentsView: React.FC = () => {
 
   const handleConfirmReverse = async (paymentId: string) => {
     if (!reversalReason.trim()) {
-      feedback.showWarning('Reason required', 'Please enter a reason for reversing this installment payment.');
+      feedback.showWarning(
+        bi('Reason required', 'কারণ আবশ্যক'),
+        bi('Please enter a reason for reversing this installment payment.', 'এই কিস্তি লেনদেন বাতিল/রিভার্স করার কারণ লিখুন।')
+      );
       return;
     }
     if (isReversing) return;
@@ -657,10 +703,10 @@ export const InstallmentsView: React.FC = () => {
     try {
       const res = await feedback.runAction({
         actionKey: `installments:reverse:${paymentId}`,
-        loadingTitle: 'Reversing installment payment...',
-        successTitle: 'Payment Reversed',
-        successMessage: 'Installment balance and schedule updated cleanly.',
-        errorTitle: 'Failed to reverse payment',
+        loadingTitle: bi('Reversing installment payment...', 'কিস্তি পেমেন্ট রিভার্স হচ্ছে...'),
+        successTitle: bi('Payment Reversed', 'পেমেন্ট রিভার্স হয়েছে'),
+        successMessage: bi('Installment balance and schedule updated cleanly.', 'কিস্তির বকেয়া ও সময়সূচি সঠিকভাবে হালনাগাদ হয়েছে।'),
+        errorTitle: bi('Failed to reverse payment', 'পেমেন্ট রিভার্স ব্যর্থ হয়েছে'),
         onRetry: () => handleConfirmReverse(paymentId),
         action: () => reverseInstallmentPayment(paymentId, reversalReason.trim()),
       });
@@ -678,7 +724,7 @@ export const InstallmentsView: React.FC = () => {
       return (
         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
           <CheckCircle2 className="w-3 h-3" />
-          Paid
+          {statusLabel('paid')}
         </span>
       );
     }
@@ -686,7 +732,7 @@ export const InstallmentsView: React.FC = () => {
       return (
         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-800 border border-rose-200">
           <AlertTriangle className="w-3 h-3" />
-          Overdue ({formatCurrency(ag.overdueAmount, lang)})
+          {bi(`Overdue (${formatMoney(ag.overdueAmount)})`, `মেয়াদোত্তীর্ণ (${formatMoney(ag.overdueAmount)})`)}
         </span>
       );
     }
@@ -694,13 +740,16 @@ export const InstallmentsView: React.FC = () => {
       const paidCount = ag.schedule.filter(r => r.status === 'paid').length;
       return (
         <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-100 text-sky-800 border border-sky-200">
-          Partial ({paidCount}/{ag.durationMonths})
+          {bi(
+            `Partial (${paidCount}/${ag.durationMonths})`,
+            `আংশিক (${formatNum(paidCount)}/${formatNum(ag.durationMonths)})`
+          )}
         </span>
       );
     }
     return (
       <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-200">
-        Unpaid
+        {statusLabel('unpaid')}
       </span>
     );
   };
@@ -715,110 +764,107 @@ export const InstallmentsView: React.FC = () => {
 
   return (
     <div className="space-y-4">
+      <PageHeader
+        moduleId="installments"
+        breadcrumbs={[
+          { label: bi('Sales & Finance', 'বিক্রয় ও আর্থিক') },
+          { label: bi('Installment Sales', 'কিস্তি বিক্রয়') },
+        ]}
+        title={bi('Installment & EMI Management', 'কিস্তি ও ইএমআই ব্যবস্থাপনা')}
+        subtitle={bi(
+          'Track customer installment plans, down payments, due dates, and collections',
+          'গ্রাহকের কিস্তি পরিকল্পনা, ডাউন পেমেন্ট, মেয়াদ ও আদায় পরিচালনা করুন'
+        )}
+        actions={
+          canCreate ? (
+            <ActionButton
+              variant="primary"
+              onClick={handleOpenNewModal}
+              icon={<Plus className="w-4 h-4" />}
+            >
+              {bi('New Installment', 'নতুন কিস্তি')}
+            </ActionButton>
+          ) : undefined
+        }
+      />
+
       {/* KPI Overview */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
-        <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs flex items-start justify-between gap-2 min-w-0">
-          <div className="min-w-0">
-            <span className="text-xs text-slate-500 block">Active Installments</span>
-            <span className="text-2xl font-bold font-mono-num text-slate-900 mt-1 block">
-              {metrics.activeCount}
-            </span>
-            <span className="text-[11px] text-slate-500 mt-0.5 block">
-              Out of {installmentAgreements.length} total agreements
-            </span>
-          </div>
-          <Module2DIcon moduleId="installments" size={34} />
-        </div>
-
-        <div className="bg-white rounded-xl border border-blue-200 bg-blue-50/30 p-4 shadow-xs flex items-start justify-between gap-2 min-w-0">
-          <div className="min-w-0">
-            <span className="text-xs text-blue-800 font-semibold block">Total Financed Balance</span>
-            <span className="text-2xl font-bold font-mono-num text-blue-950 mt-1 block">
-              {formatCurrency(metrics.totalBalance, lang)}
-            </span>
-            <span className="text-[11px] text-blue-700 mt-0.5 block">
-              Original installment principal
-            </span>
-          </div>
-          <Module2DIcon moduleId="invoice" size={34} />
-        </div>
-
-        <div className="bg-white rounded-xl border border-amber-200 bg-amber-50/40 p-4 shadow-xs flex items-start justify-between gap-2 min-w-0">
-          <div className="min-w-0">
-            <span className="text-xs text-amber-800 font-semibold block">Remaining Due</span>
-            <span className="text-2xl font-bold font-mono-num text-amber-900 mt-1 block">
-              {formatCurrency(metrics.totalRemainingDue, lang)}
-            </span>
-            <span className="text-[11px] text-amber-700 mt-0.5 block">
-              Uncollected receivable installments
-            </span>
-          </div>
-          <Module2DIcon moduleId="due-management" size={34} />
-        </div>
-
-        <div className="bg-white rounded-xl border border-rose-200 bg-rose-50/40 p-4 shadow-xs flex flex-wrap items-center justify-between gap-2 min-w-0">
-          <div className="min-w-0">
-            <span className="text-xs text-rose-800 font-semibold block">Overdue Installments</span>
-            <span className="text-2xl font-bold font-mono-num text-rose-900 mt-1 block">
-              {formatCurrency(metrics.totalOverdueAmount, lang)}
-            </span>
-            <span className="text-[11px] text-rose-700 mt-0.5 block">
-              {metrics.overdueCount} customer agreement(s) overdue
-            </span>
-          </div>
-          {canCreate && (
-            <button
-              type="button"
-              onClick={handleOpenNewModal}
-              className="flex items-center gap-1.5 px-3 py-2 text-xs font-bold text-white bg-[#0B2A6B] hover:brightness-110 rounded-xl shadow-xs transition-all cursor-pointer shrink-0"
-            >
-              <Plus className="w-4 h-4" />
-              <span>New Installment</span>
-            </button>
+        <KpiCard
+          tone="navy"
+          moduleId="installments"
+          label={bi('Active Installments', 'সক্রিয় কিস্তি')}
+          value={formatNum(metrics.activeCount)}
+          subtext={bi(
+            `Out of ${installmentAgreements.length} total agreements`,
+            `মোট ${formatNum(installmentAgreements.length)}টি চুক্তির মধ্যে`
           )}
-        </div>
+        />
+        <KpiCard
+          tone="primary"
+          moduleId="invoice"
+          label={bi('Total Financed Balance', 'মোট কিস্তি অঙ্ক')}
+          value={formatMoney(metrics.totalBalance)}
+          subtext={bi('Original installment principal', 'মূল কিস্তির পরিমাণ')}
+        />
+        <KpiCard
+          tone="warning"
+          moduleId="due-management"
+          label={bi('Remaining Due', 'অবশিষ্ট বকেয়া')}
+          value={formatMoney(metrics.totalRemainingDue)}
+          subtext={bi('Uncollected receivable installments', 'আদায়যোগ্য অবশিষ্ট কিস্তি')}
+        />
+        <KpiCard
+          tone="danger"
+          moduleId="due-management"
+          label={bi('Overdue Installments', 'মেয়াদোত্তীর্ণ কিস্তি')}
+          value={formatMoney(metrics.totalOverdueAmount)}
+          subtext={bi(
+            `${metrics.overdueCount} customer agreement(s) overdue`,
+            `${formatNum(metrics.overdueCount)}টি গ্রাহক চুক্তি মেয়াদোত্তীর্ণ`
+          )}
+        />
       </div>
 
       {/* Search & Status Filter Toolbar */}
-      <div className="bg-white rounded-xl border border-slate-200 p-3 shadow-xs flex flex-col md:flex-row items-stretch md:items-center gap-2 text-xs">
-        <div className="relative flex-1">
-          <Search className="w-4 h-4 absolute left-3 top-2.5 text-slate-400" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={e => setSearchQuery(e.target.value)}
-            placeholder="Search by customer name, phone, Agreement ID (INS-...), or Invoice #..."
-            className="w-full pl-9 pr-3 py-2 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0B2A6B]/20 bg-slate-50/60"
-          />
-        </div>
+      <FilterBar className="md:flex-nowrap justify-between">
+        <SearchInput
+          value={searchQuery}
+          onChange={setSearchQuery}
+          placeholder={bi(
+            'Search by customer name, phone, Agreement ID (INS-...), or Invoice #...',
+            'গ্রাহকের নাম, ফোন, চুক্তি আইডি (INS-...), বা চালান নং দিয়ে খুঁজুন...'
+          )}
+          containerClassName="w-full"
+        />
 
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
           {(
             [
-              { id: 'all', label: 'All' },
-              { id: 'unpaid', label: 'Unpaid' },
-              { id: 'partial', label: 'Partial' },
-              { id: 'overdue', label: `Overdue (${metrics.overdueCount})` },
-              { id: 'paid', label: 'Paid' },
+              { id: 'all', label: bi('All', 'সব') },
+              { id: 'unpaid', label: statusLabel('unpaid') },
+              { id: 'partial', label: statusLabel('partial') },
+              { id: 'overdue', label: bi(`Overdue (${metrics.overdueCount})`, `মেয়াদোত্তীর্ণ (${formatNum(metrics.overdueCount)})`) },
+              { id: 'paid', label: statusLabel('paid') },
             ] as { id: StatusFilter; label: string }[]
           ).map(tab => (
             <button
               key={tab.id}
               type="button"
               onClick={() => setStatusFilter(tab.id)}
-              className={`px-3 py-1.5 min-h-[38px] rounded-lg border font-semibold transition-colors cursor-pointer ${
+              className={`px-3 py-1.5 min-h-[36px] rounded-[8px] border font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                 statusFilter === tab.id
                   ? tab.id === 'overdue'
                     ? 'bg-rose-600 text-white border-rose-600 shadow-xs'
-                    : 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
-                  : 'bg-white text-slate-700 border-slate-200 hover:bg-emerald-50 hover:border-emerald-300 hover:text-emerald-700'
+                    : 'bg-[#1D4ED8] text-white border-[#1D4ED8] shadow-xs'
+                  : 'bg-white dark:bg-[#101B3F] text-[#475569] dark:text-slate-300 border-[#DCE6F5] dark:border-[#243B70] hover:bg-[#EFF6FF] hover:border-[#BFDBFE] hover:text-[#1D4ED8]'
               }`}
             >
               {tab.label}
             </button>
           ))}
         </div>
-      </div>
+      </FilterBar>
 
       {/* Agreements: Mobile Cards + Tablet/Desktop Table */}
       <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
@@ -848,7 +894,9 @@ export const InstallmentsView: React.FC = () => {
                         {ag.agreementCode} · {ag.customerMobile}
                       </div>
                       <div className="text-[10px] text-slate-500">
-                        {ag.nextDueDate ? `Next: ${formatDate(ag.nextDueDate, 'en')}` : 'Completed'}
+                        {ag.nextDueDate
+                          ? `${bi('Next', 'পরবর্তী')}: ${formatLocalizedDate(ag.nextDueDate)}`
+                          : bi('Completed', 'সম্পন্ন')}
                       </div>
                     </div>
                   </div>
@@ -857,21 +905,23 @@ export const InstallmentsView: React.FC = () => {
 
                 <div className="grid grid-cols-3 gap-2 pt-2 border-t border-slate-100">
                   <div>
-                    <span className="block text-[10px] text-slate-500">Monthly ({ag.durationMonths}M)</span>
+                    <span className="block text-[10px] text-slate-500">
+                      {bi(`Monthly (${ag.durationMonths}M)`, `মাসিক (${formatNum(ag.durationMonths)} মাস)`)}
+                    </span>
                     <span className="font-mono-num font-bold text-slate-900">
-                      {formatCurrency(ag.monthlyInstallment, lang)}
+                      {formatMoney(ag.monthlyInstallment)}
                     </span>
                   </div>
                   <div>
-                    <span className="block text-[10px] text-slate-500">Paid</span>
+                    <span className="block text-[10px] text-slate-500">{bi('Paid', 'পরিশোধিত')}</span>
                     <span className="font-mono-num font-semibold text-emerald-700">
-                      {formatCurrency(ag.totalPaidAmount, lang)}
+                      {formatMoney(ag.totalPaidAmount)}
                     </span>
                   </div>
                   <div className="text-right">
-                    <span className="block text-[10px] text-slate-500">Remaining</span>
+                    <span className="block text-[10px] text-slate-500">{bi('Remaining', 'অবশিষ্ট')}</span>
                     <span className={`font-mono-num font-bold ${ag.remainingDue > 0 ? 'text-amber-800' : 'text-slate-400'}`}>
-                      {formatCurrency(ag.remainingDue, lang)}
+                      {formatMoney(ag.remainingDue)}
                     </span>
                   </div>
                 </div>
@@ -883,7 +933,7 @@ export const InstallmentsView: React.FC = () => {
                     className="min-h-[38px] px-3 inline-flex items-center gap-1 rounded-lg bg-[#0B2A6B]/10 text-[#0B2A6B] font-semibold cursor-pointer"
                   >
                     <Printer className="w-3.5 h-3.5" />
-                    <span>Slip</span>
+                    <span>{bi('Slip', 'স্লিপ')}</span>
                   </button>
                   {ag.remainingDue > 0 && canCollect && (
                     <button
@@ -892,14 +942,14 @@ export const InstallmentsView: React.FC = () => {
                       className="min-h-[38px] px-3 inline-flex items-center gap-1 rounded-lg bg-emerald-600 text-white font-semibold cursor-pointer"
                     >
                       <CreditCard className="w-3.5 h-3.5" />
-                      <span>Collect</span>
+                      <span>{bi('Collect', 'আদায়')}</span>
                     </button>
                   )}
                   <button
                     type="button"
                     onClick={() => setDetailAgreementId(ag.id)}
                     className="min-w-[38px] min-h-[38px] inline-flex items-center justify-center rounded-lg text-slate-700 bg-slate-100 border border-slate-200 cursor-pointer"
-                    aria-label="View Schedule & Payment History"
+                    aria-label={bi('View Schedule & Payment History', 'সময়সূচি ও পেমেন্ট ইতিহাস দেখুন')}
                   >
                     <Eye className="w-4 h-4" />
                   </button>
@@ -910,7 +960,7 @@ export const InstallmentsView: React.FC = () => {
           {filteredAgreements.length === 0 && (
             <div className="py-10 text-center text-slate-400">
               <CalendarClock className="w-8 h-8 mx-auto mb-2 opacity-40" />
-              <p className="text-xs font-medium">No installment agreements found.</p>
+              <p className="text-xs font-medium">{bi('No installment agreements found.', 'কোনো কিস্তি চুক্তি পাওয়া যায়নি।')}</p>
             </div>
           )}
         </div>
@@ -920,14 +970,14 @@ export const InstallmentsView: React.FC = () => {
           <table className="w-full text-left text-xs">
             <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
               <tr>
-                <th className="px-4 py-3 font-semibold">Customer</th>
-                <th className="px-4 py-3 font-semibold">Agreement &amp; Invoice</th>
-                <th className="px-4 py-3 font-semibold text-right">Purchase / Down</th>
-                <th className="px-4 py-3 font-semibold text-right">Monthly ({'1-6M'})</th>
-                <th className="px-4 py-3 font-semibold text-right">Paid / Remaining Due</th>
-                <th className="px-4 py-3 font-semibold">Next / Last Date</th>
-                <th className="px-4 py-3 font-semibold">Status</th>
-                <th className="px-4 py-3 font-semibold text-right">Actions</th>
+                <th className="px-4 py-3 font-semibold">{bi('Customer', 'গ্রাহক')}</th>
+                <th className="px-4 py-3 font-semibold">{bi('Agreement & Invoice', 'চুক্তি ও চালান')}</th>
+                <th className="px-4 py-3 font-semibold text-right">{bi('Purchase / Down', 'মোট মূল্য / ডাউন')}</th>
+                <th className="px-4 py-3 font-semibold text-right">{bi('Monthly (1–6M)', 'মাসিক (১–৬ মাস)')}</th>
+                <th className="px-4 py-3 font-semibold text-right">{bi('Paid / Remaining Due', 'পরিশোধ / অবশিষ্ট বকেয়া')}</th>
+                <th className="px-4 py-3 font-semibold">{bi('Next / Last Date', 'পরবর্তী / শেষ তারিখ')}</th>
+                <th className="px-4 py-3 font-semibold">{bi('Status', 'অবস্থা')}</th>
+                <th className="px-4 py-3 font-semibold text-right">{bi('Actions', 'কার্যক্রম')}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -959,7 +1009,7 @@ export const InstallmentsView: React.FC = () => {
                           </div>
                           {maskedNid && (
                             <span className="inline-flex items-center gap-0.5 text-[10px] text-emerald-700 font-mono">
-                              <ShieldCheck className="w-3 h-3" /> NID: {maskedNid}
+                              <ShieldCheck className="w-3 h-3" /> {bi('NID', 'এনআইডি')}: {maskedNid}
                             </span>
                           )}
                         </div>
@@ -971,54 +1021,57 @@ export const InstallmentsView: React.FC = () => {
                         {ag.agreementCode}
                       </div>
                       <div className="text-[11px] text-slate-500 font-mono">
-                        {ag.invoiceNumber ? `Inv: ${ag.invoiceNumber}` : 'Direct Agreement'}
+                        {ag.invoiceNumber ? `${bi('Inv', 'চালান')}: ${ag.invoiceNumber}` : bi('Direct Agreement', 'সরাসরি চুক্তি')}
                       </div>
                       <div className="text-[10px] text-slate-400">
-                        {formatDate(ag.agreementDate, 'en')}
+                        {formatLocalizedDate(ag.agreementDate)}
                       </div>
                     </td>
 
                     <td className="px-4 py-3 text-right font-mono-num">
                       <div className="font-semibold text-slate-900">
-                        {formatCurrency(ag.totalPurchaseAmount, lang)}
+                        {formatMoney(ag.totalPurchaseAmount)}
                       </div>
                       <div className="text-[11px] text-emerald-700">
-                        Down: {formatCurrency(ag.downPayment, lang)}
+                        {bi('Down', 'ডাউন')}: {formatMoney(ag.downPayment)}
                       </div>
                     </td>
 
                     <td className="px-4 py-3 text-right font-mono-num">
                       <div className="font-bold text-slate-900">
-                        {formatCurrency(ag.monthlyInstallment, lang)}
+                        {formatMoney(ag.monthlyInstallment)}
                       </div>
                       <div className="text-[10px] text-purple-700 font-semibold">
-                        {ag.durationMonths} Month{ag.durationMonths > 1 ? 's' : ''}
+                        {bi(
+                          `${ag.durationMonths} Month${ag.durationMonths > 1 ? 's' : ''}`,
+                          `${formatNum(ag.durationMonths)} মাস`
+                        )}
                       </div>
                     </td>
 
                     <td className="px-4 py-3 text-right font-mono-num">
                       <div className="text-[11px] text-emerald-700 font-semibold">
-                        Paid: {formatCurrency(ag.totalPaidAmount, lang)}
+                        {bi('Paid', 'পরিশোধ')}: {formatMoney(ag.totalPaidAmount)}
                       </div>
                       <div
                         className={`font-bold text-sm ${
                           ag.remainingDue > 0 ? 'text-amber-800' : 'text-slate-400'
                         }`}
                       >
-                        Due: {formatCurrency(ag.remainingDue, lang)}
+                        {bi('Due', 'বকেয়া')}: {formatMoney(ag.remainingDue)}
                       </div>
                     </td>
 
                     <td className="px-4 py-3 text-[11px]">
                       {ag.nextDueDate ? (
                         <div className="font-medium text-slate-800">
-                          Next: {formatDate(ag.nextDueDate, 'en')}
+                          {bi('Next', 'পরবর্তী')}: {formatLocalizedDate(ag.nextDueDate)}
                         </div>
                       ) : (
-                        <div className="text-emerald-700 font-semibold">Completed</div>
+                        <div className="text-emerald-700 font-semibold">{bi('Completed', 'সম্পন্ন')}</div>
                       )}
                       <div className="text-[10px] text-slate-500">
-                        Last Paid: {ag.lastPaymentDate ? formatDate(ag.lastPaymentDate, 'en') : '—'}
+                        {bi('Last Paid', 'সর্বশেষ জমা')}: {ag.lastPaymentDate ? formatLocalizedDate(ag.lastPaymentDate) : '—'}
                       </div>
                     </td>
 
@@ -1029,29 +1082,29 @@ export const InstallmentsView: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => setSlipAgreement(ag)}
-                          title="Preview / Print / Download Customer Slip"
+                          title={bi('Preview / Print / Download Customer Slip', 'গ্রাহক স্লিপ প্রিভিউ / প্রিন্ট / ডাউনলোড')}
                           className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#0B2A6B]/10 hover:bg-[#0B2A6B]/15 text-[#0B2A6B] font-semibold transition-colors cursor-pointer"
                         >
                           <Printer className="w-3.5 h-3.5" />
-                          <span>Slip</span>
+                          <span>{bi('Slip', 'স্লিপ')}</span>
                         </button>
 
                         {ag.remainingDue > 0 && canCollect && (
                           <button
                             type="button"
                             onClick={() => handleOpenCollectPayment(ag)}
-                            title="Collect Installment Payment"
+                            title={bi('Collect Installment Payment', 'কিস্তির টাকা আদায় করুন')}
                             className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold transition-colors cursor-pointer"
                           >
                             <CreditCard className="w-3.5 h-3.5" />
-                            <span>Collect</span>
+                            <span>{bi('Collect', 'আদায়')}</span>
                           </button>
                         )}
 
                         <button
                           type="button"
                           onClick={() => setDetailAgreementId(ag.id)}
-                          title="View Schedule & Payment History"
+                          title={bi('View Schedule & Payment History', 'সময়সূচি ও পেমেন্ট ইতিহাস দেখুন')}
                           className="p-1.5 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 border border-slate-200 transition-colors cursor-pointer"
                         >
                           <Eye className="w-3.5 h-3.5" />
@@ -1066,7 +1119,7 @@ export const InstallmentsView: React.FC = () => {
                 <tr>
                   <td colSpan={8} className="py-12 text-center text-slate-400">
                     <CalendarClock className="w-8 h-8 mx-auto mb-2 opacity-40" />
-                    <p className="text-xs font-medium">No installment agreements found.</p>
+                    <p className="text-xs font-medium">{bi('No installment agreements found.', 'কোনো কিস্তি চুক্তি পাওয়া যায়নি।')}</p>
                     {canCreate && (
                       <button
                         type="button"
@@ -1074,7 +1127,7 @@ export const InstallmentsView: React.FC = () => {
                         className="mt-3 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#0B2A6B] text-white text-xs font-semibold cursor-pointer"
                       >
                         <Plus className="w-3.5 h-3.5" />
-                        Create First Installment Sale
+                        {bi('Create First Installment Sale', 'প্রথম কিস্তি বিক্রয় তৈরি করুন')}
                       </button>
                     )}
                   </td>
@@ -1107,7 +1160,7 @@ export const InstallmentsView: React.FC = () => {
               <div>
                 <h3 className="font-bold text-sm text-slate-900 flex items-center gap-1.5">
                   <CreditCard className="w-4 h-4 text-emerald-600" />
-                  <span>Collect Installment Payment</span>
+                  <span>{bi('Collect Installment Payment', 'কিস্তির টাকা আদায়')}</span>
                 </h3>
                 <p className="text-[11px] text-slate-500">
                   {collectingAgreement.customerName} · {collectingAgreement.agreementCode}
@@ -1127,16 +1180,16 @@ export const InstallmentsView: React.FC = () => {
                 <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-center space-y-1.5">
                   <CheckCircle2 className="w-8 h-8 text-emerald-600 mx-auto" />
                   <div className="font-bold text-emerald-950 text-sm">
-                    Installment Payment Recorded!
+                    {bi('Installment Payment Recorded!', 'কিস্তির টাকা জমা হয়েছে!')}
                   </div>
                   <div className="text-slate-700 font-mono-num">
-                    Receipt: <strong>{lastCompletedPayment.payment.receiptNumber}</strong> · Paid:{' '}
-                    <strong>{formatCurrency(lastCompletedPayment.payment.amount, lang)}</strong>
+                    {bi('Receipt', 'রসিদ')}: <strong>{lastCompletedPayment.payment.receiptNumber}</strong> · {bi('Paid', 'জমা')}:{' '}
+                    <strong>{formatMoney(lastCompletedPayment.payment.amount)}</strong>
                   </div>
                   <div className="text-[11px] text-emerald-800">
-                    Remaining Agreement Balance:{' '}
+                    {bi('Remaining Agreement Balance', 'চুক্তির অবশিষ্ট বকেয়া')}:{' '}
                     <strong className="font-mono-num">
-                      {formatCurrency(lastCompletedPayment.agreement.remainingDue, lang)}
+                      {formatMoney(lastCompletedPayment.agreement.remainingDue)}
                     </strong>
                   </div>
                 </div>
@@ -1147,7 +1200,7 @@ export const InstallmentsView: React.FC = () => {
                     onClick={() => setCollectingAgreement(null)}
                     className="px-3.5 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg cursor-pointer"
                   >
-                    Done
+                    {bi('Done', 'সম্পন্ন')}
                   </button>
                   <button
                     type="button"
@@ -1159,16 +1212,22 @@ export const InstallmentsView: React.FC = () => {
                         activeBranch,
                       });
                       if (res.opened) {
-                        feedback.showInfo('Print dialog opened', `Receipt ${lastCompletedPayment.payment.receiptNumber} sent to print dialog.`);
+                        feedback.showInfo(
+                          bi('Print dialog opened', 'প্রিন্ট ডায়ালগ খোলা হয়েছে'),
+                          bi(
+                            `Receipt ${lastCompletedPayment.payment.receiptNumber} sent to print dialog.`,
+                            `রসিদ ${lastCompletedPayment.payment.receiptNumber} প্রিন্টের জন্য পাঠানো হয়েছে।`
+                          )
+                        );
                       } else if (!res.cancelled && res.error) {
-                        feedback.showError('Print failed', res.error);
+                        feedback.showError(bi('Print failed', 'প্রিন্ট ব্যর্থ'), res.error);
                       }
                     }}
-                    title="Print installment payment receipt"
+                    title={bi('Print installment payment receipt', 'কিস্তি জমার রসিদ প্রিন্ট করুন')}
                     className="flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-white bg-[#0B2A6B] hover:brightness-110 rounded-lg active:scale-95 transition-all cursor-pointer"
                   >
                     <Printer className="w-4 h-4" />
-                    <span>Print Payment Receipt</span>
+                    <span>{bi('Print Payment Receipt', 'জমার রসিদ প্রিন্ট')}</span>
                   </button>
                 </div>
               </div>
@@ -1176,15 +1235,15 @@ export const InstallmentsView: React.FC = () => {
               <form onSubmit={handleSubmitPayment} className="space-y-3 text-xs">
                 <div className="grid grid-cols-2 gap-2 p-2.5 bg-slate-50 rounded-xl border border-slate-200">
                   <div>
-                    <span className="text-[10px] text-slate-500 block">Remaining Balance</span>
+                    <span className="text-[10px] text-slate-500 block">{bi('Remaining Balance', 'অবশিষ্ট বকেয়া')}</span>
                     <span className="font-bold text-sm font-mono-num text-amber-800">
-                      {formatCurrency(collectingAgreement.remainingDue, lang)}
+                      {formatMoney(collectingAgreement.remainingDue)}
                     </span>
                   </div>
                   <div className="text-right">
-                    <span className="text-[10px] text-slate-500 block">Monthly Installment</span>
+                    <span className="text-[10px] text-slate-500 block">{bi('Monthly Installment', 'মাসিক কিস্তি')}</span>
                     <span className="font-bold text-sm font-mono-num text-slate-900">
-                      {formatCurrency(collectingAgreement.monthlyInstallment, lang)}
+                      {formatMoney(collectingAgreement.monthlyInstallment)}
                     </span>
                   </div>
                 </div>
@@ -1198,7 +1257,7 @@ export const InstallmentsView: React.FC = () => {
                 <div className="grid grid-cols-2 gap-2">
                   <div>
                     <label className="block font-semibold text-slate-700 mb-1">
-                      Payment Amount *
+                      {bi('Payment Amount *', 'জমার পরিমাণ *')}
                     </label>
                     <input
                       type="number"
@@ -1225,20 +1284,20 @@ export const InstallmentsView: React.FC = () => {
                         }
                         className="px-1.5 py-0.5 bg-slate-100 hover:bg-slate-200 rounded text-[10px] font-semibold text-slate-700 cursor-pointer"
                       >
-                        1 Month
+                        {bi('1 Month', '১ মাস')}
                       </button>
                       <button
                         type="button"
                         onClick={() => setPayAmount(collectingAgreement.remainingDue)}
                         className="px-1.5 py-0.5 bg-emerald-50 hover:bg-emerald-100 rounded text-[10px] font-semibold text-emerald-800 cursor-pointer"
                       >
-                        Full Due
+                        {bi('Full Due', 'সম্পূর্ণ বকেয়া')}
                       </button>
                     </div>
                   </div>
                   <div>
                     <label className="block font-semibold text-slate-700 mb-1">
-                      Payment Date *
+                      {bi('Payment Date *', 'জমার তারিখ *')}
                     </label>
                     <input
                       type="date"
@@ -1252,23 +1311,23 @@ export const InstallmentsView: React.FC = () => {
 
                 <div className="grid grid-cols-2 gap-2">
                   <div>
-                    <label className="block font-semibold text-slate-700 mb-1">Method</label>
+                    <label className="block font-semibold text-slate-700 mb-1">{bi('Method', 'মাধ্যম')}</label>
                     <select
                       value={payMethod}
                       onChange={e => setPayMethod(e.target.value as PaymentMethod)}
                       className="w-full p-2 border border-slate-200 rounded-lg bg-white capitalize"
                     >
-                      <option value="cash">Cash</option>
-                      <option value="bkash">bKash</option>
-                      <option value="nagad">Nagad</option>
-                      <option value="rocket">Rocket</option>
-                      <option value="bank">Bank</option>
-                      <option value="card">Card</option>
+                      <option value="cash">{paymentLabel('cash')}</option>
+                      <option value="bkash">{paymentLabel('bkash')}</option>
+                      <option value="nagad">{paymentLabel('nagad')}</option>
+                      <option value="rocket">{paymentLabel('rocket')}</option>
+                      <option value="bank">{paymentLabel('bank')}</option>
+                      <option value="card">{paymentLabel('card')}</option>
                     </select>
                   </div>
                   <div>
                     <label className="block font-semibold text-slate-700 mb-1">
-                      Deposit Account *
+                      {bi('Deposit Account *', 'জমার অ্যাকাউন্ট *')}
                     </label>
                     <select
                       required
@@ -1288,7 +1347,7 @@ export const InstallmentsView: React.FC = () => {
                 <div className="grid grid-cols-2 gap-2">
                   <div>
                     <label className="block font-semibold text-slate-700 mb-1">
-                      Receipt Number
+                      {bi('Receipt Number', 'রসিদ নম্বর')}
                     </label>
                     <input
                       type="text"
@@ -1299,7 +1358,7 @@ export const InstallmentsView: React.FC = () => {
                   </div>
                   <div>
                     <label className="block font-semibold text-slate-700 mb-1">
-                      Collected By
+                      {bi('Collected By', 'আদায়কারী')}
                     </label>
                     <input
                       type="text"
@@ -1311,12 +1370,12 @@ export const InstallmentsView: React.FC = () => {
                 </div>
 
                 <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Remarks</label>
+                  <label className="block font-semibold text-slate-700 mb-1">{bi('Remarks', 'মন্তব্য')}</label>
                   <input
                     type="text"
                     value={payRemarks}
                     onChange={e => setPayRemarks(e.target.value)}
-                    placeholder="Optional note or installment month reference"
+                    placeholder={bi('Optional note or installment month reference', 'ঐচ্ছিক মন্তব্য বা কিস্তির মাসের তথ্য')}
                     className="w-full p-2 border border-slate-200 rounded-lg"
                   />
                 </div>
@@ -1327,14 +1386,14 @@ export const InstallmentsView: React.FC = () => {
                     onClick={() => setCollectingAgreement(null)}
                     className="px-3.5 py-2 text-xs text-slate-600 hover:bg-slate-100 rounded-lg cursor-pointer"
                   >
-                    Cancel
+                    {bi('Cancel', 'বাতিল')}
                   </button>
                   <button
                     type="submit"
                     disabled={isSubmittingPay}
                     className="px-4 py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 rounded-lg shadow-xs cursor-pointer"
                   >
-                    {isSubmittingPay ? 'Recording...' : 'Confirm Payment'}
+                    {isSubmittingPay ? bi('Recording...', 'সংরক্ষণ হচ্ছে...') : bi('Confirm Payment', 'পেমেন্ট নিশ্চিত করুন')}
                   </button>
                 </div>
               </form>
@@ -1351,12 +1410,12 @@ export const InstallmentsView: React.FC = () => {
               <div>
                 <h3 className="font-bold text-sm sm:text-base text-slate-900 flex items-center gap-2">
                   <FileText className="w-4 h-4 text-[#0B2A6B]" />
-                  <span>Installment Agreement · {detailAgreement.agreementCode}</span>
+                  <span>{bi('Installment Agreement', 'কিস্তি চুক্তি')} · {detailAgreement.agreementCode}</span>
                   {statusBadge(detailAgreement)}
                 </h3>
                 <p className="text-[11px] text-slate-500 mt-0.5">
-                  Customer: <strong>{detailAgreement.customerName}</strong> ({detailAgreement.customerMobile})
-                  {detailAgreement.invoiceNumber && ` · Invoice: ${detailAgreement.invoiceNumber}`}
+                  {bi('Customer', 'গ্রাহক')}: <strong>{detailAgreement.customerName}</strong> ({detailAgreement.customerMobile})
+                  {detailAgreement.invoiceNumber && ` · ${bi('Invoice', 'চালান')}: ${detailAgreement.invoiceNumber}`}
                 </p>
               </div>
               <button
@@ -1372,62 +1431,62 @@ export const InstallmentsView: React.FC = () => {
             </div>
 
             <div className="flex-1 overflow-y-auto p-5 space-y-5 text-xs">
-              {/* Complete §5 Metrics Grid (Shown ONLY inside app UI, never Last Payment Date / Remaining Due on Customer Copy) */}
+              {/* Complete §5 Metrics Grid */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                 <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
-                  <span className="text-[10px] text-slate-500 block">Total Purchase</span>
+                  <span className="text-[10px] text-slate-500 block">{bi('Total Purchase', 'মোট ক্রয়মূল্য')}</span>
                   <span className="font-bold text-sm font-mono-num text-slate-900">
-                    {formatCurrency(detailAgreement.totalPurchaseAmount, lang)}
+                    {formatMoney(detailAgreement.totalPurchaseAmount)}
                   </span>
                 </div>
                 <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200">
-                  <span className="text-[10px] text-emerald-700 block">Down Payment</span>
+                  <span className="text-[10px] text-emerald-700 block">{bi('Down Payment', 'ডাউন পেমেন্ট')}</span>
                   <span className="font-bold text-sm font-mono-num text-emerald-900">
-                    {formatCurrency(detailAgreement.downPayment, lang)}
+                    {formatMoney(detailAgreement.downPayment)}
                   </span>
                 </div>
                 <div className="p-3 rounded-xl bg-blue-50 border border-blue-200">
-                  <span className="text-[10px] text-blue-700 block">Installment Balance</span>
+                  <span className="text-[10px] text-blue-700 block">{bi('Installment Balance', 'কিস্তি ব্যালেন্স')}</span>
                   <span className="font-bold text-sm font-mono-num text-blue-950">
-                    {formatCurrency(detailAgreement.installmentBalance, lang)}
+                    {formatMoney(detailAgreement.installmentBalance)}
                   </span>
                 </div>
                 <div className="p-3 rounded-xl bg-purple-50 border border-purple-200">
-                  <span className="text-[10px] text-purple-700 block">Duration &amp; Monthly</span>
+                  <span className="text-[10px] text-purple-700 block">{bi('Duration & Monthly', 'মেয়াদ ও মাসিক')}</span>
                   <span className="font-bold text-sm font-mono-num text-purple-950">
-                    {detailAgreement.durationMonths}M × {formatCurrency(detailAgreement.monthlyInstallment, lang)}
+                    {bi(`${detailAgreement.durationMonths}M`, `${formatNum(detailAgreement.durationMonths)} মাস`)} × {formatMoney(detailAgreement.monthlyInstallment)}
                   </span>
                 </div>
                 <div className="p-3 rounded-xl bg-emerald-50/70 border border-emerald-200">
-                  <span className="text-[10px] text-emerald-700 block">Total Installments Paid</span>
+                  <span className="text-[10px] text-emerald-700 block">{bi('Total Installments Paid', 'মোট কিস্তি পরিশোধ')}</span>
                   <span className="font-bold text-sm font-mono-num text-emerald-800">
-                    {formatCurrency(detailAgreement.totalPaidAmount, lang)}
+                    {formatMoney(detailAgreement.totalPaidAmount)}
                   </span>
                 </div>
                 <div className="p-3 rounded-xl bg-amber-50 border border-amber-300">
-                  <span className="text-[10px] text-amber-800 font-semibold block">Remaining Due</span>
+                  <span className="text-[10px] text-amber-800 font-semibold block">{bi('Remaining Due', 'অবশিষ্ট বকেয়া')}</span>
                   <span className="font-bold text-sm font-mono-num text-amber-950">
-                    {formatCurrency(detailAgreement.remainingDue, lang)}
+                    {formatMoney(detailAgreement.remainingDue)}
                   </span>
                 </div>
                 <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
-                  <span className="text-[10px] text-slate-500 block">Last Payment Date</span>
+                  <span className="text-[10px] text-slate-500 block">{bi('Last Payment Date', 'সর্বশেষ জমার তারিখ')}</span>
                   <span className="font-bold text-slate-900">
                     {detailAgreement.lastPaymentDate
-                      ? formatDate(detailAgreement.lastPaymentDate, 'en')
-                      : 'No payment yet'}
+                      ? formatLocalizedDate(detailAgreement.lastPaymentDate)
+                      : bi('No payment yet', 'এখনো কোনো পেমেন্ট হয়নি')}
                   </span>
                 </div>
                 <div className="p-3 rounded-xl bg-rose-50/70 border border-rose-200">
-                  <span className="text-[10px] text-rose-700 block">Next Due / Overdue</span>
+                  <span className="text-[10px] text-rose-700 block">{bi('Next Due / Overdue', 'পরবর্তী / মেয়াদোত্তীর্ণ')}</span>
                   <span className="font-bold text-rose-900 block">
                     {detailAgreement.nextDueDate
-                      ? formatDate(detailAgreement.nextDueDate, 'en')
-                      : 'Settled'}
+                      ? formatLocalizedDate(detailAgreement.nextDueDate)
+                      : bi('Settled', 'পরিশোধিত')}
                   </span>
                   {detailAgreement.overdueAmount > 0 && (
                     <span className="text-[10px] font-bold font-mono-num text-rose-700">
-                      Overdue: {formatCurrency(detailAgreement.overdueAmount, lang)}
+                      {bi('Overdue', 'মেয়াদোত্তীর্ণ')}: {formatMoney(detailAgreement.overdueAmount)}
                     </span>
                   )}
                 </div>
@@ -1437,31 +1496,36 @@ export const InstallmentsView: React.FC = () => {
               <div className="space-y-2">
                 <h4 className="font-bold text-slate-800 flex items-center gap-1.5">
                   <CalendarClock className="w-4 h-4 text-[#0B2A6B]" />
-                  <span>Installment Schedule ({detailAgreement.durationMonths} Months)</span>
+                  <span>
+                    {bi(
+                      `Installment Schedule (${detailAgreement.durationMonths} Months)`,
+                      `কিস্তির সময়সূচি (${formatNum(detailAgreement.durationMonths)} মাস)`
+                    )}
+                  </span>
                 </h4>
                 <div className="border border-slate-200 rounded-xl overflow-hidden">
                   <table className="w-full text-left text-xs">
                     <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
                       <tr>
                         <th className="px-3 py-2">#</th>
-                        <th className="px-3 py-2">Installment</th>
-                        <th className="px-3 py-2">Due Date</th>
-                        <th className="px-3 py-2 text-right">Amount</th>
-                        <th className="px-3 py-2 text-right">Paid</th>
-                        <th className="px-3 py-2 text-center">Status</th>
+                        <th className="px-3 py-2">{bi('Installment', 'কিস্তি')}</th>
+                        <th className="px-3 py-2">{bi('Due Date', 'নির্ধারিত তারিখ')}</th>
+                        <th className="px-3 py-2 text-right">{bi('Amount', 'পরিমাণ')}</th>
+                        <th className="px-3 py-2 text-right">{bi('Paid', 'পরিশোধ')}</th>
+                        <th className="px-3 py-2 text-center">{bi('Status', 'অবস্থা')}</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
                       {detailAgreement.schedule.map(row => (
                         <tr key={row.installmentNumber}>
-                          <td className="px-3 py-2 font-mono">{row.installmentNumber}</td>
-                          <td className="px-3 py-2 font-medium">{row.labelEn}</td>
-                          <td className="px-3 py-2 font-mono">{formatDate(row.dueDate, 'en')}</td>
+                          <td className="px-3 py-2 font-mono">{formatNum(row.installmentNumber)}</td>
+                          <td className="px-3 py-2 font-medium">{language === 'bn' ? row.labelBn : row.labelEn}</td>
+                          <td className="px-3 py-2 font-mono">{formatLocalizedDate(row.dueDate)}</td>
                           <td className="px-3 py-2 text-right font-mono-num font-bold">
-                            {formatCurrency(row.amount, lang)}
+                            {formatMoney(row.amount)}
                           </td>
                           <td className="px-3 py-2 text-right font-mono-num text-emerald-700">
-                            {formatCurrency(row.paidAmount, lang)}
+                            {formatMoney(row.paidAmount)}
                           </td>
                           <td className="px-3 py-2 text-center">
                             <span
@@ -1475,7 +1539,7 @@ export const InstallmentsView: React.FC = () => {
                                   : 'bg-amber-100 text-amber-800'
                               }`}
                             >
-                              {row.status}
+                              {statusLabel(row.status)}
                             </span>
                           </td>
                         </tr>
@@ -1489,7 +1553,7 @@ export const InstallmentsView: React.FC = () => {
               <div className="space-y-2">
                 <h4 className="font-bold text-slate-800 flex items-center gap-1.5">
                   <History className="w-4 h-4 text-emerald-600" />
-                  <span>Payment History ({detailPayments.length})</span>
+                  <span>{bi(`Payment History (${detailPayments.length})`, `পেমেন্ট ইতিহাস (${formatNum(detailPayments.length)})`)}</span>
                 </h4>
                 <div className="border border-slate-200 rounded-xl divide-y divide-slate-100">
                   {detailPayments.map(pmt => (
@@ -1501,21 +1565,21 @@ export const InstallmentsView: React.FC = () => {
                               {pmt.receiptNumber}
                             </span>
                             <span className="text-[11px] uppercase px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 font-semibold">
-                              {pmt.paymentMethod}
+                              {paymentLabel(pmt.paymentMethod)}
                             </span>
                             {pmt.status === 'reversed' ? (
                               <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-800">
-                                REVERSED
+                                {bi('REVERSED', 'রিভার্সকৃত')}
                               </span>
                             ) : (
                               <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800">
-                                POSTED
+                                {bi('POSTED', 'জমাকৃত')}
                               </span>
                             )}
                           </div>
                           <div className="text-[11px] text-slate-500 mt-0.5">
-                            Date: {formatDate(pmt.paymentDate, 'en')} · By: {pmt.collectedBy}
-                            {pmt.accountName && ` · Account: ${pmt.accountName}`}
+                            {bi('Date', 'তারিখ')}: {formatLocalizedDate(pmt.paymentDate)} · {bi('By', 'আদায়কারী')}: {pmt.collectedBy}
+                            {pmt.accountName && ` · ${bi('Account', 'অ্যাকাউন্ট')}: ${pmt.accountName}`}
                           </div>
                           {pmt.remarks && (
                             <div className="text-[11px] text-slate-600 italic mt-0.5">
@@ -1524,7 +1588,7 @@ export const InstallmentsView: React.FC = () => {
                           )}
                           {pmt.status === 'reversed' && pmt.reversalReason && (
                             <div className="text-[11px] text-rose-700 mt-0.5">
-                              Reversed reason: {pmt.reversalReason}
+                              {bi('Reversed reason', 'রিভার্সের কারণ')}: {pmt.reversalReason}
                             </div>
                           )}
                         </div>
@@ -1537,7 +1601,7 @@ export const InstallmentsView: React.FC = () => {
                                 : 'text-emerald-700'
                             }`}
                           >
-                            {formatCurrency(pmt.amount, lang)}
+                            {formatMoney(pmt.amount)}
                           </span>
 
                           {pmt.status === 'posted' && (
@@ -1552,7 +1616,7 @@ export const InstallmentsView: React.FC = () => {
                                     activeBranch,
                                   })
                                 }
-                                title="Print Payment Receipt"
+                                title={bi('Print Payment Receipt', 'পেমেন্ট রসিদ প্রিন্ট করুন')}
                                 className="p-1.5 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded border border-slate-200 cursor-pointer"
                               >
                                 <Printer className="w-3.5 h-3.5" />
@@ -1564,11 +1628,11 @@ export const InstallmentsView: React.FC = () => {
                                     setReversingPaymentId(pmt.id);
                                     setReversalReason('');
                                   }}
-                                  title="Reverse / Correct Payment (Immutable Audit)"
+                                  title={bi('Reverse / Correct Payment (Immutable Audit)', 'পেমেন্ট রিভার্স / সংশোধন করুন (অডিট সংরক্ষিত)')}
                                   className="flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded cursor-pointer"
                                 >
                                   <RotateCcw className="w-3 h-3" />
-                                  <span>Reverse</span>
+                                  <span>{bi('Reverse', 'রিভার্স')}</span>
                                 </button>
                               )}
                             </>
@@ -1582,7 +1646,7 @@ export const InstallmentsView: React.FC = () => {
                             type="text"
                             value={reversalReason}
                             onChange={e => setReversalReason(e.target.value)}
-                            placeholder="Reason for reversing this payment (required)..."
+                            placeholder={bi('Reason for reversing this payment (required)...', 'এই পেমেন্ট রিভার্স করার কারণ লিখুন (আবশ্যক)...')}
                             className="flex-1 p-1.5 border border-rose-300 rounded bg-white text-xs"
                           />
                           <div className="flex items-center gap-1.5">
@@ -1591,7 +1655,7 @@ export const InstallmentsView: React.FC = () => {
                               onClick={() => setReversingPaymentId(null)}
                               className="px-2.5 py-1 text-[11px] text-slate-600 hover:bg-white rounded cursor-pointer"
                             >
-                              Cancel
+                              {bi('Cancel', 'বাতিল')}
                             </button>
                             <button
                               type="button"
@@ -1599,7 +1663,7 @@ export const InstallmentsView: React.FC = () => {
                               onClick={() => handleConfirmReverse(pmt.id)}
                               className="px-3 py-1 text-[11px] font-bold text-white bg-rose-600 hover:bg-rose-700 rounded cursor-pointer"
                             >
-                              {isReversing ? 'Reversing...' : 'Confirm Reverse'}
+                              {isReversing ? bi('Reversing...', 'রিভার্স হচ্ছে...') : bi('Confirm Reverse', 'রিভার্স নিশ্চিত করুন')}
                             </button>
                           </div>
                         </div>
@@ -1609,7 +1673,7 @@ export const InstallmentsView: React.FC = () => {
 
                   {detailPayments.length === 0 && (
                     <div className="py-6 text-center text-slate-400 text-xs">
-                      No installment payments collected yet.
+                      {bi('No installment payments collected yet.', 'এখনো কোনো কিস্তির টাকা আদায় হয়নি।')}
                     </div>
                   )}
                 </div>
@@ -1623,7 +1687,7 @@ export const InstallmentsView: React.FC = () => {
                 className="flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-[#0B2A6B] bg-white border border-[#0B2A6B]/30 hover:bg-slate-100 rounded-lg cursor-pointer"
               >
                 <Printer className="w-4 h-4" />
-                <span>Customer Slip Preview / PDF</span>
+                <span>{bi('Customer Slip Preview / PDF', 'গ্রাহক স্লিপ প্রিভিউ / পিডিএফ')}</span>
               </button>
 
               <div className="flex items-center gap-2">
@@ -1638,7 +1702,7 @@ export const InstallmentsView: React.FC = () => {
                     className="flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg cursor-pointer"
                   >
                     <CreditCard className="w-4 h-4" />
-                    <span>Collect Payment</span>
+                    <span>{bi('Collect Payment', 'টাকা আদায়')}</span>
                   </button>
                 )}
                 <button
@@ -1646,7 +1710,7 @@ export const InstallmentsView: React.FC = () => {
                   onClick={() => setDetailAgreementId(null)}
                   className="px-4 py-2 text-xs font-semibold text-slate-700 bg-slate-200 hover:bg-slate-300 rounded-lg cursor-pointer"
                 >
-                  Close
+                  {bi('Close', 'বন্ধ করুন')}
                 </button>
               </div>
             </div>
@@ -1666,10 +1730,13 @@ export const InstallmentsView: React.FC = () => {
                 <CalendarClock className="w-5 h-5 text-[#0B2A6B]" />
                 <div>
                   <h3 className="font-bold text-sm text-slate-900">
-                    Create Installment Agreement (1–6 Months)
+                    {bi('Create Installment Agreement (1–6 Months)', 'কিস্তি চুক্তি তৈরি করুন (১–৬ মাস)')}
                   </h3>
                   <p className="text-[11px] text-slate-500">
-                    Record a new installment sale or attach a schedule to an existing due invoice.
+                    {bi(
+                      'Record a new installment sale or attach a schedule to an existing due invoice.',
+                      'নতুন কিস্তি বিক্রয় রেকর্ড করুন বা পূর্বের বকেয়া চালানে কিস্তির সময়সূচি যুক্ত করুন।'
+                    )}
                   </p>
                 </div>
               </div>
@@ -1698,7 +1765,7 @@ export const InstallmentsView: React.FC = () => {
                   }`}
                 >
                   <ShoppingBag className="w-3.5 h-3.5" />
-                  <span>New Installment Sale</span>
+                  <span>{bi('New Installment Sale', 'নতুন কিস্তি বিক্রয়')}</span>
                 </button>
                 <button
                   type="button"
@@ -1713,7 +1780,12 @@ export const InstallmentsView: React.FC = () => {
                   }`}
                 >
                   <FileText className="w-3.5 h-3.5" />
-                  <span>Existing Due Invoice ({eligibleDueSales.length})</span>
+                  <span>
+                    {bi(
+                      `Existing Due Invoice (${eligibleDueSales.length})`,
+                      `পূর্বের বকেয়া চালান (${formatNum(eligibleDueSales.length)})`
+                    )}
+                  </span>
                 </button>
               </div>
 
@@ -1728,7 +1800,7 @@ export const InstallmentsView: React.FC = () => {
                 <div className="flex items-center justify-between">
                   <label className="font-bold text-slate-800 flex items-center gap-1.5">
                     <Users className="w-3.5 h-3.5 text-[#0B2A6B]" />
-                    <span>Customer *</span>
+                    <span>{bi('Customer *', 'গ্রাহক *')}</span>
                   </label>
                   <button
                     type="button"
@@ -1736,7 +1808,11 @@ export const InstallmentsView: React.FC = () => {
                     className="flex items-center gap-1 text-[11px] font-bold text-[#0B2A6B] hover:underline cursor-pointer"
                   >
                     <UserPlus className="w-3.5 h-3.5" />
-                    <span>{showQuickCustomer ? 'Cancel Quick Add' : '+ Quick Add Customer & KYC'}</span>
+                    <span>
+                      {showQuickCustomer
+                        ? bi('Cancel Quick Add', 'দ্রুত যোগ বাতিল')
+                        : bi('+ Quick Add Customer & KYC', '+ নতুন গ্রাহক ও KYC যোগ')}
+                    </span>
                   </button>
                 </div>
 
@@ -1747,28 +1823,28 @@ export const InstallmentsView: React.FC = () => {
                         type="text"
                         value={qcName}
                         onChange={e => setQcName(e.target.value)}
-                        placeholder="Customer Full Name *"
+                        placeholder={bi('Customer Full Name *', 'গ্রাহকের পূর্ণ নাম *')}
                         className="p-2 border border-slate-200 rounded-lg"
                       />
                       <input
                         type="text"
                         value={qcMobile}
                         onChange={e => setQcMobile(e.target.value)}
-                        placeholder="Mobile Number *"
+                        placeholder={bi('Mobile Number *', 'মোবাইল নম্বর *')}
                         className="p-2 border border-slate-200 rounded-lg font-mono"
                       />
                       <input
                         type="text"
                         value={qcAddress}
                         onChange={e => setQcAddress(e.target.value)}
-                        placeholder="Address (Optional)"
+                        placeholder={bi('Address (Optional)', 'ঠিকানা (ঐচ্ছিক)')}
                         className="p-2 border border-slate-200 rounded-lg"
                       />
                       <input
                         type="text"
                         value={qcNidNumber}
                         onChange={e => setQcNidNumber(e.target.value)}
-                        placeholder="NID Number (Optional)"
+                        placeholder={bi('NID Number (Optional)', 'এনআইডি নম্বর (ঐচ্ছিক)')}
                         className="p-2 border border-slate-200 rounded-lg font-mono"
                       />
                     </div>
@@ -1776,7 +1852,9 @@ export const InstallmentsView: React.FC = () => {
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">
                       <label className="flex items-center gap-1.5 px-2.5 py-1.5 border border-dashed border-slate-300 rounded-lg cursor-pointer hover:bg-slate-50">
                         <ImagePlus className="w-3.5 h-3.5 text-[#0B2A6B]" />
-                        <span className="truncate">{qcPhotoUrl ? 'Photo Attached ✓' : 'Customer Photo (Opt)'}</span>
+                        <span className="truncate">
+                          {qcPhotoUrl ? bi('Photo Attached ✓', 'ছবি সংযুক্ত ✓') : bi('Customer Photo (Opt)', 'গ্রাহকের ছবি (ঐচ্ছিক)')}
+                        </span>
                         <input
                           type="file"
                           accept="image/*"
@@ -1786,7 +1864,9 @@ export const InstallmentsView: React.FC = () => {
                       </label>
                       <label className="flex items-center gap-1.5 px-2.5 py-1.5 border border-dashed border-slate-300 rounded-lg cursor-pointer hover:bg-slate-50">
                         <ImagePlus className="w-3.5 h-3.5 text-[#0B2A6B]" />
-                        <span className="truncate">{qcNidFrontUrl ? 'NID Front ✓' : 'NID Front (Opt)'}</span>
+                        <span className="truncate">
+                          {qcNidFrontUrl ? bi('NID Front ✓', 'এনআইডি সামনের অংশ ✓') : bi('NID Front (Opt)', 'এনআইডি সামনে (ঐচ্ছিক)')}
+                        </span>
                         <input
                           type="file"
                           accept="image/*"
@@ -1796,7 +1876,9 @@ export const InstallmentsView: React.FC = () => {
                       </label>
                       <label className="flex items-center gap-1.5 px-2.5 py-1.5 border border-dashed border-slate-300 rounded-lg cursor-pointer hover:bg-slate-50">
                         <ImagePlus className="w-3.5 h-3.5 text-[#0B2A6B]" />
-                        <span className="truncate">{qcNidBackUrl ? 'NID Back ✓' : 'NID Back (Opt)'}</span>
+                        <span className="truncate">
+                          {qcNidBackUrl ? bi('NID Back ✓', 'এনআইডি পেছনের অংশ ✓') : bi('NID Back (Opt)', 'এনআইডি পেছনে (ঐচ্ছিক)')}
+                        </span>
                         <input
                           type="file"
                           accept="image/*"
@@ -1813,14 +1895,19 @@ export const InstallmentsView: React.FC = () => {
                           checked={qcConsent}
                           onChange={e => setQcConsent(e.target.checked)}
                         />
-                        <span>Customer consented to private KYC verification storage</span>
+                        <span>
+                          {bi(
+                            'Customer consented to private KYC verification storage',
+                            'গ্রাহক ব্যক্তিগত KYC তথ্য সংরক্ষণে সম্মতি দিয়েছেন'
+                          )}
+                        </span>
                       </label>
                       <button
                         type="button"
                         onClick={handleSaveQuickCustomer}
                         className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-lg cursor-pointer"
                       >
-                        Save &amp; Select Customer
+                        {bi('Save & Select Customer', 'সংরক্ষণ ও নির্বাচন করুন')}
                       </button>
                     </div>
                   </div>
@@ -1833,10 +1920,10 @@ export const InstallmentsView: React.FC = () => {
                     }}
                     className="w-full p-2 border border-slate-200 rounded-lg bg-white font-medium"
                   >
-                    <option value="">-- Select Customer --</option>
+                    <option value="">{bi('-- Select Customer --', '-- গ্রাহক নির্বাচন করুন --')}</option>
                     {customers.map(c => (
                       <option key={c.id} value={c.id}>
-                        {c.name} ({c.mobile}) {c.currentDue > 0 ? `· Existing Due ৳${c.currentDue}` : ''}
+                        {c.name} ({c.mobile}) {c.currentDue > 0 ? `· ${bi('Existing Due', 'পূর্বের বকেয়া')} ${formatMoney(c.currentDue)}` : ''}
                       </option>
                     ))}
                   </select>
@@ -1846,17 +1933,17 @@ export const InstallmentsView: React.FC = () => {
               {newMode === 'from_due_sale' ? (
                 <div className="p-3.5 rounded-xl border border-slate-200 space-y-2">
                   <label className="font-bold text-slate-800 block">
-                    Select Unlinked Due Invoice *
+                    {bi('Select Unlinked Due Invoice *', 'অসংযুক্ত বকেয়া চালান নির্বাচন করুন *')}
                   </label>
                   <select
                     value={selectedExistingSaleId}
                     onChange={e => setSelectedExistingSaleId(e.target.value)}
                     className="w-full p-2 border border-slate-200 rounded-lg bg-white"
                   >
-                    <option value="">-- Select Due Invoice --</option>
+                    <option value="">{bi('-- Select Due Invoice --', '-- বকেয়া চালান নির্বাচন করুন --')}</option>
                     {eligibleDueSales.map(s => (
                       <option key={s.id} value={s.id}>
-                        {s.invoiceNumber} · {s.customerName} · Total ৳{s.total} · Paid ৳{s.paid} · Due ৳{s.due}
+                        {s.invoiceNumber} · {s.customerName} · {bi('Total', 'মোট')} {formatMoney(s.total)} · {bi('Paid', 'পরিশোধ')} {formatMoney(s.paid)} · {bi('Due', 'বকেয়া')} {formatMoney(s.due)}
                       </option>
                     ))}
                   </select>
@@ -1865,7 +1952,7 @@ export const InstallmentsView: React.FC = () => {
                 /* Product Picker & Cart Rows */
                 <div className="p-3.5 rounded-xl border border-slate-200 space-y-3">
                   <label className="font-bold text-slate-800 block">
-                    Select Products for Installment Sale *
+                    {bi('Select Products for Installment Sale *', 'কিস্তি বিক্রয়ের জন্য পণ্য নির্বাচন করুন *')}
                   </label>
                   <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
                     <select
@@ -1877,10 +1964,10 @@ export const InstallmentsView: React.FC = () => {
                       }}
                       className="sm:col-span-5 p-2 border border-slate-200 rounded-lg bg-white"
                     >
-                      <option value="">-- Choose Product --</option>
+                      <option value="">{bi('-- Choose Product --', '-- পণ্য বাছাই করুন --')}</option>
                       {activeProducts.map(p => (
                         <option key={p.id} value={p.id}>
-                          {p.name} (৳{p.salePrice} · Stock {getBranchStockForProduct(p.id)})
+                          {p.name} ({formatMoney(p.salePrice)} · {bi('Stock', 'স্টক')} {formatNum(getBranchStockForProduct(p.id))})
                         </option>
                       ))}
                     </select>
@@ -1892,12 +1979,12 @@ export const InstallmentsView: React.FC = () => {
                       className="sm:col-span-4 p-2 border border-slate-200 rounded-lg bg-white disabled:bg-slate-100"
                     >
                       {!selectedPickerProduct?.variants?.length ? (
-                        <option value="">Standard / No Variant</option>
+                        <option value="">{bi('Standard / No Variant', 'স্ট্যান্ডার্ড / ভ্যারিয়েন্ট নেই')}</option>
                       ) : (
                         selectedPickerProduct.variants.map(v => (
                           <option key={v.id} value={v.id}>
-                            {v.color} / {v.size} (৳{v.salePrice ?? selectedPickerProduct.salePrice} · Stock{' '}
-                            {getBranchStockForProduct(selectedPickerProduct.id, v.id)})
+                            {v.color} / {v.size} ({formatMoney(v.salePrice ?? selectedPickerProduct.salePrice)} · {bi('Stock', 'স্টক')}{' '}
+                            {formatNum(getBranchStockForProduct(selectedPickerProduct.id, v.id))})
                           </option>
                         ))
                       )}
@@ -1917,7 +2004,7 @@ export const InstallmentsView: React.FC = () => {
                       disabled={!pickerProductId}
                       className="sm:col-span-2 px-3 py-2 bg-[#0B2A6B] hover:brightness-110 disabled:opacity-40 text-white font-bold rounded-lg cursor-pointer"
                     >
-                      + Add
+                      {bi('+ Add', '+ যোগ করুন')}
                     </button>
                   </div>
 
@@ -1926,11 +2013,11 @@ export const InstallmentsView: React.FC = () => {
                       <table className="w-full text-left text-xs">
                         <thead className="bg-slate-50 border-b border-slate-200">
                           <tr>
-                            <th className="px-2.5 py-1.5">Product</th>
-                            <th className="px-2.5 py-1.5 text-center">Size/Color</th>
-                            <th className="px-2.5 py-1.5 text-center">Qty</th>
-                            <th className="px-2.5 py-1.5 text-right">Price</th>
-                            <th className="px-2.5 py-1.5 text-right">Total</th>
+                            <th className="px-2.5 py-1.5">{bi('Product', 'পণ্য')}</th>
+                            <th className="px-2.5 py-1.5 text-center">{bi('Size/Color', 'সাইজ/রঙ')}</th>
+                            <th className="px-2.5 py-1.5 text-center">{bi('Qty', 'পরিমাণ')}</th>
+                            <th className="px-2.5 py-1.5 text-right">{bi('Price', 'দর')}</th>
+                            <th className="px-2.5 py-1.5 text-right">{bi('Total', 'মোট')}</th>
                             <th className="px-2.5 py-1.5" />
                           </tr>
                         </thead>
@@ -1941,12 +2028,12 @@ export const InstallmentsView: React.FC = () => {
                               <td className="px-2.5 py-1.5 text-center text-slate-600">
                                 {item.size} / {item.color}
                               </td>
-                              <td className="px-2.5 py-1.5 text-center font-mono">{item.quantity}</td>
+                              <td className="px-2.5 py-1.5 text-center font-mono">{formatNum(item.quantity)}</td>
                               <td className="px-2.5 py-1.5 text-right font-mono-num">
-                                ৳{item.unitPrice}
+                                {formatMoney(item.unitPrice)}
                               </td>
                               <td className="px-2.5 py-1.5 text-right font-mono-num font-bold">
-                                ৳{roundMoney(item.unitPrice * item.quantity)}
+                                {formatMoney(roundMoney(item.unitPrice * item.quantity))}
                               </td>
                               <td className="px-2.5 py-1.5 text-right">
                                 <button
@@ -1974,7 +2061,7 @@ export const InstallmentsView: React.FC = () => {
                   <>
                     <div>
                       <label className="block font-semibold text-slate-700 mb-1">
-                        Down Payment (৳)
+                        {bi('Down Payment (৳)', 'ডাউন পেমেন্ট (৳)')}
                       </label>
                       <input
                         type="number"
@@ -1989,7 +2076,7 @@ export const InstallmentsView: React.FC = () => {
                     </div>
                     <div>
                       <label className="block font-semibold text-slate-700 mb-1">
-                        Down Payment Account
+                        {bi('Down Payment Account', 'ডাউন পেমেন্ট অ্যাকাউন্ট')}
                       </label>
                       <div className="flex gap-1">
                         <select
@@ -1997,10 +2084,10 @@ export const InstallmentsView: React.FC = () => {
                           onChange={e => setDownPayMethod(e.target.value as PaymentMethod)}
                           className="w-24 p-2 border border-slate-200 rounded-lg bg-white capitalize"
                         >
-                          <option value="cash">Cash</option>
-                          <option value="bkash">bKash</option>
-                          <option value="nagad">Nagad</option>
-                          <option value="bank">Bank</option>
+                          <option value="cash">{paymentLabel('cash')}</option>
+                          <option value="bkash">{paymentLabel('bkash')}</option>
+                          <option value="nagad">{paymentLabel('nagad')}</option>
+                          <option value="bank">{paymentLabel('bank')}</option>
                         </select>
                         <select
                           value={downAccountId}
@@ -2020,7 +2107,7 @@ export const InstallmentsView: React.FC = () => {
 
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">
-                    Duration (Max 6 Months) *
+                    {bi('Duration (Max 6 Months) *', 'মেয়াদ (সর্বোচ্চ ৬ মাস) *')}
                   </label>
                   <select
                     value={durationMonths}
@@ -2031,7 +2118,7 @@ export const InstallmentsView: React.FC = () => {
                   >
                     {[1, 2, 3, 4, 5, 6].map(m => (
                       <option key={m} value={m}>
-                        {m} Month{m > 1 ? 's' : ''}
+                        {bi(`${m} Month${m > 1 ? 's' : ''}`, `${formatNum(m)} মাস`)}
                       </option>
                     ))}
                   </select>
@@ -2039,7 +2126,7 @@ export const InstallmentsView: React.FC = () => {
 
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">
-                    First Due Date *
+                    {bi('First Due Date *', 'প্রথম কিস্তির তারিখ *')}
                   </label>
                   <input
                     type="date"
@@ -2056,27 +2143,27 @@ export const InstallmentsView: React.FC = () => {
                 <div className="p-3.5 rounded-xl bg-blue-50/70 border border-blue-200 space-y-2.5">
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
                     <div className="bg-white p-2 rounded-lg border border-blue-100">
-                      <span className="text-[10px] text-slate-500 block">Total Purchase</span>
+                      <span className="text-[10px] text-slate-500 block">{bi('Total Purchase', 'মোট ক্রয়মূল্য')}</span>
                       <span className="font-bold font-mono-num text-slate-900">
-                        {formatCurrency(draftTotals.totalPurchase, lang)}
+                        {formatMoney(draftTotals.totalPurchase)}
                       </span>
                     </div>
                     <div className="bg-white p-2 rounded-lg border border-emerald-100">
-                      <span className="text-[10px] text-emerald-700 block">Down Payment</span>
+                      <span className="text-[10px] text-emerald-700 block">{bi('Down Payment', 'ডাউন পেমেন্ট')}</span>
                       <span className="font-bold font-mono-num text-emerald-800">
-                        {formatCurrency(draftTotals.downPaymentAmt, lang)}
+                        {formatMoney(draftTotals.downPaymentAmt)}
                       </span>
                     </div>
                     <div className="bg-white p-2 rounded-lg border border-blue-200">
-                      <span className="text-[10px] text-blue-700 block">Installment Balance</span>
+                      <span className="text-[10px] text-blue-700 block">{bi('Installment Balance', 'কিস্তি ব্যালেন্স')}</span>
                       <span className="font-bold font-mono-num text-blue-950">
-                        {formatCurrency(draftTotals.balance, lang)}
+                        {formatMoney(draftTotals.balance)}
                       </span>
                     </div>
                     <div className="bg-white p-2 rounded-lg border border-purple-200">
-                      <span className="text-[10px] text-purple-700 block">Monthly Installment</span>
+                      <span className="text-[10px] text-purple-700 block">{bi('Monthly Installment', 'মাসিক কিস্তি')}</span>
                       <span className="font-bold font-mono-num text-purple-900">
-                        {formatCurrency(draftTotals.monthlyInstallment, lang)}
+                        {formatMoney(draftTotals.monthlyInstallment)}
                       </span>
                     </div>
                   </div>
@@ -2087,10 +2174,12 @@ export const InstallmentsView: React.FC = () => {
                         key={row.installmentNumber}
                         className="bg-white border border-blue-100 rounded-lg p-1.5 text-center"
                       >
-                        <div className="text-[10px] font-bold text-[#0B2A6B]">{row.labelEn}</div>
-                        <div className="text-[10px] text-slate-500">{formatDate(row.dueDate, 'en')}</div>
+                        <div className="text-[10px] font-bold text-[#0B2A6B]">
+                          {language === 'bn' ? row.labelBn : row.labelEn}
+                        </div>
+                        <div className="text-[10px] text-slate-500">{formatLocalizedDate(row.dueDate)}</div>
                         <div className="font-bold font-mono-num text-slate-900 mt-0.5">
-                          ৳{row.amount}
+                          {formatMoney(row.amount)}
                         </div>
                       </div>
                     ))}
@@ -2099,12 +2188,12 @@ export const InstallmentsView: React.FC = () => {
               )}
 
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">Agreement Notes</label>
+                <label className="block font-semibold text-slate-700 mb-1">{bi('Agreement Notes', 'চুক্তির মন্তব্য')}</label>
                 <input
                   type="text"
                   value={agreementNote}
                   onChange={e => setAgreementNote(e.target.value)}
-                  placeholder="Optional guarantor or special notes..."
+                  placeholder={bi('Optional guarantor or special notes...', 'জামিনদার বা বিশেষ কোনো নোট (ঐচ্ছিক)...')}
                   className="w-full p-2 border border-slate-200 rounded-lg"
                 />
               </div>
@@ -2116,7 +2205,7 @@ export const InstallmentsView: React.FC = () => {
                 onClick={() => setIsNewModalOpen(false)}
                 className="px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-200 rounded-lg cursor-pointer"
               >
-                Cancel
+                {bi('Cancel', 'বাতিল')}
               </button>
               <button
                 type="submit"
@@ -2124,8 +2213,8 @@ export const InstallmentsView: React.FC = () => {
                 className="px-5 py-2 text-xs font-bold text-white bg-[#0B2A6B] hover:brightness-110 disabled:opacity-50 rounded-lg shadow-xs cursor-pointer"
               >
                 {isCreatingAgreement
-                  ? 'Saving Agreement...'
-                  : 'Create Agreement & Open Slip'}
+                  ? bi('Saving Agreement...', 'চুক্তি সংরক্ষণ হচ্ছে...')
+                  : bi('Create Agreement & Open Slip', 'চুক্তি তৈরি ও স্লিপ দেখুন')}
               </button>
             </div>
           </form>

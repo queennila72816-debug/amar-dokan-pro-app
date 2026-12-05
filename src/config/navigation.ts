@@ -39,6 +39,29 @@ export function getNavItemById(id: string): NavItemConfig | undefined {
   return NAV_ITEMS.find(item => item.id === id);
 }
 
+export function getNavLabel(
+  item: NavItemConfig | undefined,
+  t: (key: string, params?: { defaultValue?: string }) => string
+): string {
+  if (!item) return '';
+  return t(`nav.${item.id}.label`, { defaultValue: item.label });
+}
+
+export function getNavShortLabel(
+  item: NavItemConfig | undefined,
+  t: (key: string, params?: { defaultValue?: string }) => string
+): string {
+  if (!item) return '';
+  return t(`nav.${item.id}.short`, { defaultValue: item.shortLabel });
+}
+
+export function getNavGroupLabel(
+  group: string,
+  t: (key: string, params?: { defaultValue?: string }) => string
+): string {
+  return t(`nav.group.${group}`, { defaultValue: group });
+}
+
 /**
  * Selects up to 4 thumb-friendly primary destinations for the Mobile Bottom Navigation Bar,
  * strictly respecting the current user's RBAC permissions.

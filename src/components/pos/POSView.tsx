@@ -13,7 +13,7 @@ import {
   InstallmentAgreement,
   InstallmentDurationMonths,
 } from '../../types';
-import { formatCurrency, toBnNumber } from '../../utils/formatters';
+import { useTranslation } from '../../i18n/LanguageContext';
 import { InvoiceModal } from './InvoiceModal';
 import { SearchableCombobox, ComboboxOption } from '../common/SearchableCombobox';
 import { ProductThumbnail } from '../common/ProductThumbnail';
@@ -111,8 +111,7 @@ export const POSView: React.FC = () => {
     reloadBelowFloorApprovals,
   } = useApp();
   const feedback = useActionFeedback();
-  const isBn = false;
-  const lang = settings.language;
+  const { language, bi, formatMoney, formatNum, paymentLabel } = useTranslation();
 
   // Active products only (excluding soft-deleted)
   const activeProducts = useMemo(() => {
@@ -150,19 +149,19 @@ export const POSView: React.FC = () => {
   const customerOptions = useMemo<ComboboxOption[]>(() => {
     const walkIn: ComboboxOption = {
       id: '',
-      label: 'Walk-in Customer (Cash)',
-      sublabel: 'Default retail cash counter',
-      searchText: 'walk in cash default retail',
+      label: bi('Walk-in Customer (Cash)', 'সাধারণ গ্রাহক (নগদ)'),
+      sublabel: bi('Default retail cash counter', 'ডিফল্ট খুচরা নগদ কাউন্টার'),
+      searchText: 'walk in cash default retail সাধারণ গ্রাহক নগদ',
     };
     const list = customers.map(c => ({
       id: c.id,
       label: c.name,
-      sublabel: [c.mobile, c.address].filter(Boolean).join(' · ') || 'Registered customer',
-      badge: c.currentDue > 0 ? `Due: ৳${c.currentDue}` : undefined,
+      sublabel: [c.mobile, c.address].filter(Boolean).join(' · ') || bi('Registered customer', 'নিবন্ধিত গ্রাহক'),
+      badge: c.currentDue > 0 ? `${bi('Due', 'বকেয়া')}: ${formatMoney(c.currentDue)}` : undefined,
       searchText: `${c.name} ${c.mobile || ''} ${c.address || ''}`,
     }));
     return [walkIn, ...list];
-  }, [customers]);
+  }, [customers, bi, formatMoney]);
 
   // Bill & Payment
   const [orderDiscount, setOrderDiscount] = useState<number>(0);
@@ -218,9 +217,9 @@ export const POSView: React.FC = () => {
   const showPosNotice = (tone: 'success' | 'warning' | 'error', text: string) => {
     setPosNotice({ tone, text });
     if (tone === 'warning') {
-      feedback.showWarning('POS Notice', text, 'pos_inline_notice');
+      feedback.showWarning(bi('POS Notice', 'POS সতর্কতা'), text, 'pos_inline_notice');
     } else if (tone === 'error') {
-      feedback.showError('POS Error', text, { id: 'pos_inline_notice' });
+      feedback.showError(bi('POS Error', 'POS ত্রুটি'), text, { id: 'pos_inline_notice' });
     }
     if (noticeTimerRef.current !== null) {
       window.clearTimeout(noticeTimerRef.current);
@@ -355,7 +354,10 @@ export const POSView: React.FC = () => {
 
     const newQty = existingIdx > -1 ? comboCart[existingIdx].quantity + 1 : 1;
     if (offer.maxUsageLimit && offer.usageCount + newQty > offer.maxUsageLimit) {
-      const msg = `Usage limit reached for "${offer.name}" (max ${offer.maxUsageLimit}).`;
+      const msg = bi(
+        `Usage limit reached for "${offer.name}" (max ${offer.maxUsageLimit}).`,
+        `"${offer.name}"-এর ব্যবহারের সীমা শেষ (সর্বোচ্চ ${formatNum(offer.maxUsageLimit)})।`
+      );
       showPosNotice('warning', msg);
       return { ok: false, message: msg };
     }
@@ -363,7 +365,9 @@ export const POSView: React.FC = () => {
     const combinedItems = [...cart, ...buildAllocatedComboSaleItems(nextComboCart)];
     const validation = comboOfferService.validateAggregateCartStock(combinedItems, activeProducts, activeBranchId);
     if (!validation.valid) {
-      const msg = validation.errors[0] || `Insufficient stock for combo "${offer.name}".`;
+      const msg =
+        validation.errors[0] ||
+        bi(`Insufficient stock for combo "${offer.name}".`, `কম্বো "${offer.name}"-এর পর্যাপ্ত স্টক নেই।`);
       showPosNotice('warning', msg);
       speakVoiceEvent('stock_out');
       return { ok: false, message: msg };
@@ -371,7 +375,10 @@ export const POSView: React.FC = () => {
 
     pendingClientTxIdRef.current = null;
     setComboCart(nextComboCart);
-    const msg = `Added combo "${offer.name}" (Qty: ${newQty})`;
+    const msg = bi(
+      `Added combo "${offer.name}" (Qty: ${newQty})`,
+      `কম্বো "${offer.name}" কার্টে যোগ হয়েছে (পরিমাণ: ${formatNum(newQty)})`
+    );
     showPosNotice('success', msg);
     speakVoiceEvent('product_added');
     return { ok: true, message: msg };
@@ -387,7 +394,13 @@ export const POSView: React.FC = () => {
     const target = comboCart.find(c => c.instanceId === instanceId);
     if (!target) return;
     if (target.offer.maxUsageLimit && target.offer.usageCount + newQty > target.offer.maxUsageLimit) {
-      showPosNotice('warning', `Max usage limit (${target.offer.maxUsageLimit}) reached for "${target.offer.name}".`);
+      showPosNotice(
+        'warning',
+        bi(
+          `Max usage limit (${target.offer.maxUsageLimit}) reached for "${target.offer.name}".`,
+          `"${target.offer.name}"-এর সর্বোচ্চ সীমা (${formatNum(target.offer.maxUsageLimit)}) পূর্ণ হয়েছে।`
+        )
+      );
       return;
     }
 
@@ -397,7 +410,10 @@ export const POSView: React.FC = () => {
     const combinedItems = [...cart, ...buildAllocatedComboSaleItems(nextComboCart)];
     const validation = comboOfferService.validateAggregateCartStock(combinedItems, activeProducts, activeBranchId);
     if (!validation.valid) {
-      showPosNotice('warning', validation.errors[0] || 'Insufficient stock to increase combo quantity.');
+      showPosNotice(
+        'warning',
+        validation.errors[0] || bi('Insufficient stock to increase combo quantity.', 'কম্বোর পরিমাণ বাড়াতে পর্যাপ্ত স্টক নেই।')
+      );
       return;
     }
 
@@ -422,7 +438,7 @@ export const POSView: React.FC = () => {
     const label = `${product.name}${variant ? ` (${[variant.color, variant.size].filter(Boolean).join(' / ')})` : ''}`;
 
     if (availableStock <= 0) {
-      const msg = `${label} is currently out of stock!`;
+      const msg = bi(`${label} is currently out of stock!`, `${label} বর্তমানে স্টকে নেই!`);
       showPosNotice('warning', msg);
       speakVoiceEvent('stock_out');
       return { ok: false, message: msg };
@@ -494,7 +510,12 @@ export const POSView: React.FC = () => {
       activeBranchId
     );
     if (!aggregateCheck.valid) {
-      const msg = aggregateCheck.errors[0] || `Only ${availableStock} ${product.unit} available for ${label}!`;
+      const msg =
+        aggregateCheck.errors[0] ||
+        bi(
+          `Only ${availableStock} ${product.unit} available for ${label}!`,
+          `${label}-এর মাত্র ${formatNum(availableStock)} ${product.unit} স্টকে আছে!`
+        );
       showPosNotice('warning', msg);
       speakVoiceEvent('stock_out');
       return { ok: false, message: msg };
@@ -507,7 +528,10 @@ export const POSView: React.FC = () => {
     setCart(candidateRegular);
 
     setVariantProduct(null);
-    const msg = `Added ${label} (Qty: ${nextQty})`;
+    const msg = bi(
+      `Added ${label} (Qty: ${nextQty})`,
+      `${label} যোগ হয়েছে (পরিমাণ: ${formatNum(nextQty)})`
+    );
     showPosNotice('success', msg);
     const lowThreshold = variant?.minStockAlert ?? product.minStockAlert ?? 5;
     const remainingAfterAdd = Math.max(0, availableStock - nextQty);
@@ -521,7 +545,10 @@ export const POSView: React.FC = () => {
 
   const applyScannedMatchToPos = (match: ScannedProductMatch): { ok: boolean; message: string } => {
     if (!match.found || !match.product) {
-      const msg = `Product Not Found: No active product matched "${match.rawCode}".`;
+      const msg = bi(
+        `Product Not Found: No active product matched "${match.rawCode}".`,
+        `পণ্য পাওয়া যায়নি: "${match.rawCode}" কোডের সাথে কোনো সক্রিয় পণ্য মেলেনি।`
+      );
       showPosNotice('error', msg);
       return { ok: false, message: msg };
     }
@@ -530,7 +557,10 @@ export const POSView: React.FC = () => {
       setVariantModalColorFilter('all');
       setVariantProduct(match.product);
       setIsScannerModalOpen(false);
-      const msg = `Select color/size variant for ${match.product.name}.`;
+      const msg = bi(
+        `Select color/size variant for ${match.product.name}.`,
+        `${match.product.name}-এর রঙ/সাইজ ভ্যারিয়েন্ট নির্বাচন করুন।`
+      );
       showPosNotice('warning', msg);
       return { ok: true, message: msg };
     }
@@ -625,7 +655,10 @@ export const POSView: React.FC = () => {
       activeBranchId
     );
     if (!aggregateCheck.valid) {
-      showPosNotice('warning', aggregateCheck.errors[0] || `Insufficient stock for ${item.productName}!`);
+      showPosNotice(
+        'warning',
+        aggregateCheck.errors[0] || bi(`Insufficient stock for ${item.productName}!`, `${item.productName}-এর পর্যাপ্ত স্টক নেই!`)
+      );
       return;
     }
 
@@ -675,7 +708,7 @@ export const POSView: React.FC = () => {
     setApprovedAdminName(null);
     setApprovedToken(null);
     setAdminAuthError(null);
-    showPosNotice('success', 'Selling prices adjusted to minimum safe floor.');
+    showPosNotice('success', bi('Selling prices adjusted to minimum safe floor.', 'বিক্রয়মূল্য সর্বনিম্ন নিরাপদ সীমায় সমন্বয় করা হয়েছে।'));
   };
 
   // Remove Item
@@ -859,18 +892,27 @@ export const POSView: React.FC = () => {
   ) => {
     if (isSubmittingSale || inFlightSubmitRef.current) return;
     if (!hasAnyCartItems) {
-      showPosNotice('warning', 'Cart is empty!');
+      showPosNotice('warning', bi('Cart is empty!', 'কার্ট খালি!'));
       return;
     }
 
     if (dueAmount > 0 && !selectedCustomerId) {
-      showPosNotice('warning', 'Customer selection required for due/credit sales!');
+      showPosNotice(
+        'warning',
+        bi('Customer selection required for due/credit sales!', 'বাকি/ক্রেডিট বিক্রয়ের জন্য গ্রাহক নির্বাচন আবশ্যক!')
+      );
       speakVoiceEvent('customer_required');
       return;
     }
 
     if (!isOnline && isSupabaseConfigured && settings.offlineSalesEnabled === false) {
-      showPosNotice('error', 'Offline POS sales are disabled by Administrator in Settings.');
+      showPosNotice(
+        'error',
+        bi(
+          'Offline POS sales are disabled by Administrator in Settings.',
+          'অ্যাডমিন সেটিংসে অফলাইন POS বিক্রয় বন্ধ রাখা হয়েছে।'
+        )
+      );
       return;
     }
 
@@ -882,7 +924,11 @@ export const POSView: React.FC = () => {
       activeBranchId
     );
     if (!stockValidation.valid) {
-      showPosNotice('error', stockValidation.errors[0] || 'Insufficient stock for one or more items in cart.');
+      showPosNotice(
+        'error',
+        stockValidation.errors[0] ||
+          bi('Insufficient stock for one or more items in cart.', 'কার্টের এক বা একাধিক পণ্যের পর্যাপ্ত স্টক নেই।')
+      );
       speakVoiceEvent('stock_out');
       return;
     }
@@ -1122,7 +1168,13 @@ export const POSView: React.FC = () => {
             notes: notes.trim() || undefined,
           });
         } catch (instErr: any) {
-          showPosNotice('warning', `Sale saved, but installment plan creation failed: ${instErr?.message || 'Error'}`);
+          showPosNotice(
+            'warning',
+            bi(
+              `Sale saved, but installment plan creation failed: ${instErr?.message || 'Error'}`,
+              `বিক্রয় সংরক্ষিত হয়েছে, তবে কিস্তি পরিকল্পনা তৈরি ব্যর্থ: ${instErr?.message || 'ত্রুটি'}`
+            )
+          );
         }
       }
 
@@ -1156,9 +1208,9 @@ export const POSView: React.FC = () => {
       feedback.dismiss('pos_inline_notice');
       speakVoiceEvent('sale_success', { followUpEvent: 'invoice_created' });
     } catch (err: any) {
-      const errMsg = err?.message || 'Database transaction error';
-      setPosNotice({ tone: 'error', text: `Sale checkout failed: ${errMsg}` });
-      feedback.showError('Sale checkout failed', errMsg, {
+      const errMsg = err?.message || bi('Database transaction error', 'ডাটাবেজ লেনদেনে ত্রুটি');
+      setPosNotice({ tone: 'error', text: `${bi('Sale checkout failed', 'বিক্রয় সম্পন্ন ব্যর্থ')}: ${errMsg}` });
+      feedback.showError(bi('Sale checkout failed', 'বিক্রয় সম্পন্ন ব্যর্থ'), errMsg, {
         id: 'pos_checkout',
         onRetry: () => {
           void handleCompleteSale(adminNameOverride, overrideToken, overrideReason);
@@ -1174,16 +1226,16 @@ export const POSView: React.FC = () => {
   const handleQuickAddCustomer = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newCustName.trim()) {
-      feedback.showWarning('Invalid Input', 'Please enter customer name.');
+      feedback.showWarning(bi('Invalid Input', 'অবৈধ তথ্য'), bi('Please enter customer name.', 'গ্রাহকের নাম লিখুন।'));
       return;
     }
 
     const res = await feedback.runAction({
       actionKey: 'pos_quick_add_customer',
-      loadingTitle: 'Adding customer...',
-      successTitle: 'Customer added!',
-      successMessage: created => `${created.name} selected for checkout`,
-      errorTitle: 'Failed to add customer',
+      loadingTitle: bi('Adding customer...', 'গ্রাহক যোগ করা হচ্ছে...'),
+      successTitle: bi('Customer added!', 'গ্রাহক যোগ হয়েছে!'),
+      successMessage: created => bi(`${created.name} selected for checkout`, `চেকআউটের জন্য ${created.name} নির্বাচিত`),
+      errorTitle: bi('Failed to add customer', 'গ্রাহক যোগ করা যায়নি'),
       fn: async () => {
         const created = await addCustomer({
           name: newCustName.trim(),
@@ -1200,7 +1252,7 @@ export const POSView: React.FC = () => {
       },
     });
     if (!res.ok && res.error) {
-      setPosNotice({ tone: 'error', text: `Failed to add customer: ${res.error}` });
+      setPosNotice({ tone: 'error', text: `${bi('Failed to add customer', 'গ্রাহক যোগ ব্যর্থ')}: ${res.error}` });
     }
   };
 
@@ -1218,7 +1270,7 @@ export const POSView: React.FC = () => {
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder={'Search by name, SKU or brand...'}
+                placeholder={bi('Search by name, SKU or brand...', 'নাম, SKU বা ব্র্যান্ড দিয়ে খুঁজুন...')}
                 className="w-full pl-9 pr-8 py-2 text-xs rounded-lg border border-slate-200 bg-white focus:outline-none focus:ring-1 focus:ring-emerald-500"
               />
               {searchQuery && (
@@ -1249,25 +1301,25 @@ export const POSView: React.FC = () => {
                       emitHidScan(val);
                     }
                   }}
-                  placeholder={'Scan USB / enter barcode or QR...'}
+                  placeholder={bi('Scan USB / enter barcode or QR...', 'USB স্ক্যান বা বারকোড / QR লিখুন...')}
                   className="w-full pl-9 pr-14 py-2 text-xs rounded-lg border border-slate-200 bg-white focus:outline-none focus:ring-1 focus:ring-emerald-500 font-mono"
                 />
                 <button
                   type="submit"
                   className="absolute right-1 top-1 bottom-1 px-2.5 bg-slate-800 text-white text-[10px] font-semibold rounded-md hover:bg-slate-900 transition-colors cursor-pointer"
                 >
-                  {'Add'}
+                  {bi('Add', 'যোগ')}
                 </button>
               </form>
               <button
                 type="button"
                 onClick={() => setIsScannerModalOpen(true)}
                 className="group inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#087F8C] hover:bg-[#066974] text-white text-xs font-bold shadow-xs transition-colors shrink-0 cursor-pointer"
-                title="Open Camera & USB Scanner Modal"
+                title={bi('Open Camera & USB Scanner Modal', 'ক্যামেরা ও USB স্ক্যানার খুলুন')}
               >
                 <Module2DIcon moduleId="scanner" size={18} />
-                <span className="sm:hidden">Scanner</span>
-                <span className="hidden sm:inline">Scan Product</span>
+                <span className="sm:hidden">{bi('Scanner', 'স্ক্যানার')}</span>
+                <span className="hidden sm:inline">{bi('Scan Product', 'পণ্য স্ক্যান')}</span>
               </button>
             </div>
           </div>
@@ -1314,7 +1366,7 @@ export const POSView: React.FC = () => {
                   : 'bg-white text-slate-700 border-slate-200 hover:bg-emerald-50 hover:border-emerald-300 hover:text-emerald-700'
               }`}
             >
-              {'All Items'} ({activeProducts.length})
+              {bi('All Items', 'সব পণ্য')} ({formatNum(activeProducts.length)})
             </button>
 
             <button
@@ -1327,7 +1379,7 @@ export const POSView: React.FC = () => {
               }`}
             >
               <Module2DIcon moduleId="combos" size={18} />
-              <span>Combo Offers ({posComboOffers.length})</span>
+              <span>{bi('Combo Offers', 'কম্বো অফার')} ({formatNum(posComboOffers.length)})</span>
             </button>
 
             {allCategories.map(cat => {
@@ -1346,7 +1398,7 @@ export const POSView: React.FC = () => {
                       : 'bg-white text-slate-700 border-slate-200 hover:bg-emerald-50 hover:border-emerald-300 hover:text-emerald-700'
                   }`}
                 >
-                  {cat} ({count})
+                  {cat} ({formatNum(count)})
                 </button>
               );
             })}
@@ -1385,7 +1437,7 @@ export const POSView: React.FC = () => {
                   >
                     {inComboCartQty > 0 && (
                       <span className="absolute -top-1.5 -right-1.5 z-10 bg-emerald-600 text-white font-bold text-[10px] w-5 h-5 rounded-full flex items-center justify-center shadow-xs">
-                        {inComboCartQty}
+                        {formatNum(inComboCartQty)}
                       </span>
                     )}
 
@@ -1403,7 +1455,7 @@ export const POSView: React.FC = () => {
                         <div className="flex-1 min-w-0">
                           <div className="flex items-center justify-between gap-1.5 flex-wrap">
                             <span className="text-[10px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded">
-                              {offer.comboCategory || 'Combo Bundle'}
+                              {offer.comboCategory || bi('Combo Bundle', 'কম্বো বান্ডেল')}
                             </span>
                             <span
                               className={`text-[10px] font-semibold px-1.5 py-0.5 rounded ${
@@ -1412,7 +1464,9 @@ export const POSView: React.FC = () => {
                                   : 'bg-rose-100 text-rose-700'
                               }`}
                             >
-                              {fulfillment.canFulfill ? `Max ${fulfillment.maxCombos}` : 'Out of Stock'}
+                              {fulfillment.canFulfill
+                                ? `${bi('Max', 'সর্বোচ্চ')} ${formatNum(fulfillment.maxCombos)}`
+                                : bi('Out of Stock', 'স্টক শেষ')}
                             </span>
                           </div>
                           <h4 className="text-xs font-bold text-slate-900 mt-1 line-clamp-1">
@@ -1420,7 +1474,7 @@ export const POSView: React.FC = () => {
                           </h4>
                           <p className="text-[10px] text-slate-500 line-clamp-2 mt-0.5">
                             {offer.items
-                              .map(it => `${it.quantity}× ${it.productName}${it.variantDetails ? ` (${it.variantDetails})` : ''}`)
+                              .map(it => `${formatNum(it.quantity)}× ${it.productName}${it.variantDetails ? ` (${it.variantDetails})` : ''}`)
                               .join(' + ')}
                           </p>
                         </div>
@@ -1430,16 +1484,16 @@ export const POSView: React.FC = () => {
                     <div className="mt-2.5 pt-2 border-t border-slate-100 flex items-center justify-between gap-2">
                       <div className="flex items-baseline gap-1.5 flex-wrap">
                         <span className="text-sm font-bold text-emerald-700 font-mono-num">
-                          {formatCurrency(offer.finalComboPrice, lang)}
+                          {formatMoney(offer.finalComboPrice)}
                         </span>
                         {savings > 0 && (
                           <span className="text-[10px] text-slate-400 line-through font-mono-num">
-                            {formatCurrency(offer.regularTotalPrice, lang)}
+                            {formatMoney(offer.regularTotalPrice)}
                           </span>
                         )}
                         {discountPct > 0 && (
                           <span className="text-[10px] font-semibold text-emerald-700 bg-emerald-50 px-1 py-0.5 rounded font-mono-num">
-                            -{discountPct}%
+                            -{formatNum(discountPct)}%
                           </span>
                         )}
                       </div>
@@ -1454,7 +1508,7 @@ export const POSView: React.FC = () => {
                         }`}
                       >
                         <Plus className="w-3 h-3" />
-                        <span>Add Combo</span>
+                        <span>{bi('Add Combo', 'কম্বো যোগ')}</span>
                       </button>
                     </div>
                   </div>
@@ -1464,7 +1518,7 @@ export const POSView: React.FC = () => {
               {posComboOffers.length === 0 && (
                 <div className="col-span-full py-12 text-center text-slate-400 text-xs flex flex-col items-center gap-2">
                   <Package className="w-8 h-8 text-slate-300" />
-                  <span>No active combo offers available for this branch.</span>
+                  <span>{bi('No active combo offers available for this branch.', 'এই শাখার জন্য কোনো সক্রিয় কম্বো অফার নেই।')}</span>
                 </div>
               )}
             </>
@@ -1500,7 +1554,7 @@ export const POSView: React.FC = () => {
                     {/* In Cart Indicator Badge */}
                     {inCartQty > 0 && (
                       <span className="absolute -top-1.5 -right-1.5 z-10 bg-emerald-600 text-white font-bold text-[10px] w-5 h-5 rounded-full flex items-center justify-center shadow-xs">
-                        {inCartQty}
+                        {formatNum(inCartQty)}
                       </span>
                     )}
 
@@ -1518,7 +1572,7 @@ export const POSView: React.FC = () => {
                             </span>
                             {product.hasVariants ? (
                               <span className="text-[9px] font-semibold text-blue-700 bg-blue-50 px-1 py-0.5 rounded shrink-0">
-                                {'Variants'}
+                                {bi('Variants', 'ভ্যারিয়েন্ট')}
                               </span>
                             ) : (
                               <span
@@ -1531,8 +1585,8 @@ export const POSView: React.FC = () => {
                                 }`}
                               >
                                 {isOutOfStock
-                                  ? ('Out')
-                                  : `${'Stock:'} ${toBnNumber(product.currentStock)}`}
+                                  ? bi('Out', 'স্টক শেষ')
+                                  : `${bi('Stock:', 'স্টক:')} ${formatNum(product.currentStock)}`}
                               </span>
                             )}
                           </div>
@@ -1546,7 +1600,7 @@ export const POSView: React.FC = () => {
                     <div className="mt-2 pt-2 border-t border-slate-100 flex items-center justify-between">
                       <div>
                         <span className="text-xs sm:text-sm font-bold text-emerald-700 font-mono-num block">
-                          {formatCurrency(product.salePrice, lang)}
+                          {formatMoney(product.salePrice)}
                         </span>
                       </div>
 
@@ -1558,7 +1612,7 @@ export const POSView: React.FC = () => {
                             ? 'bg-slate-100 text-slate-400'
                             : 'bg-emerald-600 text-white hover:bg-emerald-700 shadow-xs'
                         }`}
-                        title="Add to cart"
+                        title={bi('Add to cart', 'কার্টে যোগ করুন')}
                       >
                         <Plus className="w-3.5 h-3.5" />
                       </button>
@@ -1569,7 +1623,7 @@ export const POSView: React.FC = () => {
 
               {filteredProducts.length === 0 && (
                 <div className="col-span-full py-12 text-center text-slate-400 text-xs">
-                  {'No products match your search.'}
+                  {bi('No products match your search.', 'আপনার খোঁজার সাথে কোনো পণ্য মেলেনি।')}
                 </div>
               )}
             </>
@@ -1585,7 +1639,7 @@ export const POSView: React.FC = () => {
             <div className="flex items-center gap-2">
               <ShoppingCart className="w-4 h-4 text-[#087F8C]" />
               <h3 className="text-sm font-bold text-slate-900">
-                {'Active Cart'} ({toBnNumber(cart.length + comboCart.length)})
+                {bi('Active Cart', 'সক্রিয় কার্ট')} ({formatNum(cart.length + comboCart.length)})
               </h3>
             </div>
             {hasAnyCartItems && (
@@ -1594,7 +1648,7 @@ export const POSView: React.FC = () => {
                 onClick={clearCart}
                 className="text-[11px] font-medium text-[#F06464] hover:brightness-110 transition-colors cursor-pointer"
               >
-                {'Clear'}
+                {bi('Clear', 'খালি করুন')}
               </button>
             )}
           </div>
@@ -1603,19 +1657,19 @@ export const POSView: React.FC = () => {
           <div className="flex items-center gap-1.5">
             <div className="flex-1 min-w-0">
               <SearchableCombobox
-                ariaLabel="Select Customer"
+                ariaLabel={bi('Select Customer', 'গ্রাহক নির্বাচন করুন')}
                 options={customerOptions}
                 value={selectedCustomerId}
                 onChange={setSelectedCustomerId}
-                placeholder="Search customer by name or mobile..."
-                emptyMessage="No matching customers found"
+                placeholder={bi('Search customer by name or mobile...', 'নাম বা মোবাইল দিয়ে গ্রাহক খুঁজুন...')}
+                emptyMessage={bi('No matching customers found', 'কোনো গ্রাহক পাওয়া যায়নি')}
                 size="sm"
               />
             </div>
             <button
               onClick={() => setShowAddCustomerModal(true)}
               className="p-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-[8px] border border-slate-200 transition-colors cursor-pointer shrink-0"
-              title={'Add new customer'}
+              title={bi('Add new customer', 'নতুন গ্রাহক যোগ করুন')}
             >
               <UserPlus className="w-4 h-4" />
             </button>
@@ -1624,8 +1678,8 @@ export const POSView: React.FC = () => {
           {/* Customer Due Alert if customer has past due */}
           {selectedCustomer && selectedCustomer.currentDue > 0 && (
             <div className="text-[11px] bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1 text-amber-800 flex items-center justify-between">
-              <span>{'Previous Due:'}</span>
-              <span className="font-bold font-mono-num">{formatCurrency(selectedCustomer.currentDue, lang)}</span>
+              <span>{bi('Previous Due:', 'পূর্বের বকেয়া:')}</span>
+              <span className="font-bold font-mono-num">{formatMoney(selectedCustomer.currentDue)}</span>
             </div>
           )}
         </div>
@@ -1642,18 +1696,18 @@ export const POSView: React.FC = () => {
                 <Gift className="w-4 h-4 text-purple-600 shrink-0" />
                 <div className="truncate">
                   <span className="font-bold text-purple-900 block truncate">{applied.offerName}</span>
-                  <span className="text-[10px] text-purple-700">Applied Bundle Discount</span>
+                  <span className="text-[10px] text-purple-700">{bi('Applied Bundle Discount', 'বান্ডেল ছাড় প্রযোজ্য')}</span>
                 </div>
               </div>
               <div className="flex items-center gap-2 shrink-0">
                 <span className="font-bold text-purple-800 bg-purple-100 px-2 py-0.5 rounded text-xs font-mono">
-                  -৳{applied.discountAmount}
+                  -{formatMoney(applied.discountAmount)}
                 </span>
                 <button
                   type="button"
                   onClick={() => handleRemoveComboOffer(applied.offerId)}
                   className="text-purple-400 hover:text-rose-600 p-1 rounded hover:bg-purple-100 transition-colors"
-                  title="Remove combo offer"
+                  title={bi('Remove combo offer', 'কম্বো অফার সরান')}
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>
@@ -1678,7 +1732,11 @@ export const POSView: React.FC = () => {
                     {det.isPartialMatch ? (
                       <span>{det.description}</span>
                     ) : (
-                      <>Save <strong className="font-mono">৳{det.discountAmount}</strong> with this bundle!</>
+                      <>
+                        {bi('Save', 'সাশ্রয়')}{' '}
+                        <strong className="font-mono">{formatMoney(det.discountAmount)}</strong>{' '}
+                        {bi('with this bundle!', 'এই বান্ডেলে!')}
+                      </>
                     )}
                   </p>
                 </div>
@@ -1689,7 +1747,7 @@ export const POSView: React.FC = () => {
                     className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-lg text-xs shrink-0 shadow-xs transition-colors flex items-center gap-1"
                   >
                     <Gift className="w-3.5 h-3.5" />
-                    <span>Apply Offer</span>
+                    <span>{bi('Apply Offer', 'অফার প্রয়োগ')}</span>
                   </button>
                 )}
               </div>
@@ -1719,17 +1777,17 @@ export const POSView: React.FC = () => {
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-1.5">
                       <span className="text-[9px] font-bold uppercase px-1 py-0.5 rounded bg-emerald-600 text-white shrink-0">
-                        Combo
+                        {bi('Combo', 'কম্বো')}
                       </span>
                       <h5 className="font-bold text-slate-900 truncate leading-tight">
                         {entry.offer.name}
                       </h5>
                     </div>
                     <div className="text-[10px] text-slate-600 flex items-center gap-2 mt-0.5 flex-wrap">
-                      <span className="font-mono-num">@{formatCurrency(entry.offer.finalComboPrice, lang)}</span>
+                      <span className="font-mono-num">@{formatMoney(entry.offer.finalComboPrice)}</span>
                       {savings > 0 && (
                         <span className="text-emerald-700 font-semibold font-mono-num">
-                          Save {formatCurrency(savings, lang)}
+                          {bi('Save', 'সাশ্রয়')} {formatMoney(savings)}
                         </span>
                       )}
                       <button
@@ -1737,7 +1795,7 @@ export const POSView: React.FC = () => {
                         onClick={() => toggleComboCartExpanded(entry.instanceId)}
                         className="inline-flex items-center gap-0.5 text-[10px] text-slate-600 hover:text-slate-900 underline cursor-pointer"
                       >
-                        <span>{entry.offer.items.length} items</span>
+                        <span>{bi(`${entry.offer.items.length} items`, `${formatNum(entry.offer.items.length)}টি পণ্য`)}</span>
                         {entry.expanded ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
                       </button>
                     </div>
@@ -1748,20 +1806,20 @@ export const POSView: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => updateComboCartQuantity(entry.instanceId, entry.quantity - 1)}
-                      title="Decrease combo quantity"
-                      aria-label="Decrease combo quantity"
+                      title={bi('Decrease combo quantity', 'কম্বো পরিমাণ কমান')}
+                      aria-label={bi('Decrease combo quantity', 'কম্বো পরিমাণ কমান')}
                       className="w-5 h-5 rounded bg-white border border-slate-200 flex items-center justify-center text-slate-600 hover:bg-slate-100 active:scale-95 transition-all cursor-pointer"
                     >
                       <Minus className="w-3 h-3" />
                     </button>
                     <span className="w-6 text-center font-bold font-mono-num text-xs">
-                      {toBnNumber(entry.quantity)}
+                      {formatNum(entry.quantity)}
                     </span>
                     <button
                       type="button"
                       onClick={() => updateComboCartQuantity(entry.instanceId, entry.quantity + 1)}
-                      title="Increase combo quantity"
-                      aria-label="Increase combo quantity"
+                      title={bi('Increase combo quantity', 'কম্বো পরিমাণ বাড়ান')}
+                      aria-label={bi('Increase combo quantity', 'কম্বো পরিমাণ বাড়ান')}
                       className="w-5 h-5 rounded bg-white border border-slate-200 flex items-center justify-center text-slate-600 hover:bg-slate-100 active:scale-95 transition-all cursor-pointer"
                     >
                       <Plus className="w-3 h-3" />
@@ -1771,13 +1829,13 @@ export const POSView: React.FC = () => {
                   {/* Line Total & Remove */}
                   <div className="text-right pl-2">
                     <span className="font-bold font-mono-num text-emerald-800 block">
-                      {formatCurrency(lineTotal, lang)}
+                      {formatMoney(lineTotal)}
                     </span>
                     <button
                       type="button"
                       onClick={() => removeComboFromCart(entry.instanceId)}
-                      title="Remove combo from cart"
-                      aria-label="Remove combo from cart"
+                      title={bi('Remove combo from cart', 'কার্ট থেকে কম্বো সরান')}
+                      aria-label={bi('Remove combo from cart', 'কার্ট থেকে কম্বো সরান')}
                       className="text-rose-500 hover:text-rose-700 p-0.5 active:scale-95 transition-all cursor-pointer"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
@@ -1790,9 +1848,9 @@ export const POSView: React.FC = () => {
                     {entry.offer.items.map((comp, ci) => (
                       <div key={ci} className="flex items-center justify-between gap-2">
                         <span className="truncate">
-                          • {comp.quantity * entry.quantity}× {comp.productName}
+                          • {formatNum(comp.quantity * entry.quantity)}× {comp.productName}
                           {comp.variantDetails ? ` (${comp.variantDetails})` : ''}
-                          {comp.isFree ? ' [FREE]' : ''}
+                          {comp.isFree ? ` [${bi('FREE', 'ফ্রি')}]` : ''}
                         </span>
                         <span className="font-mono text-slate-400 shrink-0">{comp.sku}</span>
                       </div>
@@ -1840,11 +1898,11 @@ export const POSView: React.FC = () => {
                       <span className="text-blue-700 font-medium">{item.variantDetails}</span>
                     )}
                     {itemFloor > 0 && (
-                      <span className="text-slate-500">Min Safe: ৳{itemFloor}</span>
+                      <span className="text-slate-500">{bi('Min Safe:', 'সর্বনিম্ন নিরাপদ:')} {formatMoney(itemFloor)}</span>
                     )}
                     {itemViolation && (
                       <span className="text-rose-700 font-bold">
-                        Below Safe (-৳{itemViolation.shortfallTotal})
+                        {bi('Below Safe', 'সর্বনিম্নের নিচে')} (-{formatMoney(itemViolation.shortfallTotal)})
                       </span>
                     )}
                   </div>
@@ -1855,20 +1913,20 @@ export const POSView: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => updateQuantity(idx, item.quantity - 1)}
-                    title="Decrease item quantity"
-                    aria-label="Decrease item quantity"
+                    title={bi('Decrease item quantity', 'পরিমাণ কমান')}
+                    aria-label={bi('Decrease item quantity', 'পরিমাণ কমান')}
                     className="w-5 h-5 rounded bg-white border border-slate-200 flex items-center justify-center text-slate-600 hover:bg-slate-100 active:scale-95 transition-all cursor-pointer"
                   >
                     <Minus className="w-3 h-3" />
                   </button>
                   <span className="w-6 text-center font-bold font-mono-num text-xs">
-                    {toBnNumber(item.quantity)}
+                    {formatNum(item.quantity)}
                   </span>
                   <button
                     type="button"
                     onClick={() => updateQuantity(idx, item.quantity + 1)}
-                    title="Increase item quantity"
-                    aria-label="Increase item quantity"
+                    title={bi('Increase item quantity', 'পরিমাণ বাড়ান')}
+                    aria-label={bi('Increase item quantity', 'পরিমাণ বাড়ান')}
                     className="w-5 h-5 rounded bg-white border border-slate-200 flex items-center justify-center text-slate-600 hover:bg-slate-100 active:scale-95 transition-all cursor-pointer"
                   >
                     <Plus className="w-3 h-3" />
@@ -1878,13 +1936,13 @@ export const POSView: React.FC = () => {
                 {/* Line Total & Remove */}
                 <div className="text-right pl-1">
                   <span className="font-bold font-mono-num text-slate-900 block">
-                    {formatCurrency(item.total, lang)}
+                    {formatMoney(item.total)}
                   </span>
                   <button
                     type="button"
                     onClick={() => removeFromCart(idx)}
-                    title="Remove item from cart"
-                    aria-label="Remove item from cart"
+                    title={bi('Remove item from cart', 'কার্ট থেকে সরান')}
+                    aria-label={bi('Remove item from cart', 'কার্ট থেকে সরান')}
                     className="text-rose-500 hover:text-rose-700 p-0.5 active:scale-95 transition-all cursor-pointer"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
@@ -1895,7 +1953,7 @@ export const POSView: React.FC = () => {
               {/* Inline Price & Item Discount Editor */}
               <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-200/70 text-[10px]">
                 <label className="flex items-center gap-1 text-slate-600">
-                  <span>Price:</span>
+                  <span>{bi('Price:', 'দর:')}</span>
                   <input
                     type="number"
                     min="0"
@@ -1906,7 +1964,7 @@ export const POSView: React.FC = () => {
                   />
                 </label>
                 <label className="flex items-center gap-1 text-slate-600">
-                  <span>Disc (৳):</span>
+                  <span>{bi('Disc (৳):', 'ছাড় (৳):')}</span>
                   <input
                     type="number"
                     min="0"
@@ -1923,7 +1981,7 @@ export const POSView: React.FC = () => {
                     onClick={handleAdjustSellingPricesToSafeFloor}
                     className="px-1.5 py-0.5 rounded bg-rose-600 text-white font-bold hover:bg-rose-700"
                   >
-                    Fix Floor
+                    {bi('Fix Floor', 'দর ঠিক করুন')}
                   </button>
                 )}
               </div>
@@ -1934,7 +1992,7 @@ export const POSView: React.FC = () => {
           {!hasAnyCartItems && (
             <div className="py-16 text-center text-slate-400 text-xs flex flex-col items-center justify-center gap-2">
               <ShoppingCart className="w-8 h-8 text-slate-300" />
-              <span>{'Cart is empty. Select products or combo offers.'}</span>
+              <span>{bi('Cart is empty. Select products or combo offers.', 'কার্ট খালি। পণ্য বা কম্বো অফার নির্বাচন করুন।')}</span>
             </div>
           )}
         </div>
@@ -1944,12 +2002,12 @@ export const POSView: React.FC = () => {
           {/* Subtotal, Discount & Tax */}
           <div className="space-y-1 text-slate-600 pb-2 border-b border-slate-200">
             <div className="flex justify-between">
-              <span>{'Subtotal'}:</span>
-              <span className="font-mono-num font-semibold text-slate-800">{formatCurrency(subtotal, lang)}</span>
+              <span>{bi('Subtotal', 'উপমোট')}:</span>
+              <span className="font-mono-num font-semibold text-slate-800">{formatMoney(subtotal)}</span>
             </div>
 
             <div className="flex items-center justify-between">
-              <span>{'Manual Discount (৳)'}:</span>
+              <span>{bi('Manual Discount (৳)', 'অতিরিক্ত ছাড় (৳)')}:</span>
               <input
                 type="number"
                 min="0"
@@ -1962,8 +2020,8 @@ export const POSView: React.FC = () => {
 
             {comboIncludedSavings > 0 && (
               <div className="flex justify-between text-emerald-700 font-medium">
-                <span>Combo Savings Included:</span>
-                <span className="font-mono-num">{formatCurrency(comboIncludedSavings, lang)}</span>
+                <span>{bi('Combo Savings Included:', 'কম্বো সাশ্রয় অন্তর্ভুক্ত:')}</span>
+                <span className="font-mono-num">{formatMoney(comboIncludedSavings)}</span>
               </div>
             )}
 
@@ -1971,22 +2029,22 @@ export const POSView: React.FC = () => {
               <div className="flex justify-between text-purple-700 font-semibold">
                 <span className="flex items-center gap-1">
                   <Gift className="w-3.5 h-3.5" />
-                  <span>Cart Offer Discount:</span>
+                  <span>{bi('Cart Offer Discount:', 'কার্ট অফার ছাড়:')}</span>
                 </span>
-                <span className="font-mono-num">-৳{comboDiscountTotal}</span>
+                <span className="font-mono-num">-{formatMoney(comboDiscountTotal)}</span>
               </div>
             )}
 
             {vatTaxRate > 0 && (
               <div className="flex justify-between text-slate-600">
-                <span>{`VAT/Tax (${vatTaxRate}%)`}:</span>
-                <span className="font-mono-num">+{formatCurrency(vatTaxAmount, lang)}</span>
+                <span>{bi(`VAT/Tax (${vatTaxRate}%)`, `ভ্যাট/ট্যাক্স (${formatNum(vatTaxRate)}%)`)}:</span>
+                <span className="font-mono-num">+{formatMoney(vatTaxAmount)}</span>
               </div>
             )}
 
             <div className="flex justify-between text-sm font-bold text-slate-900 pt-1 border-t border-slate-200">
-              <span>{'Grand Total'}:</span>
-              <span className="font-mono-num text-emerald-700 text-base">{formatCurrency(grandTotal, lang)}</span>
+              <span>{bi('Grand Total', 'সর্বমোট')}:</span>
+              <span className="font-mono-num text-emerald-700 text-base">{formatMoney(grandTotal)}</span>
             </div>
 
             {!isOnline && (
@@ -1994,8 +2052,14 @@ export const POSView: React.FC = () => {
                 <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0 mt-0.5" />
                 <span>
                   {settings.offlineSalesEnabled === false
-                    ? 'Offline Mode — Offline sales are disabled by Administrator in Settings.'
-                    : 'Offline Mode — Stock quantities are locally cached and may differ from other counters until synchronized.'}
+                    ? bi(
+                        'Offline Mode — Offline sales are disabled by Administrator in Settings.',
+                        'অফলাইন মোড — অ্যাডমিন সেটিংসে অফলাইন বিক্রয় বন্ধ রাখা হয়েছে।'
+                      )
+                    : bi(
+                        'Offline Mode — Stock quantities are locally cached and may differ from other counters until synchronized.',
+                        'অফলাইন মোড — স্টকের পরিমাণ স্থানীয়ভাবে ক্যাশ করা, সিঙ্ক না হওয়া পর্যন্ত অন্য কাউন্টার থেকে ভিন্ন হতে পারে।'
+                      )}
                 </span>
               </div>
             )}
@@ -2004,14 +2068,19 @@ export const POSView: React.FC = () => {
               <div className="p-2.5 bg-rose-50 border border-rose-300 rounded-lg text-rose-900 text-[11px] space-y-2 mt-1">
                 <div className="flex items-start gap-1.5 font-bold text-rose-800">
                   <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
-                  <span>WARNING: Selling price is below the minimum safe price.</span>
+                  <span>
+                    {bi(
+                      'WARNING: Selling price is below the minimum safe price.',
+                      'সতর্কতা: বিক্রয়মূল্য সর্বনিম্ন নিরাপদ মূল্যের নিচে।'
+                    )}
+                  </span>
                 </div>
                 <div className="space-y-1 pl-5 text-[10.5px]">
                   {belowFloorViolations.map(v => (
                     <div key={v.lineKey} className="flex justify-between gap-2 text-rose-800">
                       <span className="truncate font-semibold">{v.productName}</span>
                       <span className="font-mono-num shrink-0">
-                        ৳{v.actualUnitPrice} &lt; Safe ৳{v.minSafePrice}
+                        {formatMoney(v.actualUnitPrice)} &lt; {bi('Safe', 'নিরাপদ')} {formatMoney(v.minSafePrice)}
                       </span>
                     </div>
                   ))}
@@ -2019,7 +2088,7 @@ export const POSView: React.FC = () => {
                 {approvedAdminName ? (
                   <div className="pl-5 text-emerald-700 font-bold flex items-center gap-1">
                     <ShieldCheck className="w-3.5 h-3.5" />
-                    <span>Approved by {approvedAdminName}</span>
+                    <span>{bi(`Approved by ${approvedAdminName}`, `অনুমোদিত: ${approvedAdminName}`)}</span>
                   </div>
                 ) : (
                   <div className="flex flex-wrap gap-1.5 pl-5">
@@ -2028,21 +2097,21 @@ export const POSView: React.FC = () => {
                       onClick={clearCart}
                       className="px-2 py-1 rounded bg-white border border-rose-300 text-rose-700 font-bold hover:bg-rose-100"
                     >
-                      Cancel Sale
+                      {bi('Cancel Sale', 'বিক্রয় বাতিল')}
                     </button>
                     <button
                       type="button"
                       onClick={handleAdjustSellingPricesToSafeFloor}
                       className="px-2 py-1 rounded bg-amber-500 text-slate-950 font-bold hover:bg-amber-400"
                     >
-                      Adjust Selling Price
+                      {bi('Adjust Selling Price', 'বিক্রয়মূল্য সমন্বয়')}
                     </button>
                     <button
                       type="button"
                       onClick={() => (isAdmin ? setIsAdminLossConfirmOpen(true) : setIsAdminAuthModalOpen(true))}
                       className="px-2 py-1 rounded bg-rose-600 text-white font-bold hover:bg-rose-700"
                     >
-                      Request Admin Approval
+                      {bi('Request Admin Approval', 'অ্যাডমিন অনুমোদন নিন')}
                     </button>
                   </div>
                 )}
@@ -2053,14 +2122,20 @@ export const POSView: React.FC = () => {
               <div className="p-2 bg-rose-50 border border-rose-200 rounded-lg text-rose-800 text-[11px] font-semibold flex items-center gap-1.5 mt-1">
                 <AlertTriangle className="w-3.5 h-3.5 text-rose-600 shrink-0" />
                 <span>
-                  Below Safe Break-even Floor ({formatCurrency(cartMinSafeFloor, lang)}). {approvedAdminName ? `Approved by ${approvedAdminName}.` : 'Admin authorization required.'}
+                  {bi(
+                    `Below Safe Break-even Floor (${formatMoney(cartMinSafeFloor)}).`,
+                    `সর্বনিম্ন ব্রেক-ইভেন সীমার (${formatMoney(cartMinSafeFloor)}) নিচে।`
+                  )}{' '}
+                  {approvedAdminName
+                    ? bi(`Approved by ${approvedAdminName}.`, `অনুমোদিত: ${approvedAdminName}।`)
+                    : bi('Admin authorization required.', 'অ্যাডমিন অনুমোদন প্রয়োজন।')}
                 </span>
               </div>
             )}
             {approvedAdminName && !isBelowSafeFloor && (
               <div className="p-1.5 bg-emerald-50 border border-emerald-200 rounded-lg text-emerald-800 text-[11px] font-semibold flex items-center gap-1 mt-1">
                 <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                <span>Discount Approved by Admin ({approvedAdminName})</span>
+                <span>{bi(`Discount Approved by Admin (${approvedAdminName})`, `অ্যাডমিন কর্তৃক ছাড় অনুমোদিত (${approvedAdminName})`)}</span>
               </div>
             )}
           </div>
@@ -2068,7 +2143,7 @@ export const POSView: React.FC = () => {
           {/* Payment Method Selector */}
           <div>
             <span className="text-[11px] font-semibold text-slate-700 block mb-1">
-              {'Payment Method'}
+              {bi('Payment Method', 'পেমেন্ট মাধ্যম')}
             </span>
             <div className="grid grid-cols-3 sm:grid-cols-6 gap-1">
               {(['cash', 'bkash', 'nagad', 'bank', 'due', 'mixed'] as PaymentMethod[]).map(method => (
@@ -2081,11 +2156,7 @@ export const POSView: React.FC = () => {
                       : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
                   }`}
                 >
-                  {method === 'due'
-                    ? ('Due')
-                    : method === 'mixed'
-                    ? ('Mixed')
-                    : method}
+                  {paymentLabel(method)}
                 </button>
               ))}
             </div>
@@ -2096,12 +2167,12 @@ export const POSView: React.FC = () => {
             /* Mixed Split Payment Inputs */
             <div className="bg-emerald-50/70 border border-emerald-200 rounded-lg p-2.5 space-y-2 text-xs">
               <span className="text-[11px] font-bold text-emerald-900 block">
-                {'Split / Mixed Payment Breakdown:'}
+                {bi('Split / Mixed Payment Breakdown:', 'মিশ্র পেমেন্ট বিবরণ:')}
               </span>
               <div className="grid grid-cols-2 gap-2">
                 <div>
                   <label className="text-[10px] text-slate-600 font-medium block">
-                    {'Cash (৳)'}
+                    {bi('Cash (৳)', 'নগদ (৳)')}
                   </label>
                   <input
                     type="number"
@@ -2114,7 +2185,7 @@ export const POSView: React.FC = () => {
                 </div>
                 <div>
                   <label className="text-[10px] text-slate-600 font-medium block">
-                    {'bKash (৳)'}
+                    {bi('bKash (৳)', 'বিকাশ (৳)')}
                   </label>
                   <input
                     type="number"
@@ -2127,7 +2198,7 @@ export const POSView: React.FC = () => {
                 </div>
                 <div>
                   <label className="text-[10px] text-slate-600 font-medium block">
-                    {'Nagad (৳)'}
+                    {bi('Nagad (৳)', 'নগদ অ্যাপ (৳)')}
                   </label>
                   <input
                     type="number"
@@ -2140,7 +2211,7 @@ export const POSView: React.FC = () => {
                 </div>
                 <div>
                   <label className="text-[10px] text-slate-600 font-medium block">
-                    {'Bank / Card (৳)'}
+                    {bi('Bank / Card (৳)', 'ব্যাংক / কার্ড (৳)')}
                   </label>
                   <input
                     type="number"
@@ -2154,8 +2225,8 @@ export const POSView: React.FC = () => {
               </div>
 
               <div className="flex justify-between font-bold pt-1 border-t border-emerald-200 text-xs">
-                <span>{'Total Received:'}</span>
-                <span className="font-mono-num text-emerald-800">{formatCurrency(mixedTotal, lang)}</span>
+                <span>{bi('Total Received:', 'মোট প্রাপ্ত:')}</span>
+                <span className="font-mono-num text-emerald-800">{formatMoney(mixedTotal)}</span>
               </div>
             </div>
           ) : paymentMethod !== 'due' ? (
@@ -2163,7 +2234,7 @@ export const POSView: React.FC = () => {
             <div className="space-y-1.5">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[11px] font-medium text-slate-700">
-                  {'Tendered'}:
+                  {bi('Tendered', 'জমা পরিমাণ')}:
                 </span>
                 <input
                   type="number"
@@ -2184,7 +2255,7 @@ export const POSView: React.FC = () => {
                     onClick={() => setTenderedAmount(amt)}
                     className="px-1.5 py-0.5 bg-slate-200 hover:bg-slate-300 text-slate-800 rounded text-[10px] font-mono-num font-medium transition-colors"
                   >
-                    ৳{amt}
+                    {formatMoney(amt)}
                   </button>
                 ))}
               </div>
@@ -2194,22 +2265,22 @@ export const POSView: React.FC = () => {
           {/* Change & Due Display */}
           {changeReturn > 0 && (
             <div className="flex justify-between text-xs font-bold text-blue-700 bg-blue-50 px-2 py-1 rounded">
-              <span>{'Change Return:'}</span>
-              <span className="font-mono-num">{formatCurrency(changeReturn, lang)}</span>
+              <span>{bi('Change Return:', 'ফেরত প্রাপ্য:')}</span>
+              <span className="font-mono-num">{formatMoney(changeReturn)}</span>
             </div>
           )}
           {dueAmount > 0 && (
             <div className="space-y-1.5">
               <div className="flex justify-between text-xs font-bold text-rose-700 bg-rose-50 px-2 py-1 rounded">
-                <span>{'Pending Due:'}</span>
-                <span className="font-mono-num">{formatCurrency(dueAmount, lang)}</span>
+                <span>{bi('Pending Due:', 'অবশিষ্ট বকেয়া:')}</span>
+                <span className="font-mono-num">{formatMoney(dueAmount)}</span>
               </div>
 
               {selectedCustomerId && !isInstallmentPlan && (
                 <div className="flex flex-wrap items-center justify-between gap-2 px-2 py-1.5 rounded-lg border border-amber-200 bg-amber-50/70">
                   <label className="text-[11px] font-bold text-amber-900 flex items-center gap-1">
                     <CalendarClock className="w-3.5 h-3.5 text-amber-700" />
-                    <span>Payment Due Date:</span>
+                    <span>{bi('Payment Due Date:', 'পরিশোধের শেষ তারিখ:')}</span>
                   </label>
                   <input
                     type="date"
@@ -2225,7 +2296,7 @@ export const POSView: React.FC = () => {
                   <label className="flex items-center justify-between gap-2 text-[11px] font-bold text-[#0B2A6B] cursor-pointer">
                     <span className="flex items-center gap-1.5">
                       <CalendarClock className="w-3.5 h-3.5" />
-                      <span>Installment Plan (1–6 Months)</span>
+                      <span>{bi('Installment Plan (1–6 Months)', 'কিস্তি পরিকল্পনা (১–৬ মাস)')}</span>
                     </span>
                     <input
                       type="checkbox"
@@ -2241,7 +2312,9 @@ export const POSView: React.FC = () => {
                         className="p-1 border border-blue-200 rounded bg-white font-semibold text-[#0B2A6B]"
                       >
                         {[1, 2, 3, 4, 5, 6].map(m => (
-                          <option key={m} value={m}>{m} Month{m > 1 ? 's' : ''}</option>
+                          <option key={m} value={m}>
+                            {bi(`${m} Month${m > 1 ? 's' : ''}`, `${formatNum(m)} মাস`)}
+                          </option>
                         ))}
                       </select>
                       <input
@@ -2251,15 +2324,14 @@ export const POSView: React.FC = () => {
                         className="p-1 border border-blue-200 rounded bg-white"
                       />
                       <div className="col-span-2 text-[10px] font-semibold text-blue-900 flex justify-between">
-                        <span>Monthly Installment:</span>
+                        <span>{bi('Monthly Installment:', 'মাসিক কিস্তি:')}</span>
                         <span className="font-mono-num">
-                          {formatCurrency(
+                          {formatMoney(
                             calculateInstallmentSchedule(
                               dueAmount,
                               installmentDurationMonths,
                               installmentFirstDueDate
-                            ).monthlyInstallment,
-                            lang
+                            ).monthlyInstallment
                           )}
                         </span>
                       </div>
@@ -2284,9 +2356,9 @@ export const POSView: React.FC = () => {
             <CreditCard className="w-4 h-4" />
             <span>
               {isSubmittingSale
-                ? ('Processing...')
-                : 'Complete Sale & Print'}
-              {grandTotal > 0 && ` (${formatCurrency(grandTotal, lang)})`}
+                ? bi('Processing...', 'প্রক্রিয়াকরণ চলছে...')
+                : bi('Complete Sale & Print', 'বিক্রয় সম্পন্ন ও প্রিন্ট')}
+              {grandTotal > 0 && ` (${formatMoney(grandTotal)})`}
             </span>
           </button>
         </div>
@@ -2306,16 +2378,19 @@ export const POSView: React.FC = () => {
             <ShoppingCart className="w-5 h-5 text-emerald-400" />
             {cartItemCount > 0 && (
               <span className="absolute -top-1.5 -right-1.5 bg-emerald-500 text-white text-[10px] font-bold w-5 h-5 rounded-full flex items-center justify-center shadow-xs border-2 border-white dark:border-[#101B35]">
-                {cartItemCount}
+                {formatNum(cartItemCount)}
               </span>
             )}
           </div>
           <div className="min-w-0">
             <span className="text-[10px] uppercase font-bold tracking-wider text-slate-500 dark:text-slate-400 block leading-tight">
-              {cartItemCount} Item{cartItemCount === 1 ? '' : 's'}
+              {bi(
+                `${cartItemCount} Item${cartItemCount === 1 ? '' : 's'}`,
+                `${formatNum(cartItemCount)}টি পণ্য`
+              )}
             </span>
             <span className="text-sm font-extrabold text-slate-900 dark:text-white font-mono-num truncate block leading-tight">
-              {formatCurrency(grandTotal, lang)}
+              {formatMoney(grandTotal)}
             </span>
           </div>
         </button>
@@ -2337,7 +2412,7 @@ export const POSView: React.FC = () => {
               : 'bg-emerald-600 hover:bg-emerald-700 shadow-emerald-700/20'
           }`}
         >
-          <span>{!hasAnyCartItems ? 'View Cart' : 'Checkout'}</span>
+          <span>{!hasAnyCartItems ? bi('View Cart', 'কার্ট দেখুন') : bi('Checkout', 'চেকআউট')}</span>
           <ArrowRight className="w-4 h-4" />
         </button>
       </div>
@@ -2354,10 +2429,17 @@ export const POSView: React.FC = () => {
                 </div>
                 <div className="min-w-0">
                   <h3 className="text-sm font-bold text-slate-900 truncate">
-                    {mobileCheckoutTab === 'cart' ? 'Shopping Cart' : 'Payment & Checkout'}
+                    {mobileCheckoutTab === 'cart'
+                      ? bi('Shopping Cart', 'শপিং কার্ট')
+                      : bi('Payment & Checkout', 'পেমেন্ট ও চেকআউট')}
                   </h3>
                   <span className="text-[11px] text-slate-500 block truncate">
-                    {cartItemCount} item{cartItemCount === 1 ? '' : 's'} · Total: <strong className="text-emerald-700 font-mono-num">{formatCurrency(grandTotal, lang)}</strong>
+                    {bi(
+                      `${cartItemCount} item${cartItemCount === 1 ? '' : 's'}`,
+                      `${formatNum(cartItemCount)}টি পণ্য`
+                    )}{' '}
+                    · {bi('Total:', 'মোট:')}{' '}
+                    <strong className="text-emerald-700 font-mono-num">{formatMoney(grandTotal)}</strong>
                   </span>
                 </div>
               </div>
@@ -2369,14 +2451,14 @@ export const POSView: React.FC = () => {
                     onClick={clearCart}
                     className="text-[11px] font-semibold text-rose-600 hover:text-rose-700 px-2 py-1 rounded hover:bg-rose-50 transition-colors"
                   >
-                    Clear All
+                    {bi('Clear All', 'সব খালি করুন')}
                   </button>
                 )}
                 <button
                   type="button"
                   onClick={() => setIsMobileCartOpen(false)}
                   className="p-1.5 text-slate-500 hover:text-slate-800 hover:bg-slate-200 rounded-lg transition-colors"
-                  aria-label="Close cart"
+                  aria-label={bi('Close cart', 'কার্ট বন্ধ করুন')}
                 >
                   <X className="w-5 h-5" />
                 </button>
@@ -2395,7 +2477,7 @@ export const POSView: React.FC = () => {
                 }`}
               >
                 <ShoppingCart className="w-3.5 h-3.5" />
-                <span>Cart Items ({cartItemCount})</span>
+                <span>{bi(`Cart Items (${cartItemCount})`, `কার্টের পণ্য (${formatNum(cartItemCount)})`)}</span>
               </button>
               <button
                 type="button"
@@ -2407,7 +2489,7 @@ export const POSView: React.FC = () => {
                 }`}
               >
                 <CreditCard className="w-3.5 h-3.5" />
-                <span>Payment &amp; Finalize</span>
+                <span>{bi('Payment & Finalize', 'পেমেন্ট ও চূড়ান্ত')}</span>
               </button>
             </div>
 
@@ -2417,17 +2499,17 @@ export const POSView: React.FC = () => {
                 {/* Customer Selection Row */}
                 <div className="p-2.5 bg-slate-50 border border-slate-200 rounded-xl space-y-2">
                   <span className="text-[11px] font-semibold text-slate-700 block">
-                    Customer Details
+                    {bi('Customer Details', 'গ্রাহকের তথ্য')}
                   </span>
                   <div className="flex items-center gap-1.5">
                     <div className="flex-1 min-w-0">
                       <SearchableCombobox
-                        ariaLabel="Select Customer"
+                        ariaLabel={bi('Select Customer', 'গ্রাহক নির্বাচন করুন')}
                         options={customerOptions}
                         value={selectedCustomerId}
                         onChange={setSelectedCustomerId}
-                        placeholder="Search customer by name or mobile..."
-                        emptyMessage="No matching customers found"
+                        placeholder={bi('Search customer by name or mobile...', 'নাম বা মোবাইল দিয়ে গ্রাহক খুঁজুন...')}
+                        emptyMessage={bi('No matching customers found', 'কোনো গ্রাহক পাওয়া যায়নি')}
                         size="md"
                       />
                     </div>
@@ -2435,15 +2517,15 @@ export const POSView: React.FC = () => {
                       type="button"
                       onClick={() => setShowAddCustomerModal(true)}
                       className="p-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 rounded-lg border border-emerald-200 transition-colors shrink-0"
-                      title="Add new customer"
+                      title={bi('Add new customer', 'নতুন গ্রাহক যোগ করুন')}
                     >
                       <UserPlus className="w-4 h-4" />
                     </button>
                   </div>
                   {selectedCustomer && selectedCustomer.currentDue > 0 && (
                     <div className="text-[11px] bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1 text-amber-800 flex items-center justify-between">
-                      <span>Previous Due:</span>
-                      <span className="font-bold font-mono-num">{formatCurrency(selectedCustomer.currentDue, lang)}</span>
+                      <span>{bi('Previous Due:', 'পূর্বের বকেয়া:')}</span>
+                      <span className="font-bold font-mono-num">{formatMoney(selectedCustomer.currentDue)}</span>
                     </div>
                   )}
                 </div>
@@ -2462,7 +2544,7 @@ export const POSView: React.FC = () => {
                       </div>
                       <div className="flex items-center gap-1.5 shrink-0">
                         <span className="font-bold text-purple-800 bg-purple-100 px-1.5 py-0.5 rounded text-[11px] font-mono">
-                          -৳{applied.discountAmount}
+                          -{formatMoney(applied.discountAmount)}
                         </span>
                         <button
                           type="button"
@@ -2489,7 +2571,12 @@ export const POSView: React.FC = () => {
                             <span className="truncate">{det.offer.name}</span>
                           </div>
                           <p className="text-[10px] text-emerald-700">
-                            {det.isPartialMatch ? det.description : `Save ৳${det.discountAmount} with bundle`}
+                            {det.isPartialMatch
+                              ? det.description
+                              : bi(
+                                  `Save ${formatMoney(det.discountAmount)} with bundle`,
+                                  `এই বান্ডেলে ${formatMoney(det.discountAmount)} সাশ্রয়`
+                                )}
                           </p>
                         </div>
                         {!det.isPartialMatch && (
@@ -2498,7 +2585,7 @@ export const POSView: React.FC = () => {
                             onClick={() => handleApplyComboOffer(det)}
                             className="px-2.5 py-1 bg-emerald-600 text-white font-bold rounded-lg text-xs shrink-0"
                           >
-                            Apply
+                            {bi('Apply', 'প্রয়োগ')}
                           </button>
                         )}
                       </div>
@@ -2527,17 +2614,17 @@ export const POSView: React.FC = () => {
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center gap-1.5">
                               <span className="text-[9px] font-bold uppercase px-1 py-0.5 rounded bg-emerald-600 text-white shrink-0">
-                                Combo
+                                {bi('Combo', 'কম্বো')}
                               </span>
                               <h5 className="font-bold text-slate-900 truncate leading-snug">
                                 {entry.offer.name}
                               </h5>
                             </div>
                             <div className="text-[11px] text-slate-600 flex items-center gap-2 mt-0.5 flex-wrap">
-                              <span className="font-mono-num">@{formatCurrency(entry.offer.finalComboPrice, lang)}</span>
+                              <span className="font-mono-num">@{formatMoney(entry.offer.finalComboPrice)}</span>
                               {savings > 0 && (
                                 <span className="text-emerald-700 font-semibold font-mono-num">
-                                  Save {formatCurrency(savings, lang)}
+                                  {bi('Save', 'সাশ্রয়')} {formatMoney(savings)}
                                 </span>
                               )}
                               <button
@@ -2545,7 +2632,9 @@ export const POSView: React.FC = () => {
                                 onClick={() => toggleComboCartExpanded(entry.instanceId)}
                                 className="text-[10px] underline text-slate-600"
                               >
-                                {entry.expanded ? 'Hide items' : `View ${entry.offer.items.length} items`}
+                                {entry.expanded
+                                  ? bi('Hide items', 'পণ্য লুকান')
+                                  : bi(`View ${entry.offer.items.length} items`, `${formatNum(entry.offer.items.length)}টি পণ্য দেখুন`)}
                               </button>
                             </div>
                           </div>
@@ -2553,7 +2642,7 @@ export const POSView: React.FC = () => {
                             type="button"
                             onClick={() => removeComboFromCart(entry.instanceId)}
                             className="text-slate-400 hover:text-rose-600 p-1 rounded-lg hover:bg-rose-50 transition-colors shrink-0"
-                            title="Remove combo"
+                            title={bi('Remove combo', 'কম্বো সরান')}
                           >
                             <Trash2 className="w-4 h-4" />
                           </button>
@@ -2564,9 +2653,9 @@ export const POSView: React.FC = () => {
                             {entry.offer.items.map((comp, ci) => (
                               <div key={ci} className="flex justify-between gap-2">
                                 <span className="truncate">
-                                  • {comp.quantity * entry.quantity}× {comp.productName}
+                                  • {formatNum(comp.quantity * entry.quantity)}× {comp.productName}
                                   {comp.variantDetails ? ` (${comp.variantDetails})` : ''}
-                                  {comp.isFree ? ' [FREE]' : ''}
+                                  {comp.isFree ? ` [${bi('FREE', 'ফ্রি')}]` : ''}
                                 </span>
                               </div>
                             ))}
@@ -2583,7 +2672,7 @@ export const POSView: React.FC = () => {
                               <Minus className="w-3.5 h-3.5" />
                             </button>
                             <span className="w-8 text-center font-bold font-mono-num text-xs text-slate-900">
-                              {toBnNumber(entry.quantity)}
+                              {formatNum(entry.quantity)}
                             </span>
                             <button
                               type="button"
@@ -2594,9 +2683,9 @@ export const POSView: React.FC = () => {
                             </button>
                           </div>
                           <div className="text-right">
-                            <span className="text-[10px] text-slate-400 block uppercase">Combo Total</span>
+                            <span className="text-[10px] text-slate-400 block uppercase">{bi('Combo Total', 'কম্বো মোট')}</span>
                             <span className="font-extrabold text-sm font-mono-num text-emerald-700">
-                              {formatCurrency(lineTotal, lang)}
+                              {formatMoney(lineTotal)}
                             </span>
                           </div>
                         </div>
@@ -2640,10 +2729,10 @@ export const POSView: React.FC = () => {
                                 {item.variantDetails}
                               </span>
                             )}
-                            {itemFloor > 0 && <span>Min Safe: ৳{itemFloor}</span>}
+                            {itemFloor > 0 && <span>{bi('Min Safe:', 'সর্বনিম্ন নিরাপদ:')} {formatMoney(itemFloor)}</span>}
                             {itemViolation && (
                               <span className="text-rose-700 font-bold">
-                                Below Safe Floor!
+                                {bi('Below Safe Floor!', 'সর্বনিম্ন নিরাপদ সীমার নিচে!')}
                               </span>
                             )}
                           </div>
@@ -2653,7 +2742,7 @@ export const POSView: React.FC = () => {
                           type="button"
                           onClick={() => removeFromCart(idx)}
                           className="text-slate-400 hover:text-rose-600 p-1 rounded-lg hover:bg-rose-50 transition-colors shrink-0"
-                          title="Remove item"
+                          title={bi('Remove item', 'পণ্য সরান')}
                         >
                           <Trash2 className="w-4 h-4" />
                         </button>
@@ -2662,7 +2751,7 @@ export const POSView: React.FC = () => {
                       {/* Inline Unit Price & Discount Editors (Mobile) */}
                       <div className="grid grid-cols-2 gap-2 text-[11px] pt-1 border-t border-slate-100">
                         <label className="flex flex-col gap-0.5 text-slate-600">
-                          <span className="text-[10px]">Unit Price (৳)</span>
+                          <span className="text-[10px]">{bi('Unit Price (৳)', 'একক দর (৳)')}</span>
                           <input
                             type="number"
                             min="0"
@@ -2673,7 +2762,7 @@ export const POSView: React.FC = () => {
                           />
                         </label>
                         <label className="flex flex-col gap-0.5 text-slate-600">
-                          <span className="text-[10px]">Discount (৳)</span>
+                          <span className="text-[10px]">{bi('Discount (৳)', 'ছাড় (৳)')}</span>
                           <input
                             type="number"
                             min="0"
@@ -2693,27 +2782,27 @@ export const POSView: React.FC = () => {
                             type="button"
                             onClick={() => updateQuantity(idx, item.quantity - 1)}
                             className="w-7 h-7 rounded-md bg-white border border-slate-200 flex items-center justify-center text-slate-700 hover:bg-slate-100 active:scale-95 transition-all"
-                            aria-label="Decrease quantity"
+                            aria-label={bi('Decrease quantity', 'পরিমাণ কমান')}
                           >
                             <Minus className="w-3.5 h-3.5" />
                           </button>
                           <span className="w-8 text-center font-bold font-mono-num text-xs text-slate-900">
-                            {toBnNumber(item.quantity)}
+                            {formatNum(item.quantity)}
                           </span>
                           <button
                             type="button"
                             onClick={() => updateQuantity(idx, item.quantity + 1)}
                             className="w-7 h-7 rounded-md bg-white border border-slate-200 flex items-center justify-center text-slate-700 hover:bg-slate-100 active:scale-95 transition-all"
-                            aria-label="Increase quantity"
+                            aria-label={bi('Increase quantity', 'পরিমাণ বাড়ান')}
                           >
                             <Plus className="w-3.5 h-3.5" />
                           </button>
                         </div>
 
                         <div className="text-right">
-                          <span className="text-[10px] text-slate-400 block uppercase">Subtotal</span>
+                          <span className="text-[10px] text-slate-400 block uppercase">{bi('Subtotal', 'উপমোট')}</span>
                           <span className="font-extrabold text-sm font-mono-num text-emerald-700">
-                            {formatCurrency(item.total, lang)}
+                            {formatMoney(item.total)}
                           </span>
                         </div>
                       </div>
@@ -2726,13 +2815,13 @@ export const POSView: React.FC = () => {
                       <div className="w-12 h-12 rounded-full bg-slate-100 flex items-center justify-center text-slate-400">
                         <ShoppingCart className="w-6 h-6" />
                       </div>
-                      <p className="font-medium text-slate-600">Your shopping cart is empty.</p>
+                      <p className="font-medium text-slate-600">{bi('Your shopping cart is empty.', 'আপনার শপিং কার্ট খালি।')}</p>
                       <button
                         type="button"
                         onClick={() => setIsMobileCartOpen(false)}
                         className="px-4 py-2 bg-emerald-600 text-white font-semibold rounded-xl text-xs hover:bg-emerald-700 transition-colors shadow-xs"
                       >
-                        Browse Products
+                        {bi('Browse Products', 'পণ্য দেখুন')}
                       </button>
                     </div>
                   )}
@@ -2742,12 +2831,12 @@ export const POSView: React.FC = () => {
                 {hasAnyCartItems && (
                   <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-1.5 text-xs text-slate-600">
                     <div className="flex justify-between">
-                      <span>Subtotal:</span>
-                      <span className="font-mono-num font-semibold text-slate-800">{formatCurrency(subtotal, lang)}</span>
+                      <span>{bi('Subtotal:', 'উপমোট:')}</span>
+                      <span className="font-mono-num font-semibold text-slate-800">{formatMoney(subtotal)}</span>
                     </div>
 
                     <div className="flex items-center justify-between">
-                      <span>Manual Discount (৳):</span>
+                      <span>{bi('Manual Discount (৳):', 'অতিরিক্ত ছাড় (৳):')}</span>
                       <input
                         type="number"
                         min="0"
@@ -2760,8 +2849,8 @@ export const POSView: React.FC = () => {
 
                     {comboIncludedSavings > 0 && (
                       <div className="flex justify-between text-emerald-700 font-medium">
-                        <span>Combo Savings Included:</span>
-                        <span className="font-mono-num">{formatCurrency(comboIncludedSavings, lang)}</span>
+                        <span>{bi('Combo Savings Included:', 'কম্বো সাশ্রয় অন্তর্ভুক্ত:')}</span>
+                        <span className="font-mono-num">{formatMoney(comboIncludedSavings)}</span>
                       </div>
                     )}
 
@@ -2769,22 +2858,22 @@ export const POSView: React.FC = () => {
                       <div className="flex justify-between text-purple-700 font-semibold">
                         <span className="flex items-center gap-1">
                           <Gift className="w-3.5 h-3.5" />
-                          <span>Cart Offer Discount:</span>
+                          <span>{bi('Cart Offer Discount:', 'কার্ট অফার ছাড়:')}</span>
                         </span>
-                        <span className="font-mono-num">-৳{comboDiscountTotal}</span>
+                        <span className="font-mono-num">-{formatMoney(comboDiscountTotal)}</span>
                       </div>
                     )}
 
                     {vatTaxRate > 0 && (
                       <div className="flex justify-between">
-                        <span>VAT/Tax ({vatTaxRate}%):</span>
-                        <span className="font-mono-num">+{formatCurrency(vatTaxAmount, lang)}</span>
+                        <span>{bi(`VAT/Tax (${vatTaxRate}%):`, `ভ্যাট/ট্যাক্স (${formatNum(vatTaxRate)}%):`)}</span>
+                        <span className="font-mono-num">+{formatMoney(vatTaxAmount)}</span>
                       </div>
                     )}
 
                     <div className="flex justify-between text-sm font-bold text-slate-900 pt-1.5 border-t border-slate-200">
-                      <span>Grand Total:</span>
-                      <span className="font-mono-num text-emerald-700 text-base">{formatCurrency(grandTotal, lang)}</span>
+                      <span>{bi('Grand Total:', 'সর্বমোট:')}</span>
+                      <span className="font-mono-num text-emerald-700 text-base">{formatMoney(grandTotal)}</span>
                     </div>
                   </div>
                 )}
@@ -2796,43 +2885,43 @@ export const POSView: React.FC = () => {
                 <div className="p-3 bg-emerald-50/70 border border-emerald-200 rounded-xl space-y-1">
                   <div className="flex items-center justify-between">
                     <span className="text-[11px] font-semibold text-emerald-900 uppercase tracking-wide">
-                      Order Summary ({cartItemCount} items)
+                      {bi(`Order Summary (${cartItemCount} items)`, `অর্ডার সারসংক্ষেপ (${formatNum(cartItemCount)}টি পণ্য)`)}
                     </span>
                     <button
                       type="button"
                       onClick={() => setMobileCheckoutTab('cart')}
                       className="text-[11px] text-emerald-700 underline font-semibold"
                     >
-                      Edit Items
+                      {bi('Edit Items', 'পণ্য পরিবর্তন')}
                     </button>
                   </div>
                   <div className="flex items-baseline justify-between pt-1">
-                    <span className="text-xs text-slate-600">Grand Total Payable:</span>
+                    <span className="text-xs text-slate-600">{bi('Grand Total Payable:', 'মোট প্রদেয়:')}</span>
                     <span className="text-lg font-extrabold font-mono-num text-emerald-800">
-                      {formatCurrency(grandTotal, lang)}
+                      {formatMoney(grandTotal)}
                     </span>
                   </div>
                   <div className="text-[10px] text-slate-500 flex justify-between">
-                    <span>Subtotal: {formatCurrency(subtotal, lang)}</span>
-                    {totalDiscount > 0 && <span className="text-rose-600">Discount: -{formatCurrency(totalDiscount, lang)}</span>}
-                    {vatTaxRate > 0 && <span>Tax: +{formatCurrency(vatTaxAmount, lang)}</span>}
+                    <span>{bi('Subtotal:', 'উপমোট:')} {formatMoney(subtotal)}</span>
+                    {totalDiscount > 0 && <span className="text-rose-600">{bi('Discount:', 'ছাড়:')} -{formatMoney(totalDiscount)}</span>}
+                    {vatTaxRate > 0 && <span>{bi('Tax:', 'কর:')} +{formatMoney(vatTaxAmount)}</span>}
                   </div>
                 </div>
 
                 {/* Customer Details */}
                 <div className="p-2.5 bg-slate-50 border border-slate-200 rounded-xl space-y-2">
                   <span className="text-[11px] font-semibold text-slate-700 block">
-                    Customer Selection
+                    {bi('Customer Selection', 'গ্রাহক নির্বাচন')}
                   </span>
                   <div className="flex items-center gap-1.5">
                     <div className="flex-1 min-w-0">
                       <SearchableCombobox
-                        ariaLabel="Select Customer"
+                        ariaLabel={bi('Select Customer', 'গ্রাহক নির্বাচন করুন')}
                         options={customerOptions}
                         value={selectedCustomerId}
                         onChange={setSelectedCustomerId}
-                        placeholder="Search customer by name or mobile..."
-                        emptyMessage="No matching customers found"
+                        placeholder={bi('Search customer by name or mobile...', 'নাম বা মোবাইল দিয়ে গ্রাহক খুঁজুন...')}
+                        emptyMessage={bi('No matching customers found', 'কোনো গ্রাহক পাওয়া যায়নি')}
                         size="md"
                       />
                     </div>
@@ -2840,15 +2929,15 @@ export const POSView: React.FC = () => {
                       type="button"
                       onClick={() => setShowAddCustomerModal(true)}
                       className="p-2 bg-slate-200 hover:bg-slate-300 text-slate-700 rounded-[10px] transition-colors shrink-0 cursor-pointer"
-                      title="Add new customer"
+                      title={bi('Add new customer', 'নতুন গ্রাহক যোগ করুন')}
                     >
                       <UserPlus className="w-4 h-4" />
                     </button>
                   </div>
                   {selectedCustomer && selectedCustomer.currentDue > 0 && (
                     <div className="text-[11px] bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1 text-amber-800 flex items-center justify-between">
-                      <span>Previous Customer Due:</span>
-                      <span className="font-bold font-mono-num">{formatCurrency(selectedCustomer.currentDue, lang)}</span>
+                      <span>{bi('Previous Customer Due:', 'গ্রাহকের পূর্বের বকেয়া:')}</span>
+                      <span className="font-bold font-mono-num">{formatMoney(selectedCustomer.currentDue)}</span>
                     </div>
                   )}
                 </div>
@@ -2856,17 +2945,17 @@ export const POSView: React.FC = () => {
                 {/* Payment Method Selector Grid */}
                 <div className="space-y-1.5">
                   <label className="text-[11px] font-semibold text-slate-700 block">
-                    Payment Method *
+                    {bi('Payment Method *', 'পেমেন্ট মাধ্যম *')}
                   </label>
                   <div className="grid grid-cols-3 gap-1.5">
                     {(
                       [
-                        { id: 'cash', label: 'Cash', icon: Banknote },
-                        { id: 'bkash', label: 'bKash', icon: Smartphone },
-                        { id: 'nagad', label: 'Nagad', icon: Smartphone },
-                        { id: 'bank', label: 'Bank', icon: Landmark },
-                        { id: 'due', label: 'Due / Credit', icon: Receipt },
-                        { id: 'mixed', label: 'Mixed', icon: Layers },
+                        { id: 'cash', label: paymentLabel('cash'), icon: Banknote },
+                        { id: 'bkash', label: paymentLabel('bkash'), icon: Smartphone },
+                        { id: 'nagad', label: paymentLabel('nagad'), icon: Smartphone },
+                        { id: 'bank', label: paymentLabel('bank'), icon: Landmark },
+                        { id: 'due', label: bi('Due / Credit', 'বাকি / ক্রেডিট'), icon: Receipt },
+                        { id: 'mixed', label: paymentLabel('mixed'), icon: Layers },
                       ] as const
                     ).map(m => {
                       const Icon = m.icon;
@@ -2894,11 +2983,11 @@ export const POSView: React.FC = () => {
                 {paymentMethod === 'mixed' ? (
                   <div className="bg-emerald-50/70 border border-emerald-200 rounded-xl p-3 space-y-2.5">
                     <span className="text-[11px] font-bold text-emerald-900 block">
-                      Mixed Payment Breakdown (৳)
+                      {bi('Mixed Payment Breakdown (৳)', 'মিশ্র পেমেন্ট বিবরণ (৳)')}
                     </span>
                     <div className="grid grid-cols-2 gap-2">
                       <div>
-                        <label className="text-[10px] text-slate-600 font-medium block mb-0.5">Cash</label>
+                        <label className="text-[10px] text-slate-600 font-medium block mb-0.5">{paymentLabel('cash')}</label>
                         <input
                           type="number"
                           min="0"
@@ -2909,7 +2998,7 @@ export const POSView: React.FC = () => {
                         />
                       </div>
                       <div>
-                        <label className="text-[10px] text-slate-600 font-medium block mb-0.5">bKash</label>
+                        <label className="text-[10px] text-slate-600 font-medium block mb-0.5">{paymentLabel('bkash')}</label>
                         <input
                           type="number"
                           min="0"
@@ -2920,7 +3009,7 @@ export const POSView: React.FC = () => {
                         />
                       </div>
                       <div>
-                        <label className="text-[10px] text-slate-600 font-medium block mb-0.5">Nagad</label>
+                        <label className="text-[10px] text-slate-600 font-medium block mb-0.5">{paymentLabel('nagad')}</label>
                         <input
                           type="number"
                           min="0"
@@ -2931,7 +3020,7 @@ export const POSView: React.FC = () => {
                         />
                       </div>
                       <div>
-                        <label className="text-[10px] text-slate-600 font-medium block mb-0.5">Bank / Card</label>
+                        <label className="text-[10px] text-slate-600 font-medium block mb-0.5">{bi('Bank / Card', 'ব্যাংক / কার্ড')}</label>
                         <input
                           type="number"
                           min="0"
@@ -2944,15 +3033,15 @@ export const POSView: React.FC = () => {
                     </div>
 
                     <div className="flex justify-between font-bold pt-1.5 border-t border-emerald-200 text-xs">
-                      <span>Total Received:</span>
-                      <span className="font-mono-num text-emerald-800">{formatCurrency(mixedTotal, lang)}</span>
+                      <span>{bi('Total Received:', 'মোট প্রাপ্ত:')}</span>
+                      <span className="font-mono-num text-emerald-800">{formatMoney(mixedTotal)}</span>
                     </div>
                   </div>
                 ) : paymentMethod !== 'due' ? (
                   <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-2">
                     <div className="flex items-center justify-between gap-2">
                       <label className="text-xs font-semibold text-slate-700">
-                        Tendered Amount:
+                        {bi('Tendered Amount:', 'জমার পরিমাণ:')}
                       </label>
                       <input
                         type="number"
@@ -2971,7 +3060,7 @@ export const POSView: React.FC = () => {
                         onClick={() => setTenderedAmount(grandTotal)}
                         className="px-2 py-1 bg-emerald-100 hover:bg-emerald-200 text-emerald-800 rounded-md text-[11px] font-semibold transition-colors"
                       >
-                        Exact (৳{grandTotal})
+                        {bi('Exact', 'সঠিক')} ({formatMoney(grandTotal)})
                       </button>
                       {[500, 1000, 2000, 5000].map(amt => (
                         <button
@@ -2980,20 +3069,23 @@ export const POSView: React.FC = () => {
                           onClick={() => setTenderedAmount(amt)}
                           className="px-2 py-1 bg-slate-200 hover:bg-slate-300 text-slate-800 rounded-md text-[11px] font-mono-num font-medium transition-colors"
                         >
-                          ৳{amt}
+                          {formatMoney(amt)}
                         </button>
                       ))}
                     </div>
                   </div>
                 ) : (
                   <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-amber-800 space-y-1">
-                    <p className="font-semibold text-xs">Due / Credit Sale Selected</p>
+                    <p className="font-semibold text-xs">{bi('Due / Credit Sale Selected', 'বাকি / ক্রেডিট বিক্রয় নির্বাচিত')}</p>
                     <p className="text-[11px]">
-                      The full invoice total ({formatCurrency(grandTotal, lang)}) will be recorded as pending customer due.
+                      {bi(
+                        `The full invoice total (${formatMoney(grandTotal)}) will be recorded as pending customer due.`,
+                        `চালানের সম্পূর্ণ মূল্য (${formatMoney(grandTotal)}) গ্রাহকের বকেয়া হিসেবে সংরক্ষিত হবে।`
+                      )}
                     </p>
                     {!selectedCustomerId && (
                       <p className="text-[11px] font-bold text-rose-700 mt-1">
-                        * Please select a registered customer to enable Due sale.
+                        {bi('* Please select a registered customer to enable Due sale.', '* বাকি বিক্রয়ের জন্য নিবন্ধিত গ্রাহক নির্বাচন করুন।')}
                       </p>
                     )}
                   </div>
@@ -3002,14 +3094,14 @@ export const POSView: React.FC = () => {
                 {/* Change Return / Pending Due Feedback */}
                 {changeReturn > 0 && (
                   <div className="flex justify-between text-xs font-bold text-blue-700 bg-blue-50 border border-blue-200 px-3 py-2 rounded-xl">
-                    <span>Change to Return:</span>
-                    <span className="font-mono-num">{formatCurrency(changeReturn, lang)}</span>
+                    <span>{bi('Change to Return:', 'ফেরত প্রাপ্য:')}</span>
+                    <span className="font-mono-num">{formatMoney(changeReturn)}</span>
                   </div>
                 )}
                 {dueAmount > 0 && paymentMethod !== 'due' && (
                   <div className="flex justify-between text-xs font-bold text-rose-700 bg-rose-50 border border-rose-200 px-3 py-2 rounded-xl">
-                    <span>Pending Due Amount:</span>
-                    <span className="font-mono-num">{formatCurrency(dueAmount, lang)}</span>
+                    <span>{bi('Pending Due Amount:', 'অবশিষ্ট বকেয়া:')}</span>
+                    <span className="font-mono-num">{formatMoney(dueAmount)}</span>
                   </div>
                 )}
 
@@ -3017,7 +3109,7 @@ export const POSView: React.FC = () => {
                   <div className="p-3 rounded-xl border border-amber-200 bg-amber-50/70 flex items-center justify-between gap-2">
                     <label className="text-xs font-bold text-amber-900 flex items-center gap-1.5">
                       <CalendarClock className="w-4 h-4 text-amber-700" />
-                      <span>Payment Due Date</span>
+                      <span>{bi('Payment Due Date', 'পরিশোধের শেষ তারিখ')}</span>
                     </label>
                     <input
                       type="date"
@@ -3032,13 +3124,20 @@ export const POSView: React.FC = () => {
                   <div className="p-3 rounded-xl border border-rose-300 bg-rose-50 space-y-2 text-rose-900">
                     <div className="flex items-start gap-1.5 text-xs font-bold text-rose-800">
                       <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
-                      <span>WARNING: Selling price is below the minimum safe price.</span>
+                      <span>
+                        {bi(
+                          'WARNING: Selling price is below the minimum safe price.',
+                          'সতর্কতা: বিক্রয়মূল্য সর্বনিম্ন নিরাপদ মূল্যের নিচে।'
+                        )}
+                      </span>
                     </div>
                     <div className="space-y-1 text-[11px]">
                       {belowFloorViolations.map(v => (
                         <div key={v.lineKey} className="flex justify-between gap-2">
                           <span className="font-semibold truncate">{v.productName}</span>
-                          <span className="font-mono-num shrink-0">৳{v.actualUnitPrice} &lt; Safe ৳{v.minSafePrice}</span>
+                          <span className="font-mono-num shrink-0">
+                            {formatMoney(v.actualUnitPrice)} &lt; {bi('Safe', 'নিরাপদ')} {formatMoney(v.minSafePrice)}
+                          </span>
                         </div>
                       ))}
                     </div>
@@ -3049,21 +3148,21 @@ export const POSView: React.FC = () => {
                           onClick={clearCart}
                           className="px-2.5 py-1.5 rounded-lg bg-white border border-rose-300 text-rose-700 font-bold text-[11px]"
                         >
-                          Cancel Sale
+                          {bi('Cancel Sale', 'বিক্রয় বাতিল')}
                         </button>
                         <button
                           type="button"
                           onClick={handleAdjustSellingPricesToSafeFloor}
                           className="px-2.5 py-1.5 rounded-lg bg-amber-500 text-slate-950 font-bold text-[11px]"
                         >
-                          Adjust Selling Price
+                          {bi('Adjust Selling Price', 'বিক্রয়মূল্য সমন্বয়')}
                         </button>
                         <button
                           type="button"
                           onClick={() => (isAdmin ? setIsAdminLossConfirmOpen(true) : setIsAdminAuthModalOpen(true))}
                           className="px-2.5 py-1.5 rounded-lg bg-rose-600 text-white font-bold text-[11px]"
                         >
-                          Request Admin Approval
+                          {bi('Request Admin Approval', 'অ্যাডমিন অনুমোদন নিন')}
                         </button>
                       </div>
                     )}
@@ -3075,7 +3174,7 @@ export const POSView: React.FC = () => {
                     <label className="flex items-center justify-between gap-2 text-xs font-bold text-[#0B2A6B] cursor-pointer">
                       <span className="flex items-center gap-1.5">
                         <CalendarClock className="w-4 h-4" />
-                        <span>Convert Due to Installment Plan (1–6M)</span>
+                        <span>{bi('Convert Due to Installment Plan (1–6M)', 'বকেয়াকে কিস্তিতে রূপান্তর (১–৬ মাস)')}</span>
                       </span>
                       <input
                         type="checkbox"
@@ -3086,19 +3185,21 @@ export const POSView: React.FC = () => {
                     {isInstallmentPlan && (
                       <div className="grid grid-cols-2 gap-2 text-xs">
                         <div>
-                          <label className="block text-[10px] text-slate-600 mb-0.5">Duration</label>
+                          <label className="block text-[10px] text-slate-600 mb-0.5">{bi('Duration', 'মেয়াদ')}</label>
                           <select
                             value={installmentDurationMonths}
                             onChange={e => setInstallmentDurationMonths(Number(e.target.value) as InstallmentDurationMonths)}
                             className="w-full p-1.5 border border-blue-200 rounded-lg bg-white font-semibold"
                           >
                             {[1, 2, 3, 4, 5, 6].map(m => (
-                              <option key={m} value={m}>{m} Month{m > 1 ? 's' : ''}</option>
+                              <option key={m} value={m}>
+                                {bi(`${m} Month${m > 1 ? 's' : ''}`, `${formatNum(m)} মাস`)}
+                              </option>
                             ))}
                           </select>
                         </div>
                         <div>
-                          <label className="block text-[10px] text-slate-600 mb-0.5">First Due Date</label>
+                          <label className="block text-[10px] text-slate-600 mb-0.5">{bi('First Due Date', 'প্রথম কিস্তির তারিখ')}</label>
                           <input
                             type="date"
                             value={installmentFirstDueDate}
@@ -3114,13 +3215,13 @@ export const POSView: React.FC = () => {
                 {/* Order Notes */}
                 <div>
                   <label className="text-[11px] font-semibold text-slate-700 block mb-1">
-                    Sale Notes (Optional)
+                    {bi('Sale Notes (Optional)', 'বিক্রয় নোট (ঐচ্ছিক)')}
                   </label>
                   <input
                     type="text"
                     value={notes}
                     onChange={(e) => setNotes(e.target.value)}
-                    placeholder="e.g. Delivered to home, special packaging..."
+                    placeholder={bi('e.g. Delivered to home, special packaging...', 'যেমন: হোম ডেলিভারি, বিশেষ প্যাকেজিং...')}
                     className="w-full py-1.5 px-2.5 border border-slate-200 rounded-lg bg-white text-xs focus:ring-1 focus:ring-emerald-500"
                   />
                 </div>
@@ -3140,7 +3241,7 @@ export const POSView: React.FC = () => {
                       : 'bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] shadow-emerald-700/20'
                   }`}
                 >
-                  <span>Proceed to Payment ({formatCurrency(grandTotal, lang)})</span>
+                  <span>{bi('Proceed to Payment', 'পেমেন্টে এগিয়ে যান')} ({formatMoney(grandTotal)})</span>
                   <ArrowRight className="w-4 h-4" />
                 </button>
               ) : (
@@ -3157,8 +3258,10 @@ export const POSView: React.FC = () => {
                   >
                     <CreditCard className="w-4 h-4" />
                     <span>
-                      {isSubmittingSale ? 'Processing...' : 'Complete Sale & Print'}
-                      {grandTotal > 0 && ` (${formatCurrency(grandTotal, lang)})`}
+                      {isSubmittingSale
+                        ? bi('Processing...', 'প্রক্রিয়াকরণ চলছে...')
+                        : bi('Complete Sale & Print', 'বিক্রয় সম্পন্ন ও প্রিন্ট')}
+                      {grandTotal > 0 && ` (${formatMoney(grandTotal)})`}
                     </span>
                   </button>
 
@@ -3168,7 +3271,7 @@ export const POSView: React.FC = () => {
                     className="w-full py-1.5 text-slate-600 hover:text-slate-900 text-xs font-semibold flex items-center justify-center gap-1 transition-colors"
                   >
                     <ArrowLeft className="w-3.5 h-3.5" />
-                    <span>Back to Cart Items</span>
+                    <span>{bi('Back to Cart Items', 'কার্টে ফিরে যান')}</span>
                   </button>
                 </div>
               )}
@@ -3208,7 +3311,9 @@ export const POSView: React.FC = () => {
                   <div className="min-w-0">
                     <h3 className="font-bold text-sm text-slate-900 truncate">{variantProduct.name}</h3>
                     <span className="text-xs text-slate-500">
-                      {activeFilterColor ? `Showing Color: ${activeFilterColor.colorName}` : 'Select Color & Size Variant'}
+                      {activeFilterColor
+                        ? `${bi('Showing Color:', 'প্রদর্শিত রঙ:')} ${activeFilterColor.colorName}`
+                        : bi('Select Color & Size Variant', 'রঙ ও সাইজ ভ্যারিয়েন্ট নির্বাচন করুন')}
                     </span>
                   </div>
                 </div>
@@ -3232,7 +3337,7 @@ export const POSView: React.FC = () => {
                         : 'border-slate-200 text-slate-600 hover:bg-slate-50'
                     }`}
                   >
-                    All Colors
+                    {bi('All Colors', 'সব রঙ')}
                   </button>
                   {modalColors.map(c => (
                     <button
@@ -3292,10 +3397,10 @@ export const POSView: React.FC = () => {
                         <div className="flex-1 min-w-0">
                           <div className="flex items-center justify-between gap-1">
                             <span className="font-bold text-slate-900 text-xs truncate">
-                              {v.color || 'Standard'}
+                              {v.color || bi('Standard', 'সাধারণ')}
                             </span>
                             <span className="px-2 py-0.5 rounded-md bg-purple-100 text-purple-800 text-[10px] font-mono font-bold shrink-0">
-                              {v.size || 'Free'}
+                              {v.size || bi('Free', 'ফ্রি')}
                             </span>
                           </div>
                           <div className="text-[10px] text-slate-500 font-mono truncate mt-0.5">
@@ -3306,7 +3411,7 @@ export const POSView: React.FC = () => {
 
                       <div className="flex items-center justify-between w-full pt-1.5 border-t border-slate-100 text-xs">
                         <span className="font-extrabold text-slate-900 font-mono-num">
-                          {formatCurrency(price, lang)}
+                          {formatMoney(price)}
                         </span>
                         <span
                           className={`px-1.5 py-0.5 rounded text-[9px] font-bold ${
@@ -3317,7 +3422,9 @@ export const POSView: React.FC = () => {
                               : 'bg-emerald-100 text-emerald-800'
                           }`}
                         >
-                          {isOut ? 'Out of Stock' : `${v.stock} in stock`}
+                          {isOut
+                            ? bi('Out of Stock', 'স্টক শেষ')
+                            : bi(`${v.stock} in stock`, `${formatNum(v.stock)}টি স্টকে`)}
                         </span>
                       </div>
                     </button>
@@ -3338,7 +3445,7 @@ export const POSView: React.FC = () => {
           >
             <div className="flex items-center justify-between border-b pb-2">
               <h3 className="font-bold text-sm text-slate-900">
-                {'Quick Add Customer'}
+                {bi('Quick Add Customer', 'দ্রুত গ্রাহক যোগ')}
               </h3>
               <button
                 type="button"
@@ -3351,19 +3458,19 @@ export const POSView: React.FC = () => {
 
             <div className="space-y-3 text-xs">
               <div>
-                <label className="block font-medium text-slate-700 mb-1">{'Name *'}</label>
+                <label className="block font-medium text-slate-700 mb-1">{bi('Name *', 'নাম *')}</label>
                 <input
                   type="text"
                   required
                   value={newCustName}
                   onChange={(e) => setNewCustName(e.target.value)}
-                  placeholder="e.g. John Doe / Customer Name"
+                  placeholder={bi('e.g. Customer Name', 'যেমন: গ্রাহকের নাম')}
                   className="w-full p-2 border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-emerald-500"
                 />
               </div>
 
               <div>
-                <label className="block font-medium text-slate-700 mb-1">{'Mobile'}</label>
+                <label className="block font-medium text-slate-700 mb-1">{bi('Mobile', 'মোবাইল')}</label>
                 <input
                   type="text"
                   value={newCustMobile}
@@ -3380,13 +3487,13 @@ export const POSView: React.FC = () => {
                 onClick={() => setShowAddCustomerModal(false)}
                 className="px-3 py-1.5 text-xs text-slate-600 hover:bg-slate-100 rounded-lg"
               >
-                {'Cancel'}
+                {bi('Cancel', 'বাতিল')}
               </button>
               <button
                 type="submit"
                 className="px-4 py-1.5 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg"
               >
-                {'Save'}
+                {bi('Save', 'সংরক্ষণ')}
               </button>
             </div>
           </form>
@@ -3437,10 +3544,13 @@ export const POSView: React.FC = () => {
                 </div>
                 <div>
                   <h3 className="font-bold text-sm text-slate-900">
-                    Admin Authorization Required
+                    {bi('Admin Authorization Required', 'অ্যাডমিন অনুমোদন প্রয়োজন')}
                   </h3>
                   <span className="text-[11px] text-rose-600 font-semibold">
-                    WARNING: Selling price is below the minimum safe price.
+                    {bi(
+                      'WARNING: Selling price is below the minimum safe price.',
+                      'সতর্কতা: বিক্রয়মূল্য সর্বনিম্ন নিরাপদ মূল্যের নিচে।'
+                    )}
                   </span>
                 </div>
               </div>
@@ -3463,21 +3573,21 @@ export const POSView: React.FC = () => {
                 {belowFloorViolations.length > 0 ? (
                   belowFloorViolations.map(v => (
                     <div key={v.lineKey} className="flex justify-between font-semibold">
-                      <span className="truncate">{v.productName} ({v.quantity}×):</span>
+                      <span className="truncate">{v.productName} ({formatNum(v.quantity)}×):</span>
                       <span className="font-mono-num text-rose-700">
-                        ৳{v.actualUnitPrice} &lt; Safe ৳{v.minSafePrice}
+                        {formatMoney(v.actualUnitPrice)} &lt; {bi('Safe', 'নিরাপদ')} {formatMoney(v.minSafePrice)}
                       </span>
                     </div>
                   ))
                 ) : (
                   <>
                     <div className="flex justify-between font-semibold">
-                      <span>Grand Total Offered:</span>
-                      <span className="font-mono-num font-bold text-rose-700">{formatCurrency(grandTotal, lang)}</span>
+                      <span>{bi('Grand Total Offered:', 'প্রস্তাবিত সর্বমোট:')}</span>
+                      <span className="font-mono-num font-bold text-rose-700">{formatMoney(grandTotal)}</span>
                     </div>
                     <div className="flex justify-between text-slate-700">
-                      <span>Break-even Safe Floor:</span>
-                      <span className="font-mono-num font-bold">{formatCurrency(cartMinSafeFloor, lang)}</span>
+                      <span>{bi('Break-even Safe Floor:', 'সর্বনিম্ন ব্রেক-ইভেন সীমা:')}</span>
+                      <span className="font-mono-num font-bold">{formatMoney(cartMinSafeFloor)}</span>
                     </div>
                   </>
                 )}
@@ -3491,7 +3601,7 @@ export const POSView: React.FC = () => {
 
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">
-                  Reason for Below-Floor Approval *
+                  {bi('Reason for Below-Floor Approval *', 'সর্বনিম্ন দরের নিচে অনুমোদনের কারণ *')}
                 </label>
                 <input
                   type="text"
@@ -3500,7 +3610,7 @@ export const POSView: React.FC = () => {
                     setBelowFloorReason(e.target.value);
                     setAdminAuthError(null);
                   }}
-                  placeholder="e.g. Damaged packaging, VIP customer match, clearance..."
+                  placeholder={bi('e.g. Damaged packaging, VIP customer match, clearance...', 'যেমন: ক্ষতিগ্রস্ত প্যাকেজিং, ভিআইপি কাস্টমার, ক্লিয়ারেন্স...')}
                   className="w-full p-2 border border-slate-200 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500"
                 />
               </div>
@@ -3516,7 +3626,7 @@ export const POSView: React.FC = () => {
                     adminAuthMode === 'pin' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
                   }`}
                 >
-                  Admin Override PIN
+                  {bi('Admin Override PIN', 'অ্যাডমিন ওভাররাইড পিন')}
                 </button>
                 <button
                   type="button"
@@ -3528,14 +3638,14 @@ export const POSView: React.FC = () => {
                     adminAuthMode === 'credentials' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
                   }`}
                 >
-                  Admin Login
+                  {bi('Admin Login', 'অ্যাডমিন লগইন')}
                 </button>
               </div>
 
               {adminAuthMode === 'pin' ? (
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">
-                    Server-Verified Admin PIN
+                    {bi('Server-Verified Admin PIN', 'সার্ভার-যাচাইকৃত অ্যাডমিন পিন')}
                   </label>
                   <input
                     type="password"
@@ -3544,14 +3654,14 @@ export const POSView: React.FC = () => {
                       setAdminAuthPin(e.target.value);
                       setAdminAuthError(null);
                     }}
-                    placeholder="Enter configured Admin Override PIN"
+                    placeholder={bi('Enter configured Admin Override PIN', 'সেট করা অ্যাডমিন ওভাররাইড পিন দিন')}
                     className="w-full p-2.5 border border-slate-200 rounded-lg font-mono text-center tracking-widest text-sm focus:outline-none focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500"
                   />
                 </div>
               ) : (
                 <div className="space-y-2">
                   <div>
-                    <label className="block font-semibold text-slate-700 mb-1">Admin Email</label>
+                    <label className="block font-semibold text-slate-700 mb-1">{bi('Admin Email', 'অ্যাডমিন ইমেইল')}</label>
                     <input
                       type="email"
                       value={adminAuthEmail}
@@ -3564,7 +3674,7 @@ export const POSView: React.FC = () => {
                     />
                   </div>
                   <div>
-                    <label className="block font-semibold text-slate-700 mb-1">Admin Password</label>
+                    <label className="block font-semibold text-slate-700 mb-1">{bi('Admin Password', 'অ্যাডমিন পাসওয়ার্ড')}</label>
                     <input
                       type="password"
                       value={adminAuthPassword}
@@ -3572,7 +3682,7 @@ export const POSView: React.FC = () => {
                         setAdminAuthPassword(e.target.value);
                         setAdminAuthError(null);
                       }}
-                      placeholder="Enter Super Admin password"
+                      placeholder={bi('Enter Super Admin password', 'সুপার অ্যাডমিন পাসওয়ার্ড দিন')}
                       className="w-full p-2 border border-slate-200 rounded-lg text-xs"
                     />
                   </div>
@@ -3592,7 +3702,7 @@ export const POSView: React.FC = () => {
                 }}
                 className="px-3 py-1.5 text-xs bg-amber-100 text-amber-900 hover:bg-amber-200 rounded-lg font-bold"
               >
-                Adjust Selling Price
+                {bi('Adjust Selling Price', 'বিক্রয়মূল্য সমন্বয়')}
               </button>
               <button
                 type="button"
@@ -3604,7 +3714,7 @@ export const POSView: React.FC = () => {
                 }}
                 className="px-3 py-1.5 text-xs text-slate-600 hover:bg-slate-100 rounded-lg font-medium"
               >
-                Cancel Sale
+                {bi('Cancel Sale', 'বিক্রয় বাতিল')}
               </button>
               <button
                 type="button"
@@ -3612,11 +3722,18 @@ export const POSView: React.FC = () => {
                 onClick={async () => {
                   const cleanReason = belowFloorReason.trim();
                   if (cleanReason.length < 3) {
-                    setAdminAuthError('Please enter a valid approval reason (at least 3 characters).');
+                    setAdminAuthError(
+                      bi('Please enter a valid approval reason (at least 3 characters).', 'অনুমোদনের সঠিক কারণ লিখুন (কমপক্ষে ৩ অক্ষর)।')
+                    );
                     return;
                   }
                   if (isSupabaseConfigured && !isOnline) {
-                    setAdminAuthError('Server connection required to verify Admin PIN/credentials for below-floor sales.');
+                    setAdminAuthError(
+                      bi(
+                        'Server connection required to verify Admin PIN/credentials for below-floor sales.',
+                        'সর্বনিম্ন দরের নিচে বিক্রয়ের জন্য অ্যাডমিন পিন যাচাই করতে সার্ভার সংযোগ প্রয়োজন।'
+                      )
+                    );
                     return;
                   }
                   setAdminAuthLoading(true);
@@ -3648,7 +3765,7 @@ export const POSView: React.FC = () => {
                       // Local/demo mode fallback only when Supabase is unconfigured
                       const configuredPin = settings.adminAuthorizationPin?.trim();
                       if (!configuredPin || adminAuthPin.trim() !== configuredPin) {
-                        setAdminAuthError('Invalid Admin Authorization PIN configured in Settings.');
+                        setAdminAuthError(bi('Invalid Admin Authorization PIN configured in Settings.', 'সেটিংসে নির্ধারিত অ্যাডমিন পিনের সাথে মেলেনি।'));
                         return;
                       }
                       const approverName = user?.user_metadata?.full_name || 'Admin Authorized';
@@ -3659,7 +3776,7 @@ export const POSView: React.FC = () => {
                       handleCompleteSale(approverName, undefined, cleanReason);
                     }
                   } catch (err: any) {
-                    setAdminAuthError(err?.message || 'Admin authorization failed.');
+                    setAdminAuthError(err?.message || bi('Admin authorization failed.', 'অ্যাডমিন অনুমোদন ব্যর্থ হয়েছে।'));
                   } finally {
                     setAdminAuthLoading(false);
                   }
@@ -3667,7 +3784,7 @@ export const POSView: React.FC = () => {
                 className="px-4 py-1.5 text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 rounded-lg shadow-xs transition-colors flex items-center gap-1.5 disabled:opacity-50"
               >
                 <ShieldCheck className="w-3.5 h-3.5" />
-                <span>{adminAuthLoading ? 'Verifying...' : 'Approve & Complete Sale'}</span>
+                <span>{adminAuthLoading ? bi('Verifying...', 'যাচাই হচ্ছে...') : bi('Approve & Complete Sale', 'অনুমোদন ও বিক্রয় সম্পন্ন')}</span>
               </button>
             </div>
           </div>
@@ -3678,9 +3795,12 @@ export const POSView: React.FC = () => {
       {isClearCartConfirmOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/50 backdrop-blur-xs overflow-y-auto">
           <div className="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-sm max-h-[90dvh] overflow-y-auto my-auto p-4 sm:p-5 space-y-4">
-            <h3 className="font-bold text-sm text-slate-900">Clear Shopping Cart?</h3>
+            <h3 className="font-bold text-sm text-slate-900">{bi('Clear Shopping Cart?', 'শপিং কার্ট খালি করবেন?')}</h3>
             <p className="text-xs text-slate-600">
-              All selected products and combo packages in the active cart will be cleared.
+              {bi(
+                'All selected products and combo packages in the active cart will be cleared.',
+                'সক্রিয় কার্টে থাকা সব নির্বাচিত পণ্য ও কম্বো প্যাকেজ মুছে ফেলা হবে।'
+              )}
             </p>
             <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
               <button
@@ -3688,14 +3808,14 @@ export const POSView: React.FC = () => {
                 onClick={() => setIsClearCartConfirmOpen(false)}
                 className="px-3.5 py-1.5 text-xs text-slate-600 hover:bg-slate-100 rounded-lg font-medium"
               >
-                Cancel
+                {bi('Cancel', 'বাতিল')}
               </button>
               <button
                 type="button"
                 onClick={executeClearCart}
                 className="px-4 py-1.5 text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 rounded-lg cursor-pointer"
               >
-                Clear Cart
+                {bi('Clear Cart', 'কার্ট খালি করুন')}
               </button>
             </div>
           </div>
@@ -3712,21 +3832,28 @@ export const POSView: React.FC = () => {
               </div>
               <div>
                 <h3 className="font-bold text-sm text-slate-900">
-                  WARNING: Selling price is below the minimum safe price.
+                  {bi(
+                    'WARNING: Selling price is below the minimum safe price.',
+                    'সতর্কতা: বিক্রয়মূল্য সর্বনিম্ন নিরাপদ মূল্যের নিচে।'
+                  )}
                 </h3>
-                <span className="text-[11px] text-rose-600 font-semibold">Admin Approval &amp; Audit Reason</span>
+                <span className="text-[11px] text-rose-600 font-semibold">
+                  {bi('Admin Approval & Audit Reason', 'অ্যাডমিন অনুমোদন ও অডিট কারণ')}
+                </span>
               </div>
             </div>
             <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl space-y-1 text-xs text-rose-900">
               {belowFloorViolations.map(v => (
                 <div key={v.lineKey} className="flex justify-between font-semibold">
                   <span className="truncate">{v.productName}:</span>
-                  <span className="font-mono-num">৳{v.actualUnitPrice} &lt; Safe ৳{v.minSafePrice}</span>
+                  <span className="font-mono-num">
+                    {formatMoney(v.actualUnitPrice)} &lt; {bi('Safe', 'নিরাপদ')} {formatMoney(v.minSafePrice)}
+                  </span>
                 </div>
               ))}
               <div className="flex justify-between pt-1 border-t border-rose-200">
-                <span>Grand Total:</span>
-                <span className="font-mono-num font-bold">{formatCurrency(grandTotal, lang)}</span>
+                <span>{bi('Grand Total:', 'সর্বমোট:')}</span>
+                <span className="font-mono-num font-bold">{formatMoney(grandTotal)}</span>
               </div>
             </div>
 
@@ -3738,7 +3865,7 @@ export const POSView: React.FC = () => {
 
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Reason for Approval *
+                {bi('Reason for Approval *', 'অনুমোদনের কারণ *')}
               </label>
               <input
                 type="text"
@@ -3747,7 +3874,7 @@ export const POSView: React.FC = () => {
                   setBelowFloorReason(e.target.value);
                   setAdminAuthError(null);
                 }}
-                placeholder="Enter reason for selling below minimum safe price..."
+                placeholder={bi('Enter reason for selling below minimum safe price...', 'সর্বনিম্ন নিরাপদ মূল্যের নিচে বিক্রয়ের কারণ লিখুন...')}
                 className="w-full p-2 border border-slate-200 rounded-lg text-xs"
               />
             </div>
@@ -3761,14 +3888,14 @@ export const POSView: React.FC = () => {
                 }}
                 className="px-3 py-1.5 text-xs bg-amber-100 text-amber-900 hover:bg-amber-200 rounded-lg font-bold"
               >
-                Adjust Selling Price
+                {bi('Adjust Selling Price', 'বিক্রয়মূল্য সমন্বয়')}
               </button>
               <button
                 type="button"
                 onClick={() => setIsAdminLossConfirmOpen(false)}
                 className="px-3.5 py-1.5 text-xs text-slate-600 hover:bg-slate-100 rounded-lg font-medium"
               >
-                Cancel Sale
+                {bi('Cancel Sale', 'বিক্রয় বাতিল')}
               </button>
               <button
                 type="button"
@@ -3776,7 +3903,9 @@ export const POSView: React.FC = () => {
                 onClick={async () => {
                   const cleanReason = belowFloorReason.trim();
                   if (cleanReason.length < 3) {
-                    setAdminAuthError('Please enter a valid approval reason (at least 3 characters).');
+                    setAdminAuthError(
+                      bi('Please enter a valid approval reason (at least 3 characters).', 'অনুমোদনের সঠিক কারণ লিখুন (কমপক্ষে ৩ অক্ষর)।')
+                    );
                     return;
                   }
                   const approver = currentEmployee?.name || user?.user_metadata?.full_name || 'Admin';
@@ -3797,14 +3926,14 @@ export const POSView: React.FC = () => {
                     setIsAdminLossConfirmOpen(false);
                     handleCompleteSale(approver, token, cleanReason);
                   } catch (err: any) {
-                    setAdminAuthError(err?.message || 'Failed to authorize below-floor sale.');
+                    setAdminAuthError(err?.message || bi('Failed to authorize below-floor sale.', 'সর্বনিম্ন দরের নিচে বিক্রয়ের অনুমোদন ব্যর্থ হয়েছে।'));
                   } finally {
                     setAdminAuthLoading(false);
                   }
                 }}
                 className="px-4 py-1.5 text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 rounded-lg cursor-pointer disabled:opacity-50"
               >
-                {adminAuthLoading ? 'Authorizing...' : 'Approve & Complete Sale'}
+                {adminAuthLoading ? bi('Authorizing...', 'অনুমোদন হচ্ছে...') : bi('Approve & Complete Sale', 'অনুমোদন ও বিক্রয় সম্পন্ন')}
               </button>
             </div>
           </div>
@@ -3817,7 +3946,7 @@ export const POSView: React.FC = () => {
         mode="pos"
         products={activeProducts}
         activeBranchId={activeBranchId}
-        currencyLanguage={lang}
+        currencyLanguage={language}
         onClose={() => setIsScannerModalOpen(false)}
         onResultForPos={applyScannedMatchToPos}
       />

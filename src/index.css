@@ -2,76 +2,186 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
-  /* PROTIVA Core Brand Palette */
+  /* =========================================================
+     PROTIVA MASTER DESIGN SYSTEM — PERMANENT GLOBAL TOKENS
+     Primary: Royal Blue | Secondary: Navy Blue | Accent: Cyan
+     ========================================================= */
+
+  /* Core Brand Palette */
+  --color-primary: #1D4ED8;
+  --color-primary-hover: #1E40AF;
+  --color-primary-soft: #EFF6FF;
+  --color-primary-border: #BFDBFE;
+
+  --color-secondary: #101B3F;
+  --color-secondary-deep: #0A122C;
+  --color-secondary-elevated: #172756;
+  --color-secondary-border: #243B70;
+
+  --color-accent: #06B6D4;
+  --color-accent-hover: #0891B2;
+  --color-accent-soft: #ECFEFF;
+  --color-accent-border: #A5F3FC;
+
+  /* Backward-compatible Brand Aliases */
   --color-navy-primary: #101B3F;
   --color-navy-deep: #0A122C;
+  --color-navy-elevated: #172756;
   --color-blue-secondary: #243B70;
+  --color-royal-blue: #1D4ED8;
+  --color-royal-purple: #7357D9;
+  --color-cyan: #06B6D4;
   --color-orange-accent: #FF9D32;
   --color-gold: #FF9D32;
   --color-teal: #087F8C;
-  --color-emerald: #10B981;
-  --color-royal-blue: #243B70;
-  --color-royal-purple: #7357D9;
-  --color-bg-soft: #F5F7FC;
-  --color-white: #FFFFFF;
-  --color-amber: #FF9D32;
-  --color-coral: #F06464;
-  --color-text-primary: #172033;
-  --color-text-secondary: #64748B;
-  --color-border: #E2E8F0;
 
-  /* Light Mode Semantic Tokens */
-  --bg-app: #F5F7FC;
+  /* Semantic Status Colors */
+  --color-success: #16A34A;
+  --color-success-soft: #DCFCE7;
+  --color-warning: #F59E0B;
+  --color-warning-soft: #FEF3C7;
+  --color-danger: #DC2626;
+  --color-danger-soft: #FEE2E2;
+  --color-info: #2563EB;
+  --color-info-soft: #DBEAFE;
+
+  --color-emerald: #16A34A;
+  --color-amber: #F59E0B;
+  --color-coral: #DC2626;
+
+  /* Surfaces, Backgrounds & Text (Light Mode: Soft White / Light Blue + White + Dark Navy) */
+  --color-bg-soft: #F3F7FD;
+  --color-white: #FFFFFF;
+  --color-text-primary: #0F172A;
+  --color-text-secondary: #475569;
+  --color-border: #DCE6F5;
+
+  --bg-app: #F3F7FD;
   --bg-surface: #FFFFFF;
   --bg-surface-muted: #F8FAFC;
+  --bg-surface-tint: #EFF6FF;
   --bg-input: #FFFFFF;
-  --text-primary: #172033;
-  --text-secondary: #64748B;
-  --border-color: #E2E8F0;
-  --shadow-card: 0 1px 3px rgba(16, 27, 63, 0.05), 0 1px 2px rgba(16, 27, 63, 0.04);
-  --shadow-elevated: 0 10px 25px -5px rgba(16, 27, 63, 0.12), 0 4px 10px -4px rgba(16, 27, 63, 0.05);
+  --text-primary: #0F172A;
+  --text-secondary: #475569;
+  --text-muted: #64748B;
+  --border-color: #DCE6F5;
+
+  /* Typography Scale */
+  --text-display: clamp(1.75rem, 2.5vw, 2.5rem);
+  --text-h1: 1.375rem;
+  --text-h2: 1.125rem;
+  --text-h3: 0.9375rem;
+  --text-body: 0.875rem;
+  --text-sm: 0.8125rem;
+  --text-xs: 0.75rem;
+  --text-caption: 0.6875rem;
+
+  /* Font Weights */
+  --fw-regular: 400;
+  --fw-medium: 500;
+  --fw-semibold: 600;
+  --fw-bold: 700;
+  --fw-extrabold: 800;
+
+  /* Spacing System */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.25rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+
+  /* Border Radius */
+  --radius-sm: 8px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 18px;
+  --radius-full: 9999px;
+
+  /* Shadows */
+  --shadow-xs: 0 1px 2px rgba(16, 27, 63, 0.04);
+  --shadow-card: 0 1px 3px rgba(16, 27, 63, 0.06), 0 1px 2px rgba(29, 78, 216, 0.04);
+  --shadow-elevated: 0 10px 25px -5px rgba(16, 27, 63, 0.10), 0 4px 10px -2px rgba(29, 78, 216, 0.06);
+  --shadow-modal: 0 24px 48px -12px rgba(10, 18, 44, 0.28);
+
+  /* Animation Timing */
+  --ease-standard: cubic-bezier(0.16, 1, 0.3, 1);
+  --duration-fast: 140ms;
+  --duration-normal: 200ms;
+  --duration-slow: 280ms;
 }
 
 .dark {
+  --color-primary: #3B82F6;
+  --color-primary-hover: #2563EB;
+  --color-primary-soft: rgba(29, 78, 216, 0.22);
+  --color-primary-border: rgba(96, 165, 250, 0.38);
+
+  --color-accent: #22D3EE;
+  --color-accent-hover: #06B6D4;
+  --color-accent-soft: rgba(6, 182, 212, 0.18);
+  --color-accent-border: rgba(34, 211, 238, 0.35);
+
   --color-bg-soft: #0A122C;
   --color-text-primary: #F8FAFC;
-  --color-text-secondary: #94A3B8;
+  --color-text-secondary: #CBD5E1;
   --color-border: #243B70;
 
   /* Dark Mode Semantic Tokens */
   --bg-app: #0A122C;
   --bg-surface: #101B3F;
-  --bg-surface-muted: #182954;
+  --bg-surface-muted: #172855;
+  --bg-surface-tint: #162B5C;
   --bg-input: #0D1736;
   --text-primary: #F8FAFC;
-  --text-secondary: #94A3B8;
+  --text-secondary: #CBD5E1;
+  --text-muted: #94A3B8;
   --border-color: #243B70;
-  --shadow-card: 0 2px 8px rgba(0, 0, 0, 0.30);
-  --shadow-elevated: 0 14px 32px rgba(0, 0, 0, 0.45);
+  --shadow-xs: 0 1px 3px rgba(0, 0, 0, 0.25);
+  --shadow-card: 0 2px 10px rgba(0, 0, 0, 0.30);
+  --shadow-elevated: 0 14px 34px rgba(0, 0, 0, 0.48);
+  --shadow-modal: 0 28px 60px rgba(0, 0, 0, 0.60);
 }
 
 @layer base {
   html {
-    background-color: var(--bg-app, #F5F7FC);
-    color: var(--text-primary, #172033);
+    background-color: var(--bg-app, #F3F7FD);
+    color: var(--text-primary, #0F172A);
     -webkit-text-size-adjust: 100%;
     text-size-adjust: 100%;
     overflow-x: clip;
   }
 
   body {
-    font-family: 'Plus Jakarta Sans', 'Hind Siliguri', 'Segoe UI', Tahoma, Arial, system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
-    background-color: var(--bg-app, #F5F7FC);
-    color: var(--text-primary, #172033);
+    font-family: 'Plus Jakarta Sans', 'Hind Siliguri', 'Noto Sans Bengali', 'Segoe UI', Tahoma, Arial, system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+    background-color: var(--bg-app, #F3F7FD);
+    color: var(--text-primary, #0F172A);
     overflow-x: clip;
-    transition: background-color 200ms cubic-bezier(0.16, 1, 0.3, 1), color 200ms cubic-bezier(0.16, 1, 0.3, 1);
+    transition: background-color var(--duration-normal) var(--ease-standard), color var(--duration-normal) var(--ease-standard);
   }
 
-  /* Ensure native dropdown options stay readable across Windows 7, Windows 10/11, Chrome, Edge, Firefox & Safari */
+  /* Clean Unicode Bangla rendering: crisp vowel signs, conjuncts, and comfortable line spacing */
+  html[lang="bn"] body {
+    font-family: 'Noto Sans Bengali', 'Hind Siliguri', 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    line-height: 1.55;
+    letter-spacing: 0;
+  }
+
+  html[lang="bn"] button,
+  html[lang="bn"] select,
+  html[lang="bn"] input,
+  html[lang="bn"] textarea,
+  html[lang="bn"] th,
+  html[lang="bn"] td {
+    letter-spacing: 0;
+  }
+
+  /* Ensure native dropdown options stay readable across browsers & OS */
   select option,
   select optgroup {
     background-color: #FFFFFF;
-    color: #172033;
+    color: #0F172A;
   }
 
   .dark select option,
@@ -82,7 +192,7 @@
     color: #F8FAFC;
   }
 
-  /* Guarantee crisp placeholder contrast without overriding utility placeholder classes */
+  /* Crisp placeholder contrast */
   :where(input, textarea)::placeholder {
     color: #64748B;
     opacity: 1;
@@ -93,48 +203,194 @@
     opacity: 1;
   }
 
-  /* Smooth focus ring baseline */
+  /* Accessible focus ring using Design System Royal Blue / Cyan */
   button:focus-visible,
   a:focus-visible,
   input:focus-visible,
   select:focus-visible,
   textarea:focus-visible {
-    outline: 2px solid var(--color-teal, #087F8C);
+    outline: 2px solid var(--color-primary, #1D4ED8);
     outline-offset: 2px;
   }
 }
 
 @layer components {
   .font-mono-num {
-    font-family: 'JetBrains Mono', 'Consolas', 'Courier New', monospace;
+    font-family: 'JetBrains Mono', 'Noto Sans Bengali', 'Hind Siliguri', 'Consolas', 'Courier New', monospace;
     font-variant-numeric: tabular-nums;
   }
 
-  /* Reusable Theme-Aware Surface Utilities (placed before utilities so alert colors override cleanly) */
+  /* Reusable Master Card Primitives (ptv-card + adp-card alias) */
+  .ptv-card,
   .adp-card {
     background-color: var(--bg-surface, #FFFFFF);
-    border: 1px solid var(--border-color, #E2E8F0);
-    border-radius: 14px;
-    box-shadow: var(--shadow-card, 0 1px 3px rgba(16, 27, 53, 0.05));
-    color: var(--text-primary, #172033);
-    transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 180ms cubic-bezier(0.16, 1, 0.3, 1), border-color 180ms ease, background-color 200ms ease;
+    border: 1px solid var(--border-color, #DCE6F5);
+    border-radius: var(--radius-lg, 14px);
+    box-shadow: var(--shadow-card);
+    color: var(--text-primary, #0F172A);
+    transition:
+      transform var(--duration-normal) var(--ease-standard),
+      box-shadow var(--duration-normal) var(--ease-standard),
+      border-color var(--duration-fast) ease,
+      background-color var(--duration-normal) ease;
   }
 
+  .ptv-card-elevated {
+    background-color: var(--bg-surface, #FFFFFF);
+    border: 1px solid var(--border-color, #DCE6F5);
+    border-radius: var(--radius-lg, 14px);
+    box-shadow: var(--shadow-elevated);
+    color: var(--text-primary, #0F172A);
+  }
+
+  .ptv-card-hover:hover,
   .adp-card-hover:hover {
     transform: translateY(-2px);
-    box-shadow: var(--shadow-elevated, 0 10px 25px -5px rgba(11, 20, 40, 0.10));
+    box-shadow: var(--shadow-elevated);
   }
 
+  /* Master Input / Select / Textarea Primitives */
+  .ptv-input,
   .adp-input {
     background-color: var(--bg-input, #FFFFFF);
-    border: 1px solid var(--border-color, #E2E8F0);
-    color: var(--text-primary, #172033);
-    border-radius: 10px;
-    transition: border-color 150ms ease, box-shadow 150ms ease, background-color 200ms ease;
+    border: 1px solid var(--border-color, #DCE6F5);
+    color: var(--text-primary, #0F172A);
+    border-radius: var(--radius-md, 10px);
+    transition:
+      border-color var(--duration-fast) ease,
+      box-shadow var(--duration-fast) ease,
+      background-color var(--duration-normal) ease;
+  }
+
+  .ptv-input:focus,
+  .adp-input:focus {
+    outline: none;
+    border-color: var(--color-primary, #1D4ED8);
+    box-shadow: 0 0 0 3px rgba(29, 78, 216, 0.14);
+  }
+
+  /* Master Button Primitives */
+  .ptv-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    font-weight: var(--fw-semibold, 600);
+    border-radius: var(--radius-md, 10px);
+    white-space: nowrap;
+    cursor: pointer;
+    transition:
+      transform var(--duration-fast) var(--ease-standard),
+      background-color var(--duration-fast) ease,
+      border-color var(--duration-fast) ease,
+      box-shadow var(--duration-fast) ease,
+      filter var(--duration-fast) ease;
+  }
+
+  .ptv-btn:active:not(:disabled) {
+    transform: scale(0.985);
+  }
+
+  .ptv-btn:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+
+  .ptv-btn-primary {
+    background-color: var(--color-primary, #1D4ED8);
+    color: #FFFFFF;
+    border: 1px solid transparent;
+    box-shadow: 0 2px 6px rgba(29, 78, 216, 0.24);
+  }
+  .ptv-btn-primary:hover:not(:disabled) {
+    background-color: var(--color-primary-hover, #1E40AF);
+  }
+
+  .ptv-btn-secondary {
+    background-color: var(--color-secondary, #101B3F);
+    color: #FFFFFF;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    box-shadow: 0 2px 6px rgba(16, 27, 63, 0.20);
+  }
+  .ptv-btn-secondary:hover:not(:disabled) {
+    background-color: var(--color-secondary-elevated, #172756);
+  }
+
+  .ptv-btn-accent {
+    background-color: var(--color-accent, #06B6D4);
+    color: #0A122C;
+    border: 1px solid transparent;
+  }
+  .ptv-btn-accent:hover:not(:disabled) {
+    background-color: var(--color-accent-hover, #0891B2);
+    color: #FFFFFF;
+  }
+
+  .ptv-btn-outline {
+    background-color: var(--bg-surface, #FFFFFF);
+    color: var(--text-primary, #0F172A);
+    border: 1px solid var(--border-color, #DCE6F5);
+  }
+  .ptv-btn-outline:hover:not(:disabled) {
+    background-color: var(--bg-surface-tint, #EFF6FF);
+    border-color: var(--color-primary-border, #BFDBFE);
+  }
+
+  .ptv-btn-danger {
+    background-color: var(--color-danger, #DC2626);
+    color: #FFFFFF;
+    border: 1px solid transparent;
+  }
+  .ptv-btn-danger:hover:not(:disabled) {
+    filter: brightness(0.92);
+  }
+
+  .ptv-btn-success {
+    background-color: var(--color-success, #16A34A);
+    color: #FFFFFF;
+    border: 1px solid transparent;
+  }
+  .ptv-btn-success:hover:not(:disabled) {
+    filter: brightness(0.92);
+  }
+
+  /* Master Table Primitives */
+  .ptv-table-wrap {
+    background-color: var(--bg-surface, #FFFFFF);
+    border: 1px solid var(--border-color, #DCE6F5);
+    border-radius: var(--radius-lg, 14px);
+    box-shadow: var(--shadow-card);
+    overflow: hidden;
+  }
+
+  .ptv-table {
+    width: 100%;
+    border-collapse: collapse;
+    text-align: left;
+    font-size: var(--text-xs, 0.75rem);
+  }
+
+  .ptv-th {
+    background-color: var(--bg-surface-muted, #F8FAFC);
+    color: var(--text-secondary, #475569);
+    font-weight: var(--fw-bold, 700);
+    font-size: var(--text-caption, 0.6875rem);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    padding: 0.75rem 1rem;
+    border-bottom: 1px solid var(--border-color, #DCE6F5);
+    white-space: nowrap;
+  }
+
+  .ptv-td {
+    padding: 0.75rem 1rem;
+    border-bottom: 1px solid var(--border-color, #DCE6F5);
+    color: var(--text-primary, #0F172A);
+    vertical-align: middle;
   }
 }
 
-/* Subtle SaaS Micro-Animations (high starting opacity so slow GPUs/RDP never leave content invisible) */
+/* Subtle SaaS Micro-Animations (compositor-friendly) */
 @keyframes adpFadeSlideIn {
   from {
     opacity: 0.92;
@@ -164,16 +420,16 @@
 
 .adp-modal-enter {
   opacity: 1;
-  animation: adpFadeSlideIn 160ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: adpFadeSlideIn 160ms var(--ease-standard) forwards;
 }
 
 .adp-dropdown-enter {
   opacity: 1;
-  animation: adpDropdownIn 140ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: adpDropdownIn 140ms var(--ease-standard) forwards;
 }
 
 .adp-skeleton {
-  background: linear-gradient(90deg, var(--bg-surface-muted, #F8FAFC) 25%, var(--border-color, #E2E8F0) 50%, var(--bg-surface-muted, #F8FAFC) 75%);
+  background: linear-gradient(90deg, var(--bg-surface-muted, #F8FAFC) 25%, var(--border-color, #DCE6F5) 50%, var(--bg-surface-muted, #F8FAFC) 75%);
   background-size: 200% 100%;
   animation: adpShimmer 1.4s infinite linear;
   border-radius: 10px;
@@ -182,7 +438,7 @@
 /* Subtle Navy Scrollbar for Sidebar */
 .adp-navy-scroll {
   scrollbar-width: thin;
-  scrollbar-color: rgba(255, 157, 50, 0.40) transparent;
+  scrollbar-color: rgba(6, 182, 212, 0.45) transparent;
 }
 .adp-navy-scroll::-webkit-scrollbar {
   width: 5px;
@@ -191,11 +447,11 @@
   background: transparent;
 }
 .adp-navy-scroll::-webkit-scrollbar-thumb {
-  background: rgba(255, 157, 50, 0.28);
+  background: rgba(6, 182, 212, 0.32);
   border-radius: 9999px;
 }
 .adp-navy-scroll::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 157, 50, 0.50);
+  background: rgba(6, 182, 212, 0.55);
 }
 
 /* Dark Mode Structural Compatibility for Existing Views (zero CTA/gradient breakage) */
@@ -206,7 +462,7 @@
 .dark main .bg-slate-50\/70:not(.print-paper-white):not(.print-paper-white *),
 .dark main .bg-slate-50\/80:not(.print-paper-white):not(.print-paper-white *),
 .dark main .bg-slate-50\/50:not(.print-paper-white):not(.print-paper-white *) {
-  background-color: var(--bg-surface-muted, #182954);
+  background-color: var(--bg-surface-muted, #172855);
 }
 .dark main .bg-slate-100:not([class*="from-"]):not(.print-paper-white):not(.print-paper-white *) {
   background-color: #1B2D5C;

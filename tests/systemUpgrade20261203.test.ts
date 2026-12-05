@@ -2,14 +2,21 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
+  Branch,
   Customer,
+  Expense,
   InstallmentAgreement,
   InstallmentPaymentRecord,
   Product,
+  Purchase,
   Sale,
 } from '../src/types';
 import { computeDashboardDueSummary } from '../src/utils/dueManagementUtils';
-import { computeInstallmentDashboardStats } from '../src/utils/dashboardMetrics';
+import {
+  computeDashboardMetrics,
+  computeInstallmentDashboardStats,
+  getLocalDateKey,
+} from '../src/utils/dashboardMetrics';
 import { FeedbackStore } from '../src/utils/feedbackStore';
 import { formatDhakaClock } from '../src/utils/clockUtils';
 import { lookupProductByScannedCode } from '../src/utils/scannerLookup';
@@ -386,6 +393,244 @@ function runTests() {
     const headerSource = fs.readFileSync(headerPath, 'utf8');
     assert.equal(headerSource.includes('DhakaClock'), false, 'Header.tsx must not import or render DhakaClock');
     assert.equal(headerSource.includes('dhaka-live-clock'), false, 'Header.tsx must not render dhaka-live-clock');
+  }
+
+  // 8. Unified Dashboard: Branch isolation, voided sale exclusion & YYYY-MM-DD local calendar matching
+  {
+    const branches: Branch[] = [
+      { id: 'br_main', name: 'Main Branch', location: 'Dhaka', mobile: '01711111111', isMain: true },
+      { id: 'br_2', name: 'Chattogram Branch', location: 'CTG', mobile: '01822222222', isMain: false },
+    ];
+
+    const localEarly = new Date(2026, 11, 3, 0, 30, 0);
+    const localLate = new Date(2026, 11, 3, 23, 30, 0);
+    const localIsoToday = localEarly.toISOString();
+
+    assert.equal(getLocalDateKey('2026-12-03'), '2026-12-03', 'Calendar YYYY-MM-DD must stay exact in local space');
+    assert.equal(getLocalDateKey(localEarly), '2026-12-03');
+    assert.equal(getLocalDateKey(localLate), '2026-12-03');
+
+    const branchSales: Sale[] = [
+      makeCreditSale({ id: 'sale_main_1', branchId: 'br_main', total: 5000, paid: 5000, due: 0, date: localIsoToday, status: 'paid' }),
+      makeCreditSale({ id: 'sale_legacy_unassigned', branchId: undefined, total: 2000, paid: 2000, due: 0, date: localIsoToday, status: 'paid' }),
+      makeCreditSale({ id: 'sale_b2_1', branchId: 'br_2', total: 3500, paid: 3500, due: 0, date: localIsoToday, status: 'paid' }),
+      makeCreditSale({ id: 'sale_voided_inst', branchId: 'br_main', total: 9000, paid: 1000, due: 8000, date: localIsoToday, status: 'voided' }),
+      makeCreditSale({ id: 'sale_returned_inst', branchId: 'br_2', total: 4000, paid: 1000, due: 3000, date: localIsoToday, status: 'returned' }),
+    ];
+
+    const branchPurchases: Purchase[] = [
+      {
+        id: 'pur_main',
+        invoiceNumber: 'PUR-1',
+        date: localIsoToday,
+        supplierId: 'sup_1',
+        supplierName: 'Sup A',
+        items: [],
+        subtotal: 2500,
+        discount: 0,
+        transportCost: 0,
+        otherCost: 0,
+        total: 2500,
+        paid: 2500,
+        due: 0,
+        paymentMethod: 'cash',
+        branchId: 'br_main',
+      },
+      {
+        id: 'pur_b2',
+        invoiceNumber: 'PUR-2',
+        date: localIsoToday,
+        supplierId: 'sup_1',
+        supplierName: 'Sup A',
+        items: [],
+        subtotal: 1200,
+        discount: 0,
+        transportCost: 0,
+        otherCost: 0,
+        total: 1200,
+        paid: 1200,
+        due: 0,
+        paymentMethod: 'cash',
+        branchId: 'br_2',
+      },
+    ];
+
+    const branchExpenses: Expense[] = [
+      { id: 'exp_main', date: '2026-12-03', category: 'Rent', note: 'Main rent', amount: 400, paymentMethod: 'cash', accountId: 'acc_cash', branchId: 'br_main' },
+      { id: 'exp_legacy', date: '2026-12-03', category: 'Misc', note: 'Legacy', amount: 100, paymentMethod: 'cash', accountId: 'acc_cash' },
+      { id: 'exp_b2', date: '2026-12-03', category: 'Utility', note: 'B2 util', amount: 250, paymentMethod: 'cash', accountId: 'acc_cash', branchId: 'br_2' },
+    ];
+
+    const productsList: Product[] = [
+      makeProduct({
+        id: 'p_shared',
+        name: 'Shared Item',
+        code: 'SH-1',
+        barcode: '111',
+        category: 'General',
+        purchasePrice: 100,
+        salePrice: 150,
+        minStockAlert: 2,
+        currentStock: 10,
+        branchId: undefined,
+      }),
+      makeProduct({
+        id: 'p_main_only',
+        name: 'Main Only',
+        code: 'MO-1',
+        barcode: '222',
+        category: 'General',
+        purchasePrice: 200,
+        salePrice: 300,
+        minStockAlert: 2,
+        currentStock: 5,
+        branchId: 'br_main',
+      }),
+      makeProduct({
+        id: 'p_b2_only',
+        name: 'B2 Only',
+        code: 'B2-1',
+        barcode: '333',
+        category: 'General',
+        purchasePrice: 50,
+        salePrice: 90,
+        minStockAlert: 2,
+        currentStock: 4,
+        branchId: 'br_2',
+      }),
+    ];
+
+    const mainMetrics = computeDashboardMetrics({
+      sales: branchSales,
+      purchases: branchPurchases,
+      expenses: branchExpenses,
+      products: productsList,
+      customers: [],
+      suppliers: [],
+      accounts: [],
+      branches,
+      branchId: 'br_main',
+      range: 'today',
+      now: localLate,
+    });
+
+    assert.equal(mainMetrics.salesTotal, 7000, 'Main branch sales must include br_main + unassigned legacy sales, excluding br_2 and voided/returned');
+    assert.equal(mainMetrics.purchasesTotal, 2500);
+    assert.equal(mainMetrics.expensesTotal, 500, 'Main branch expenses must include br_main + unassigned legacy expenses');
+    assert.equal(mainMetrics.totalStockValue, 10 * 100 + 5 * 200, 'Main branch stock must include shared unassigned + br_main only');
+
+    const b2Metrics = computeDashboardMetrics({
+      sales: branchSales,
+      purchases: branchPurchases,
+      expenses: branchExpenses,
+      products: productsList,
+      customers: [],
+      suppliers: [],
+      accounts: [],
+      branches,
+      branchId: 'br_2',
+      range: 'today',
+      now: localLate,
+    });
+
+    assert.equal(b2Metrics.salesTotal, 3500, 'Branch 2 sales must exclude main/unassigned/returned sales');
+    assert.equal(b2Metrics.purchasesTotal, 1200);
+    assert.equal(b2Metrics.expensesTotal, 250);
+    assert.equal(b2Metrics.totalStockValue, 10 * 100 + 4 * 50, 'Branch 2 stock must include shared unassigned + br_2 only');
+    assert.equal(b2Metrics.branchPerformance.length, 2, 'Branch comparison must retain all branches');
+
+    const branchAgreements: InstallmentAgreement[] = [
+      makeAgreement({
+        id: 'agr_m_today',
+        branchId: 'br_main',
+        agreementDate: '2026-12-03',
+        totalPurchaseAmount: 10000,
+        downPayment: 2000,
+        remainingDue: 7000,
+        status: 'partial',
+      }),
+      makeAgreement({
+        id: 'agr_m_voided',
+        branchId: 'br_main',
+        saleId: 'sale_voided_inst',
+        agreementDate: '2026-12-03',
+        totalPurchaseAmount: 9000,
+        downPayment: 1000,
+        remainingDue: 8000,
+        status: 'partial',
+      }),
+      makeAgreement({
+        id: 'agr_b2_today',
+        branchId: 'br_2',
+        agreementDate: '2026-12-03',
+        totalPurchaseAmount: 6000,
+        downPayment: 1500,
+        remainingDue: 4000,
+        status: 'partial',
+      }),
+      makeAgreement({
+        id: 'agr_b2_returned',
+        branchId: 'br_2',
+        saleId: 'sale_returned_inst',
+        agreementDate: '2026-12-03',
+        totalPurchaseAmount: 4000,
+        downPayment: 1000,
+        remainingDue: 3000,
+        status: 'partial',
+      }),
+    ];
+
+    const branchPayments: InstallmentPaymentRecord[] = [
+      makePayment({ id: 'pm_1', agreementId: 'agr_m_today', paymentDate: '2026-12-03', amount: 1000, status: 'posted' }),
+      makePayment({ id: 'pm_voided', agreementId: 'agr_m_voided', paymentDate: '2026-12-03', amount: 500, status: 'posted' }),
+      makePayment({ id: 'pb2_1', agreementId: 'agr_b2_today', paymentDate: '2026-12-03', amount: 500, status: 'posted' }),
+    ];
+
+    const instMainEarly = computeInstallmentDashboardStats({
+      agreements: branchAgreements,
+      payments: branchPayments,
+      sales: branchSales,
+      branchId: 'br_main',
+      mainBranchId: 'br_main',
+      range: 'today',
+      now: localEarly,
+    });
+    const instMainLate = computeInstallmentDashboardStats({
+      agreements: branchAgreements,
+      payments: branchPayments,
+      sales: branchSales,
+      branchId: 'br_main',
+      mainBranchId: 'br_main',
+      range: 'today',
+      now: localLate,
+    });
+
+    assert.deepEqual(instMainEarly, instMainLate, 'Installment KPIs must remain identical from 00:30 to 23:30 local time');
+    assert.equal(instMainEarly.installmentSalesTotal, 10000);
+    assert.equal(instMainEarly.installmentCollectedTotal, 3000, 'Must include downPayment (2000) + posted payment (1000), excluding voided sale agreement');
+    assert.equal(instMainEarly.remainingInstallmentBalance, 7000);
+
+    const instB2 = computeInstallmentDashboardStats({
+      agreements: branchAgreements,
+      payments: branchPayments,
+      sales: branchSales,
+      branchId: 'br_2',
+      mainBranchId: 'br_main',
+      range: 'today',
+      now: localLate,
+    });
+    assert.equal(instB2.installmentSalesTotal, 6000);
+    assert.equal(instB2.installmentCollectedTotal, 2000);
+    assert.equal(instB2.remainingInstallmentBalance, 4000);
+
+    const dueSummaryMain = computeDashboardDueSummary({
+      sales: branchSales.filter(s => !s.branchId || s.branchId === 'br_main'),
+      installmentAgreements: branchAgreements.filter(a => a.branchId === 'br_main'),
+      customers: [],
+      todayIso: '2026-12-03',
+    });
+    assert.equal(dueSummaryMain.todayCount, 1, 'Voided sale installment agreement must be excluded from due summary');
+    assert.equal(dueSummaryMain.totalReceivable, 7000, 'Receivable total must exclude voided sale installment agreement');
   }
 
   console.log('All System Optimization & UI/UX Upgrade tests passed!');

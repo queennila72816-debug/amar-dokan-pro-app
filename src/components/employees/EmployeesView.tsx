@@ -14,6 +14,7 @@ import {
   parseYearMonth,
 } from '../../utils/expenseHelpers';
 import { Module2DIcon } from '../icons/Protiva2DIcons';
+import { PageHeader, ActionButton } from '../ui';
 import {
   UserCheck,
   Plus,
@@ -218,28 +219,24 @@ export const EmployeesView: React.FC = () => {
 
   return (
     <div className="space-y-4">
-      {/* Top Header */}
-      <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <Module2DIcon moduleId="employees" size="header" />
-          <div>
-            <h2 className="text-lg font-bold text-slate-900 tracking-tight">
-              {'Employees & Payroll'}
-            </h2>
-            <p className="text-xs text-slate-600 mt-0.5">
-              {'Manage staff roles, permissions & salary disbursements'}
-            </p>
-          </div>
-        </div>
-
-        <button
-          onClick={handleOpenAdd}
-          className="flex items-center gap-2 px-3.5 py-2 text-xs md:text-sm font-semibold text-white bg-[#8B5CF6] hover:brightness-110 rounded-[10px] shadow-xs transition-all self-start md:self-auto cursor-pointer"
-        >
-          <Plus className="w-4 h-4" />
-          <span>{'Add Employee'}</span>
-        </button>
-      </div>
+      <PageHeader
+        moduleId="employees"
+        breadcrumbs={[
+          { label: 'Administration' },
+          { label: 'Employees & Payroll' },
+        ]}
+        title="Employees & Payroll"
+        subtitle="Manage staff roles, permissions & salary disbursements"
+        actions={
+          <ActionButton
+            variant="primary"
+            onClick={handleOpenAdd}
+            icon={<Plus className="w-4 h-4" />}
+          >
+            Add Employee
+          </ActionButton>
+        }
+      />
 
       {/* Employees List — Mobile Cards (<768px) & Desktop/Tablet Table (768px+) */}
       <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">

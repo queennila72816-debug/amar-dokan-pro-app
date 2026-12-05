@@ -1,53 +1,63 @@
-export const formatCurrency = (amount: number, lang: 'bn' | 'en' = 'en'): string => {
-  const rounded = Math.round(amount);
-  const formattedEn = new Intl.NumberFormat('en-BD', {
+import { AppLanguage, getLanguageMeta, normalizeAppLanguage } from '../i18n/types';
+import { formatLocalizedNumber } from '../i18n/translator';
+
+export const formatCurrency = (
+  amount: number,
+  lang: AppLanguage | string = 'en',
+  currencySymbol: string = '৳'
+): string => {
+  const activeLang = normalizeAppLanguage(lang);
+  const safeVal = Number.isFinite(Number(amount)) ? Number(amount) : 0;
+  const rounded = Math.round(safeVal);
+  const isNegative = rounded < 0;
+  const absVal = Math.abs(rounded);
+
+  const formattedNum = new Intl.NumberFormat('en-BD', {
     maximumFractionDigits: 0,
-  }).format(rounded);
+  }).format(absVal);
 
-  if (lang === 'en') {
-    return `৳${formattedEn}`;
-  }
+  const localizedNum =
+    activeLang === 'bn' ? formatLocalizedNumber(formattedNum, 'bn') : formattedNum;
 
-  // Convert to Bengali digits
-  const bnDigits: Record<string, string> = {
-    '0': '০',
-    '1': '১',
-    '2': '২',
-    '3': '৩',
-    '4': '৪',
-    '5': '৫',
-    '6': '৬',
-    '7': '৭',
-    '8': '৮',
-    '9': '৯',
-  };
-
-  const formattedBn = formattedEn.replace(/\d/g, (d) => bnDigits[d] || d);
-  return `৳${formattedBn}`;
+  return `${isNegative ? '-' : ''}${currencySymbol}${localizedNum}`;
 };
 
-export const toBnNumber = (num: number | string, lang: 'bn' | 'en' = 'en'): string => {
-  if (lang === 'en') {
-    return String(num);
+export const formatNumber = (
+  num: number | string,
+  lang: AppLanguage | string = 'en'
+): string => {
+  const activeLang = normalizeAppLanguage(lang);
+  if (typeof num === 'number' && Number.isFinite(num)) {
+    const formatted = new Intl.NumberFormat('en-BD', {
+      maximumFractionDigits: 2,
+    }).format(num);
+    return formatLocalizedNumber(formatted, activeLang);
   }
-  const bnDigits: Record<string, string> = {
-    '0': '০',
-    '1': '১',
-    '2': '২',
-    '3': '৩',
-    '4': '৪',
-    '5': '৫',
-    '6': '৬',
-    '7': '৭',
-    '8': '৮',
-    '9': '৯',
-  };
-  return String(num).replace(/\d/g, (d) => bnDigits[d] || d);
+  return formatLocalizedNumber(num, activeLang);
 };
 
-export const formatDate = (isoString: string, lang: 'bn' | 'en' = 'en'): string => {
+export const toBnNumber = (
+  num: number | string,
+  lang: AppLanguage | string = 'en'
+): string => {
+  const activeLang = normalizeAppLanguage(lang);
+  return formatLocalizedNumber(num, activeLang);
+};
+
+export const formatDate = (
+  isoString: string,
+  lang: AppLanguage | string = 'en'
+): string => {
+  const activeLang = normalizeAppLanguage(lang);
   try {
-    const date = new Date(isoString);
+    const trimmed = String(isoString || '').trim();
+    if (!trimmed) return '';
+    // Keep pure YYYY-MM-DD strings in local calendar space to prevent UTC day shift
+    const dateOnlyMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed);
+    const date = dateOnlyMatch
+      ? new Date(Number(dateOnlyMatch[1]), Number(dateOnlyMatch[2]) - 1, Number(dateOnlyMatch[3]))
+      : new Date(trimmed);
+
     if (isNaN(date.getTime())) return isoString;
 
     const day = date.getDate();
@@ -63,8 +73,16 @@ export const formatDate = (isoString: string, lang: 'bn' | 'en' = 'en'): string 
       'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'
     ];
 
-    if (lang === 'bn') {
-      return `${toBnNumber(day)} ${bnMonths[monthIndex]}, ${toBnNumber(year)}`;
+    if (activeLang === 'bn') {
+      return `${toBnNumber(day, 'bn')} ${bnMonths[monthIndex]}, ${toBnNumber(year, 'bn')}`;
+    }
+    if (activeLang !== 'en') {
+      const meta = getLanguageMeta(activeLang);
+      return new Intl.DateTimeFormat(meta.localeTag, {
+        day: 'numeric',
+        month: 'short',
+        year: 'numeric',
+      }).format(date);
     }
     return `${day} ${enMonths[monthIndex]} ${year}`;
   } catch {
@@ -72,13 +90,37 @@ export const formatDate = (isoString: string, lang: 'bn' | 'en' = 'en'): string 
   }
 };
 
-export const formatTime = (isoString: string): string => {
+export const formatTime = (
+  isoString: string,
+  lang: AppLanguage | string = 'en'
+): string => {
+  const activeLang = normalizeAppLanguage(lang);
   try {
     const date = new Date(isoString);
-    return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    if (isNaN(date.getTime())) return '';
+    const meta = getLanguageMeta(activeLang);
+    const formatted = date.toLocaleTimeString(activeLang === 'bn' ? 'en-US' : meta.localeTag, {
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+    if (activeLang === 'bn') {
+      return toBnNumber(formatted, 'bn')
+        .replace(/\bAM\b/i, 'সকাল/পূর্বাহ্ণ')
+        .replace(/\bPM\b/i, 'অপরাহ্ণ');
+    }
+    return formatted;
   } catch {
     return '';
   }
+};
+
+export const formatDateTime = (
+  isoString: string,
+  lang: AppLanguage | string = 'en'
+): string => {
+  const d = formatDate(isoString, lang);
+  const tm = formatTime(isoString, lang);
+  return tm ? `${d} · ${tm}` : d;
 };
 
 export const generateInvoiceNumber = (prefix: string = 'INV'): string => {

@@ -2,7 +2,7 @@ import React, { useState, useMemo } from 'react';
 import { useApp } from '../../context/AppContext';
 import { useActionFeedback } from '../../context/ActionFeedbackContext';
 import { Product, ProductVariant, Supplier, ReorderSuggestion, DraftPurchaseOrder, Purchase } from '../../types';
-import { formatCurrency, formatDate } from '../../utils/formatters';
+import { useTranslation } from '../../i18n';
 import { ComboboxOption, SearchableCombobox } from '../common/SearchableCombobox';
 import { Module2DIcon } from '../icons/Protiva2DIcons';
 import {
@@ -27,6 +27,23 @@ import {
 export const SmartReorderView: React.FC = () => {
   const { products, sales, suppliers, recordPurchase, activeBranchId, branches } = useApp();
   const feedback = useActionFeedback();
+  const { bi, formatMoney, formatNum } = useTranslation();
+
+  const reorderStatusLabel = (status: ReorderSuggestion['status']) => {
+    switch (status) {
+      case 'out_of_stock':
+        return bi('Out of Stock', 'স্টক শেষ');
+      case 'critical':
+        return bi('Critical', 'জরুরি');
+      case 'low':
+        return bi('Low', 'কম');
+      case 'overstocked':
+        return bi('Overstocked', 'অতিরিক্ত স্টক');
+      case 'healthy':
+      default:
+        return bi('Healthy', 'স্বাভাবিক');
+    }
+  };
 
   // Settings for formulas
   const [analysisDays, setAnalysisDays] = useState<number>(30); // 7, 14, 30 days
@@ -61,10 +78,10 @@ export const SmartReorderView: React.FC = () => {
         id: s.id,
         label: s.company ? `${s.company} (${s.name})` : s.name,
         sublabel: s.mobile || s.address || undefined,
-        badge: s.currentDue > 0 ? `Due: ${formatCurrency(s.currentDue, 'en')}` : undefined,
+        badge: s.currentDue > 0 ? `${bi('Due', 'বাকি')}: ${formatMoney(s.currentDue)}` : undefined,
         searchText: `${s.name} ${s.company || ''} ${s.mobile || ''}`,
       })),
-    [suppliers]
+    [suppliers, bi, formatMoney]
   );
 
   // 1. Calculate sales velocity per product and variant
@@ -235,21 +252,21 @@ export const SmartReorderView: React.FC = () => {
 
     setDraftItems(itemsToOrder);
     setPoSupplierId(suppliers[0]?.id || '');
-    setPoNotes('Auto-generated based on sales velocity and minimum stock alert levels.');
+    setPoNotes(bi('Auto-generated based on sales velocity and minimum stock alert levels.', 'বিক্রয়ের গতি ও সর্বনিম্ন স্টক সতর্কতা অনুযায়ী স্বয়ংক্রিয়ভাবে তৈরি।'));
     setIsDraftPoModalOpen(true);
   };
 
   // Convert Draft PO directly into Purchase
   const handleConfirmPurchase = async () => {
     if (draftItems.length === 0) {
-      feedback.showWarning('No Items Selected', 'Add at least one reorder item before creating a Purchase Order.');
+      feedback.showWarning(bi('No Items Selected', 'কোনো আইটেম নির্বাচিত নয়'), bi('Add at least one reorder item before creating a Purchase Order.', 'ক্রয় আদেশ তৈরির আগে কমপক্ষে একটি পণ্য যোগ করুন।'));
       return;
     }
     if (isCreatingPo) return;
 
     const supplier = suppliers.find(s => s.id === poSupplierId) || suppliers[0];
     if (!supplier) {
-      feedback.showWarning('Supplier Required', 'Please create or select a supplier before creating a Purchase Order.');
+      feedback.showWarning(bi('Supplier Required', 'সরবরাহকারী প্রয়োজন'), bi('Please create or select a supplier before creating a Purchase Order.', 'ক্রয় আদেশ তৈরির আগে একজন সরবরাহকারী নির্বাচন বা তৈরি করুন।'));
       return;
     }
 
@@ -281,17 +298,21 @@ export const SmartReorderView: React.FC = () => {
 
     setIsCreatingPo(true);
     const toastId = 'smart_reorder_create_po';
-    feedback.showLoading('Creating Purchase Order...', `Restocking ${draftItems.length} low-stock item(s)`, toastId);
+    feedback.showLoading(
+      bi('Creating Purchase Order...', 'ক্রয় আদেশ তৈরি হচ্ছে...'),
+      bi(`Restocking ${draftItems.length} low-stock item(s)`, `${formatNum(draftItems.length)}টি কম-স্টক আইটেম পুনরায় স্টক করা হচ্ছে`),
+      toastId
+    );
     try {
       await recordPurchase(purchasePayload);
       setIsDraftPoModalOpen(false);
       feedback.showSuccess(
-        'Purchase Order Created!',
-        'Product and variant inventory levels have been updated cleanly.',
+        bi('Purchase Order Created!', 'ক্রয় আদেশ তৈরি সম্পন্ন!'),
+        bi('Product and variant inventory levels have been updated cleanly.', 'পণ্য ও ভ্যারিয়েন্টের মজুদ সফলভাবে আপডেট হয়েছে।'),
         toastId
       );
     } catch (err: any) {
-      feedback.showError('Purchase order failed', err?.message || 'Failed to create purchase order in database.', {
+      feedback.showError(bi('Purchase order failed', 'ক্রয় আদেশ ব্যর্থ'), err?.message || bi('Failed to create purchase order in database.', 'ডাটাবেজে ক্রয় আদেশ সংরক্ষণ ব্যর্থ হয়েছে।'), {
         id: toastId,
         onRetry: () => {
           void handleConfirmPurchase();
@@ -309,9 +330,12 @@ export const SmartReorderView: React.FC = () => {
         <div className="flex items-center gap-3">
           <Module2DIcon moduleId="reorder" size="header" />
           <div>
-            <h1 className="text-xl font-bold text-slate-900">Smart Reorder &amp; Stock Velocity Alert</h1>
+            <h1 className="text-xl font-bold text-slate-900">{bi('Smart Reorder & Stock Velocity Alert', 'স্মার্ট রিঅর্ডার ও স্টক গতি সতর্কতা')}</h1>
             <p className="text-xs text-slate-500 mt-0.5">
-              Automated procurement calculations based on variant-level sales velocity and supplier lead times.
+              {bi(
+                'Automated procurement calculations based on variant-level sales velocity and supplier lead times.',
+                'ভ্যারিয়েন্ট-ভিত্তিক বিক্রয়ের গতি ও সরবরাহকারীর লিড টাইম অনুযায়ী স্বয়ংক্রিয় ক্রয় হিসাব।'
+              )}
             </p>
           </div>
         </div>
@@ -323,7 +347,7 @@ export const SmartReorderView: React.FC = () => {
             className="flex items-center gap-2 px-5 py-2.5 bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white text-xs font-bold rounded-xl shadow-xs transition-colors cursor-pointer"
           >
             <ShoppingCart className="w-4 h-4" />
-            <span>Generate Draft PO ({criticalCount} Low Items)</span>
+            <span>{bi('Generate Draft PO', 'খসড়া ক্রয় আদেশ তৈরি')} ({formatNum(criticalCount)} {bi('Low Items', 'কম স্টক')})</span>
           </button>
         </div>
       </div>
@@ -332,47 +356,47 @@ export const SmartReorderView: React.FC = () => {
       <div className="grid grid-cols-2 min-[1200px]:grid-cols-4 gap-3 sm:gap-4">
         <div className="p-5 bg-white rounded-2xl border border-slate-200 shadow-xs">
           <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">
-            Out of Stock Variants
+            {bi('Out of Stock Variants', 'স্টক শেষ ভ্যারিয়েন্ট')}
           </span>
           <div className="flex items-baseline gap-2 mt-2">
             <span className="text-2xl font-black text-rose-600 font-mono-num">
-              {outOfStockCount}
+              {formatNum(outOfStockCount)}
             </span>
-            <span className="text-xs text-rose-500 font-semibold">Immediate reorder required</span>
+            <span className="text-xs text-rose-500 font-semibold">{bi('Immediate reorder required', 'জরুরি রিঅর্ডার প্রয়োজন')}</span>
           </div>
         </div>
 
         <div className="p-5 bg-white rounded-2xl border border-slate-200 shadow-xs">
           <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">
-            Critical &amp; Low Stock
+            {bi('Critical & Low Stock', 'জরুরি ও কম স্টক')}
           </span>
           <div className="flex items-baseline gap-2 mt-2">
             <span className="text-2xl font-black text-amber-600 font-mono-num">
-              {criticalCount}
+              {formatNum(criticalCount)}
             </span>
-            <span className="text-xs text-slate-500">Below Reorder Point</span>
+            <span className="text-xs text-slate-500">{bi('Below Reorder Point', 'রিঅর্ডার সীমার নিচে')}</span>
           </div>
         </div>
 
         <div className="p-5 bg-white rounded-2xl border border-slate-200 shadow-xs">
           <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">
-            Avg Velocity Period
+            {bi('Avg Velocity Period', 'গড় বিক্রয় সময়কাল')}
           </span>
           <div className="flex items-baseline gap-2 mt-2">
             <span className="text-2xl font-black text-slate-900 font-mono-num">
-              {analysisDays} Days
+              {formatNum(analysisDays)} {bi('Days', 'দিন')}
             </span>
-            <span className="text-xs text-indigo-600 font-semibold">Rolling sales history</span>
+            <span className="text-xs text-indigo-600 font-semibold">{bi('Rolling sales history', 'চলমান বিক্রয় ইতিহাস')}</span>
           </div>
         </div>
 
         <div className="p-5 bg-white rounded-2xl border border-slate-200 shadow-xs">
           <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">
-            Est. Replenishment Cost
+            {bi('Est. Replenishment Cost', 'আনুমানিক পুনঃস্টক খরচ')}
           </span>
           <div className="flex items-baseline gap-2 mt-2">
             <span className="text-2xl font-black text-emerald-700 font-mono-num">
-              {formatCurrency(totalSuggestedCost, 'en')}
+              {formatMoney(totalSuggestedCost)}
             </span>
           </div>
         </div>
@@ -383,27 +407,27 @@ export const SmartReorderView: React.FC = () => {
         <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-3 border-b gap-3">
           <div className="flex items-center gap-2 text-xs font-bold text-slate-800">
             <Sparkles className="w-4 h-4 text-purple-600" />
-            <span>Procurement Planning Parameters:</span>
+            <span>{bi('Procurement Planning Parameters:', 'ক্রয় পরিকল্পনার মানদণ্ড:')}</span>
           </div>
 
           {/* Quick tuning inputs */}
           <div className="flex flex-wrap items-center gap-4 text-xs text-slate-600">
             <label className="flex items-center gap-1.5">
-              <span>Sales History:</span>
+              <span>{bi('Sales History:', 'বিক্রয় ইতিহাস:')}</span>
               <select
                 value={analysisDays}
                 onChange={e => setAnalysisDays(Number(e.target.value))}
                 className="px-2 py-1 bg-slate-50 border border-slate-200 rounded-lg text-xs font-bold"
               >
-                <option value={7}>Last 7 Days</option>
-                <option value={14}>Last 14 Days</option>
-                <option value={30}>Last 30 Days</option>
-                <option value={60}>Last 60 Days</option>
+                <option value={7}>{bi('Last 7 Days', 'গত ৭ দিন')}</option>
+                <option value={14}>{bi('Last 14 Days', 'গত ১৪ দিন')}</option>
+                <option value={30}>{bi('Last 30 Days', 'গত ৩০ দিন')}</option>
+                <option value={60}>{bi('Last 60 Days', 'গত ৬০ দিন')}</option>
               </select>
             </label>
 
             <label className="flex items-center gap-1.5">
-              <span>Lead Time:</span>
+              <span>{bi('Lead Time:', 'ডেলিভারি সময়:')}</span>
               <input
                 type="number"
                 min="1"
@@ -412,11 +436,11 @@ export const SmartReorderView: React.FC = () => {
                 onChange={e => setDefaultLeadTimeDays(Number(e.target.value) || 7)}
                 className="w-14 px-2 py-1 bg-slate-50 border border-slate-200 rounded-lg text-xs font-bold text-center"
               />
-              <span>days</span>
+              <span>{bi('days', 'দিন')}</span>
             </label>
 
             <label className="flex items-center gap-1.5">
-              <span>Safety Buffer:</span>
+              <span>{bi('Safety Buffer:', 'সেফটি বাফার:')}</span>
               <input
                 type="number"
                 min="1"
@@ -425,7 +449,7 @@ export const SmartReorderView: React.FC = () => {
                 onChange={e => setDefaultSafetyStockDays(Number(e.target.value) || 5)}
                 className="w-14 px-2 py-1 bg-slate-50 border border-slate-200 rounded-lg text-xs font-bold text-center"
               />
-              <span>days</span>
+              <span>{bi('days', 'দিন')}</span>
             </label>
           </div>
         </div>
@@ -437,7 +461,7 @@ export const SmartReorderView: React.FC = () => {
               type="text"
               value={searchQuery}
               onChange={e => setSearchQuery(e.target.value)}
-              placeholder="Search product, SKU, variant..."
+              placeholder={bi('Search product, SKU, variant...', 'পণ্য, SKU বা ভ্যারিয়েন্ট খুঁজুন...')}
               className="w-full pl-9 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-900 focus:bg-white"
             />
             <Package className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
@@ -449,9 +473,9 @@ export const SmartReorderView: React.FC = () => {
               onChange={e => setUrgencyFilter(e.target.value as any)}
               className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800"
             >
-              <option value="critical">Critical / Out of Stock</option>
-              <option value="all">All Inventory Statuses</option>
-              <option value="healthy">Healthy Stock Only</option>
+              <option value="critical">{bi('Critical / Out of Stock', 'জরুরি / স্টক শেষ')}</option>
+              <option value="all">{bi('All Inventory Statuses', 'সব মজুদের অবস্থা')}</option>
+              <option value="healthy">{bi('Healthy Stock Only', 'শুধুমাত্র স্বাভাবিক স্টক')}</option>
             </select>
           </div>
 
@@ -461,7 +485,7 @@ export const SmartReorderView: React.FC = () => {
               onChange={e => setSelectedSupplierFilter(e.target.value)}
               className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800"
             >
-              <option value="all">All Preferred Suppliers</option>
+              <option value="all">{bi('All Preferred Suppliers', 'সব নির্ধারিত সরবরাহকারী')}</option>
               {suppliers.map(s => (
                 <option key={s.id} value={s.id}>{s.name}</option>
               ))}
@@ -499,13 +523,13 @@ export const SmartReorderView: React.FC = () => {
                       : 'bg-emerald-100 text-emerald-800'
                   }`}
                 >
-                  {item.status.replace(/_/g, ' ')}
+                  {reorderStatusLabel(item.status)}
                 </span>
               </div>
 
               <div className="grid grid-cols-3 gap-2 p-2 rounded-lg bg-slate-50 border border-slate-100 text-[11px]">
                 <div>
-                  <span className="text-slate-500 block">Stock</span>
+                  <span className="text-slate-500 block">{bi('Stock', 'স্টক')}</span>
                   <span
                     className={`font-mono font-bold ${
                       item.currentStock <= 0
@@ -515,28 +539,28 @@ export const SmartReorderView: React.FC = () => {
                         : 'text-emerald-800'
                     }`}
                   >
-                    {item.currentStock} pcs
+                    {formatNum(item.currentStock)} {bi('pcs', 'পিস')}
                   </span>
                 </div>
                 <div>
-                  <span className="text-slate-500 block">Velocity</span>
-                  <span className="font-mono font-semibold text-slate-800">{item.dailySalesRate}/day</span>
+                  <span className="text-slate-500 block">{bi('Velocity', 'গতি')}</span>
+                  <span className="font-mono font-semibold text-slate-800">{formatNum(item.dailySalesRate)}/{bi('day', 'দিন')}</span>
                 </div>
                 <div className="text-right">
-                  <span className="text-slate-500 block">Order Qty</span>
-                  <span className="font-mono font-bold text-indigo-700">+{item.suggestedOrderQty} pcs</span>
+                  <span className="text-slate-500 block">{bi('Order Qty', 'অর্ডার পরিমাণ')}</span>
+                  <span className="font-mono font-bold text-indigo-700">+{formatNum(item.suggestedOrderQty)} {bi('pcs', 'পিস')}</span>
                 </div>
               </div>
 
               <div className="flex items-center justify-between text-[11px] text-slate-600 pt-0.5">
-                <span>Unit: <strong className="font-mono-num">{formatCurrency(item.unitPurchasePrice, 'en')}</strong> · ROP {item.reorderPoint}</span>
-                <span className="font-mono-num font-bold text-slate-900">Est: {formatCurrency(item.estimatedCost, 'en')}</span>
+                <span>{bi('Unit', 'একক')}: <strong className="font-mono-num">{formatMoney(item.unitPurchasePrice)}</strong> · {bi('ROP', 'রিঅর্ডার পয়েন্ট')} {formatNum(item.reorderPoint)}</span>
+                <span className="font-mono-num font-bold text-slate-900">{bi('Est', 'আনুমানিক')}: {formatMoney(item.estimatedCost)}</span>
               </div>
             </div>
           ))}
           {filteredSuggestions.length === 0 && (
             <div className="p-8 text-center text-xs text-slate-400">
-              No inventory alerts found matching criteria.
+              {bi('No inventory alerts found matching criteria.', 'শর্ত অনুযায়ী কোনো মজুদ সতর্কতা পাওয়া যায়নি।')}
             </div>
           )}
         </div>
@@ -546,15 +570,15 @@ export const SmartReorderView: React.FC = () => {
           <table className="w-full text-left text-xs border-collapse">
             <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
               <tr>
-                <th className="py-3 px-3">Product &amp; Variant</th>
+                <th className="py-3 px-3">{bi('Product & Variant', 'পণ্য ও ভ্যারিয়েন্ট')}</th>
                 <th className="py-3 px-3">SKU</th>
-                <th className="py-3 px-3">Current Stock</th>
-                <th className="py-3 px-3">Daily Velocity</th>
-                <th className="py-3 px-3">Reorder Point</th>
-                <th className="py-3 px-3">Status</th>
-                <th className="py-3 px-3">Suggested Order</th>
-                <th className="py-3 px-3">Unit Cost</th>
-                <th className="py-3 px-3 text-right">Est. Cost</th>
+                <th className="py-3 px-3">{bi('Current Stock', 'বর্তমান স্টক')}</th>
+                <th className="py-3 px-3">{bi('Daily Velocity', 'দৈনিক বিক্রয়')}</th>
+                <th className="py-3 px-3">{bi('Reorder Point', 'রিঅর্ডার পয়েন্ট')}</th>
+                <th className="py-3 px-3">{bi('Status', 'অবস্থা')}</th>
+                <th className="py-3 px-3">{bi('Suggested Order', 'প্রস্তাবিত অর্ডার')}</th>
+                <th className="py-3 px-3">{bi('Unit Cost', 'একক ক্রয়')}</th>
+                <th className="py-3 px-3 text-right">{bi('Est. Cost', 'আনুমানিক খরচ')}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -580,20 +604,20 @@ export const SmartReorderView: React.FC = () => {
                             : 'bg-emerald-100 text-emerald-800'
                         }`}
                       >
-                        {item.currentStock} pcs
+                        {formatNum(item.currentStock)} {bi('pcs', 'পিস')}
                       </span>
                     </td>
                     <td className="py-2.5 px-3 font-mono">
                       {item.dailySalesRate > 0 ? (
                         <span className="font-semibold text-slate-800">
-                          {item.dailySalesRate} pcs/day
+                          {formatNum(item.dailySalesRate)} {bi('pcs/day', 'পিস/দিন')}
                         </span>
                       ) : (
-                        <span className="text-slate-400">0.0</span>
+                        <span className="text-slate-400">{formatNum(0.0)}</span>
                       )}
                     </td>
                     <td className="py-2.5 px-3 font-mono text-slate-600">
-                      {item.reorderPoint} pcs
+                      {formatNum(item.reorderPoint)} {bi('pcs', 'পিস')}
                     </td>
                     <td className="py-2.5 px-3">
                       <span
@@ -607,17 +631,17 @@ export const SmartReorderView: React.FC = () => {
                             : 'bg-emerald-100 text-emerald-800'
                         }`}
                       >
-                        {item.status.replace(/_/g, ' ')}
+                        {reorderStatusLabel(item.status)}
                       </span>
                     </td>
                     <td className="py-2.5 px-3 font-mono font-bold text-indigo-700">
-                      +{item.suggestedOrderQty} pcs
+                      +{formatNum(item.suggestedOrderQty)} {bi('pcs', 'পিস')}
                     </td>
                     <td className="py-2.5 px-3 font-mono-num text-slate-700">
-                      {formatCurrency(item.unitPurchasePrice, 'en')}
+                      {formatMoney(item.unitPurchasePrice)}
                     </td>
                     <td className="py-2.5 px-3 text-right font-bold font-mono-num text-slate-900">
-                      {formatCurrency(item.estimatedCost, 'en')}
+                      {formatMoney(item.estimatedCost)}
                     </td>
                   </tr>
                 );
@@ -627,7 +651,7 @@ export const SmartReorderView: React.FC = () => {
 
           {filteredSuggestions.length === 0 && (
             <div className="p-8 text-center text-xs text-slate-400">
-              No inventory alerts found matching criteria.
+              {bi('No inventory alerts found matching criteria.', 'শর্ত অনুযায়ী কোনো মজুদ সতর্কতা পাওয়া যায়নি।')}
             </div>
           )}
         </div>
@@ -641,10 +665,10 @@ export const SmartReorderView: React.FC = () => {
               <div>
                 <h3 className="font-bold text-sm text-slate-900 flex items-center gap-2">
                   <FileSpreadsheet className="w-4 h-4 text-rose-600" />
-                  <span>Draft Purchase Order Generator</span>
+                  <span>{bi('Draft Purchase Order Generator', 'খসড়া ক্রয় আদেশ জেনারেটর')}</span>
                 </h3>
                 <p className="text-xs text-slate-500">
-                  Review replenishment quantities and supplier details before creating order.
+                  {bi('Review replenishment quantities and supplier details before creating order.', 'অর্ডার তৈরির আগে পুনঃস্টক পরিমাণ ও সরবরাহকারীর তথ্য যাচাই করুন।')}
                 </p>
               </div>
               <button
@@ -657,20 +681,20 @@ export const SmartReorderView: React.FC = () => {
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="text-[11px] font-semibold text-slate-700 block mb-1">Select Supplier</label>
+                <label className="text-[11px] font-semibold text-slate-700 block mb-1">{bi('Select Supplier', 'সরবরাহকারী নির্বাচন করুন')}</label>
                 <SearchableCombobox
-                  ariaLabel="Select Supplier"
+                  ariaLabel={bi('Select Supplier', 'সরবরাহকারী নির্বাচন করুন')}
                   options={supplierOptions}
                   value={poSupplierId}
                   onChange={setPoSupplierId}
-                  placeholder="Type to search supplier..."
-                  emptyMessage="No matching suppliers found"
+                  placeholder={bi('Type to search supplier...', 'সরবরাহকারী খুঁজতে টাইপ করুন...')}
+                  emptyMessage={bi('No matching suppliers found', 'কোনো মিল পাওয়া যায়নি')}
                   size="sm"
                 />
               </div>
 
               <div>
-                <label className="text-[11px] font-semibold text-slate-700">Order Notes / PO Ref</label>
+                <label className="text-[11px] font-semibold text-slate-700">{bi('Order Notes / PO Ref', 'অর্ডার নোট / PO রেফ')}</label>
                 <input
                   type="text"
                   value={poNotes}
@@ -686,10 +710,10 @@ export const SmartReorderView: React.FC = () => {
                 <table className="w-full min-w-[460px] text-left text-xs border-collapse">
                 <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
                   <tr>
-                    <th className="py-2 px-3">Item / Variant</th>
-                    <th className="py-2 px-3 w-28 text-center">Order Qty</th>
-                    <th className="py-2 px-3">Cost/pc</th>
-                    <th className="py-2 px-3 text-right">Subtotal</th>
+                    <th className="py-2 px-3">{bi('Item / Variant', 'পণ্য / ভ্যারিয়েন্ট')}</th>
+                    <th className="py-2 px-3 w-28 text-center">{bi('Order Qty', 'অর্ডার পরিমাণ')}</th>
+                    <th className="py-2 px-3">{bi('Cost/pc', 'একক ক্রয়')}</th>
+                    <th className="py-2 px-3 text-right">{bi('Subtotal', 'সাবটোটাল')}</th>
                     <th className="py-2 px-3 w-8"></th>
                   </tr>
                 </thead>
@@ -721,9 +745,9 @@ export const SmartReorderView: React.FC = () => {
                           className="w-16 px-2 py-1 text-center font-bold text-xs border border-slate-300 rounded-lg"
                         />
                       </td>
-                      <td className="py-2 px-3 font-mono-num">{formatCurrency(item.unitPrice, 'en')}</td>
+                      <td className="py-2 px-3 font-mono-num">{formatMoney(item.unitPrice)}</td>
                       <td className="py-2 px-3 text-right font-mono-num font-bold">
-                        {formatCurrency(item.total, 'en')}
+                        {formatMoney(item.total)}
                       </td>
                       <td className="py-2 px-3 text-center">
                         <button
@@ -744,12 +768,12 @@ export const SmartReorderView: React.FC = () => {
             {/* Total */}
             <div className="flex justify-between items-center pt-2">
               <span className="text-xs text-slate-500">
-                Total Items: {draftItems.length}
+                {bi('Total Items', 'মোট আইটেম')}: {formatNum(draftItems.length)}
               </span>
               <div className="text-right">
-                <span className="text-xs text-slate-500 mr-2">Total Estimated PO:</span>
+                <span className="text-xs text-slate-500 mr-2">{bi('Total Estimated PO', 'মোট আনুমানিক অর্ডার')}:</span>
                 <span className="text-base font-extrabold text-slate-900 font-mono-num">
-                  {formatCurrency(draftItems.reduce((s, i) => s + i.total, 0), 'en')}
+                  {formatMoney(draftItems.reduce((s, i) => s + i.total, 0))}
                 </span>
               </div>
             </div>
@@ -761,7 +785,7 @@ export const SmartReorderView: React.FC = () => {
                 onClick={() => setIsDraftPoModalOpen(false)}
                 className="px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-lg"
               >
-                Cancel
+                {bi('Cancel', 'বাতিল')}
               </button>
               <button
                 type="button"
@@ -769,7 +793,7 @@ export const SmartReorderView: React.FC = () => {
                 onClick={handleConfirmPurchase}
                 className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-bold rounded-xl shadow-xs"
               >
-                {isCreatingPo ? 'Creating Purchase...' : 'Create Official Purchase Order'}
+                {isCreatingPo ? bi('Creating Purchase...', 'ক্রয় তৈরি হচ্ছে...') : bi('Create Official Purchase Order', 'অফিসিয়াল ক্রয় আদেশ তৈরি করুন')}
               </button>
             </div>
           </div>

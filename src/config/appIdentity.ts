@@ -6,9 +6,15 @@ import { Branch, ShopSettings } from '../types';
  */
 export const APP_IDENTITY = Object.freeze({
   name: 'PROTIVA',
+  solutionLabel: 'Smart Business Solution',
+  tagline: 'Grow your Business with Protiva',
   subtitle: 'Innovation Beyond Limits.',
-  fullTitle: 'PROTIVA - Innovation Beyond Limits.',
+  fullTitle: 'PROTIVA — Grow your Business with Protiva',
   shortName: 'PROTIVA',
+  developer: 'Md. Shohel Rana',
+  developerCredit: 'Developed By Md. Shohel Rana',
+  version: '1.0.0',
+  copyright: '© 2026 Protiva. All rights reserved.',
   logoPath: '/protiva-logo.png',
   symbolPath: '/protiva-symbol.png',
 } as const);

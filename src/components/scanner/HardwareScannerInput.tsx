@@ -5,6 +5,7 @@ import {
   ScannerHidPreferences,
 } from '../../utils/scannerLookup';
 import { useHardwareScanner } from '../../hooks/useHardwareScanner';
+import { useTranslation } from '../../i18n/LanguageContext';
 import { Barcode, CheckCircle2, Settings2, Usb } from 'lucide-react';
 
 interface HardwareScannerInputProps {
@@ -19,11 +20,18 @@ interface HardwareScannerInputProps {
 export const HardwareScannerInput: React.FC<HardwareScannerInputProps> = ({
   onScan,
   autoFocus = false,
-  placeholder = 'Click here & scan with USB / Bluetooth barcode scanner...',
+  placeholder,
   showPreferences = true,
   compact = false,
   label,
 }) => {
+  const { bi, formatNum } = useTranslation();
+  const resolvedPlaceholder =
+    placeholder ||
+    bi(
+      'Click here & scan with USB / Bluetooth barcode scanner...',
+      'এখানে ক্লিক করে USB / ব্লুটুথ বারকোড স্ক্যানার দিয়ে স্ক্যান করুন...'
+    );
   const inputRef = useRef<HTMLInputElement | null>(null);
   const [value, setValue] = useState('');
   const [isFocused, setIsFocused] = useState(false);
@@ -90,7 +98,11 @@ export const HardwareScannerInput: React.FC<HardwareScannerInputProps> = ({
             }`}
           >
             <CheckCircle2 className="w-3 h-3" />
-            <span>{isFocused ? 'Scanner Input Ready' : 'Click input to focus scanner'}</span>
+            <span>
+              {isFocused
+                ? bi('Scanner Input Ready', 'স্ক্যানার ইনপুট প্রস্তুত')
+                : bi('Click input to focus scanner', 'স্ক্যানার চালু করতে ইনপুটে ক্লিক করুন')}
+            </span>
           </span>
         </div>
       )}
@@ -106,8 +118,8 @@ export const HardwareScannerInput: React.FC<HardwareScannerInputProps> = ({
             onKeyDown={handleKeyDown}
             onFocus={() => setIsFocused(true)}
             onBlur={() => setIsFocused(false)}
-            placeholder={placeholder}
-            aria-label="USB or Bluetooth HID Barcode Scanner Input"
+            placeholder={resolvedPlaceholder}
+            aria-label={bi('USB or Bluetooth HID Barcode Scanner Input', 'USB বা ব্লুটুথ HID বারকোড স্ক্যানার ইনপুট')}
             autoComplete="off"
             spellCheck={false}
             className={`w-full pl-9 pr-20 ${
@@ -123,7 +135,7 @@ export const HardwareScannerInput: React.FC<HardwareScannerInputProps> = ({
             onClick={() => handleSubmitBuffer('manual')}
             className="absolute right-1.5 top-1/2 -translate-y-1/2 px-2.5 py-1 rounded-md bg-[#101B3F] hover:bg-[#1E2E68] text-white text-[11px] font-bold cursor-pointer"
           >
-            Scan
+            {bi('Scan', 'স্ক্যান')}
           </button>
         </div>
 
@@ -131,7 +143,7 @@ export const HardwareScannerInput: React.FC<HardwareScannerInputProps> = ({
           <button
             type="button"
             onClick={() => setShowSettings(prev => !prev)}
-            title="Configure USB / Bluetooth HID Suffix & Cooldown"
+            title={bi('Configure USB / Bluetooth HID Suffix & Cooldown', 'USB / ব্লুটুথ HID সাফিক্স ও কুলডাউন সেট করুন')}
             className={`p-2.5 rounded-[10px] border text-xs cursor-pointer transition-colors shrink-0 ${
               showSettings
                 ? 'border-[#087F8C] bg-[#087F8C]/10 text-[#087F8C]'
@@ -147,7 +159,7 @@ export const HardwareScannerInput: React.FC<HardwareScannerInputProps> = ({
         <div className="p-3 rounded-xl border border-slate-200 dark:border-[#1F3158] bg-slate-50 dark:bg-[#0E182E] grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
           <div>
             <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
-              Scanner Suffix Key
+              {bi('Scanner Suffix Key', 'স্ক্যানার সাফিক্স কী')}
             </label>
             <select
               value={prefs.terminator}
@@ -156,25 +168,25 @@ export const HardwareScannerInput: React.FC<HardwareScannerInputProps> = ({
               }
               className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-[#1F3158] bg-white dark:bg-[#101B35] text-xs"
             >
-              <option value="both">Enter or Tab (Recommended)</option>
-              <option value="enter">Enter Key Only</option>
-              <option value="tab">Tab Key Only</option>
+              <option value="both">{bi('Enter or Tab (Recommended)', 'Enter অথবা Tab (প্রস্তাবিত)')}</option>
+              <option value="enter">{bi('Enter Key Only', 'শুধুমাত্র Enter কী')}</option>
+              <option value="tab">{bi('Tab Key Only', 'শুধুমাত্র Tab কী')}</option>
             </select>
           </div>
 
           <div>
             <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
-              Duplicate Scan Cooldown
+              {bi('Duplicate Scan Cooldown', 'ডুপ্লিকেট স্ক্যান বিরতি')}
             </label>
             <select
               value={prefs.duplicateCooldownMs}
               onChange={e => updatePrefs({ duplicateCooldownMs: Number(e.target.value) })}
               className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-[#1F3158] bg-white dark:bg-[#101B35] text-xs"
             >
-              <option value={0}>Off (Allow Rapid Same-Item Rescan)</option>
-              <option value={600}>0.6 sec</option>
-              <option value={1200}>1.2 sec (Recommended)</option>
-              <option value={2000}>2.0 sec</option>
+              <option value={0}>{bi('Off (Allow Rapid Same-Item Rescan)', 'বন্ধ (একই পণ্য দ্রুত পুনরায় স্ক্যান)')}</option>
+              <option value={600}>{bi('0.6 sec', `${formatNum(0.6)} সেকেন্ড`)}</option>
+              <option value={1200}>{bi('1.2 sec (Recommended)', `${formatNum(1.2)} সেকেন্ড (প্রস্তাবিত)`)}</option>
+              <option value={2000}>{bi('2.0 sec', `${formatNum(2.0)} সেকেন্ড`)}</option>
             </select>
           </div>
 
@@ -186,7 +198,7 @@ export const HardwareScannerInput: React.FC<HardwareScannerInputProps> = ({
                 onChange={e => updatePrefs({ beepOnScan: e.target.checked })}
                 className="rounded text-[#087F8C] focus:ring-[#087F8C]"
               />
-              <span>Audio beep on scan</span>
+              <span>{bi('Audio beep on scan', 'স্ক্যান করলে শব্দ হবে')}</span>
             </label>
           </div>
         </div>

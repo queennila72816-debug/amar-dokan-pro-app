@@ -1,8 +1,10 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { Menu, X } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
-import { getMobileBottomTabs } from '../../config/navigation';
+import { getMobileBottomTabs, getNavShortLabel } from '../../config/navigation';
+import { useTranslation } from '../../i18n';
 import { Module2DIcon } from '../icons/Protiva2DIcons';
+import { prefetchRoute } from '../../utils/routePrefetch';
 
 interface MobileBottomNavProps {
   activeTab: string;
@@ -11,20 +13,37 @@ interface MobileBottomNavProps {
   onToggleDrawer: () => void;
 }
 
-export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
+export const MobileBottomNav: React.FC<MobileBottomNavProps> = React.memo(({
   activeTab,
   onSelectTab,
   isDrawerOpen,
   onToggleDrawer,
 }) => {
   const { canAccess, currentUserRole, products, customers, installmentAgreements } = useApp();
+  const { t, bi, formatNum } = useTranslation();
 
-  const primaryTabs = getMobileBottomTabs(canAccess, currentUserRole, 4);
-  const lowStockCount = products.filter(p => p.isActive !== false && p.currentStock <= p.minStockAlert).length;
-  const dueCustomerCount = customers.filter(c => c.currentDue > 0).length;
-  const overdueInstallmentCount = installmentAgreements.filter(
-    a => a.status !== 'paid' && a.overdueAmount > 0
-  ).length;
+  const primaryTabs = useMemo(
+    () => getMobileBottomTabs(canAccess, currentUserRole, 4),
+    [canAccess, currentUserRole]
+  );
+
+  const { lowStockCount, dueCustomerCount, overdueInstallmentCount } = useMemo(() => {
+    let low = 0;
+    for (let i = 0; i < products.length; i++) {
+      const p = products[i];
+      if (p.isActive !== false && p.currentStock <= p.minStockAlert) low += 1;
+    }
+    let due = 0;
+    for (let i = 0; i < customers.length; i++) {
+      if (customers[i].currentDue > 0) due += 1;
+    }
+    let overdue = 0;
+    for (let i = 0; i < installmentAgreements.length; i++) {
+      const a = installmentAgreements[i];
+      if (a.status !== 'paid' && a.overdueAmount > 0) overdue += 1;
+    }
+    return { lowStockCount: low, dueCustomerCount: due, overdueInstallmentCount: overdue };
+  }, [products, customers, installmentAgreements]);
 
   const getTabBadge = (tabId: string): number | undefined => {
     if (tabId === 'customers' && dueCustomerCount > 0) return dueCustomerCount;
@@ -50,6 +69,15 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
             <button
               key={tab.id}
               type="button"
+              onMouseEnter={() => {
+                void prefetchRoute(tab.id);
+              }}
+              onFocus={() => {
+                void prefetchRoute(tab.id);
+              }}
+              onTouchStart={() => {
+                void prefetchRoute(tab.id);
+              }}
               onClick={() => {
                 if (isDrawerOpen) onToggleDrawer();
                 onSelectTab(tab.id);
@@ -57,22 +85,19 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
               aria-current={isActive ? 'page' : undefined}
               className={`relative flex flex-col items-center justify-center gap-0.5 min-h-[44px] min-w-[44px] rounded-[10px] my-1 mx-0.5 transition-all active:scale-95 cursor-pointer ${
                 isActive
-                  ? 'bg-emerald-600 text-white shadow-xs'
-                  : 'text-[#64748B] dark:text-slate-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/35 hover:text-emerald-700 dark:hover:text-emerald-300'
+                  ? 'bg-[#1D4ED8] text-white shadow-sm'
+                  : 'text-[#475569] dark:text-slate-300 hover:bg-[#EFF6FF] dark:hover:bg-[#172855] hover:text-[#1D4ED8] dark:hover:text-white'
               }`}
             >
-              {isActive && (
-                <span className="absolute top-0.5 w-6 h-0.5 rounded-full bg-white/80" />
-              )}
               <div className="relative flex items-center justify-center">
                 <Module2DIcon
                   moduleId={tab.id}
                   size={20}
-                  className={isActive ? 'scale-105' : 'opacity-90'}
+                  className={isActive ? 'brightness-110' : ''}
                 />
                 {badge !== undefined && (
                   <span className="absolute -top-1.5 -right-2.5 min-w-[15px] h-[15px] px-1 rounded-full bg-[#FF9D32] text-[#101B3F] text-[9px] font-extrabold flex items-center justify-center leading-none shadow-2xs">
-                    {badge > 99 ? '99+' : badge}
+                    {badge > 99 ? `${formatNum(99)}+` : formatNum(badge)}
                   </span>
                 )}
               </div>
@@ -81,7 +106,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
                   isActive ? 'font-extrabold' : 'font-semibold'
                 }`}
               >
-                {tab.shortLabel}
+                {getNavShortLabel(tab, t)}
               </span>
             </button>
           );
@@ -92,7 +117,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
           type="button"
           onClick={onToggleDrawer}
           aria-expanded={isDrawerOpen}
-          aria-label={isDrawerOpen ? 'Close full menu' : 'Open full menu'}
+          aria-label={isDrawerOpen ? t('header.closeMenu') : t('header.openMenu')}
           className={`relative flex flex-col items-center justify-center gap-0.5 min-h-[44px] min-w-[44px] rounded-[10px] my-1 mx-0.5 transition-all active:scale-95 cursor-pointer ${
             isDrawerOpen || isMoreModuleActive
               ? 'bg-[#101B3F] text-[#FF9D32] dark:bg-[#FF9D32] dark:text-[#101B3F]'
@@ -106,10 +131,11 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
             )}
           </div>
           <span className="text-[10px] font-bold leading-tight tracking-tight">
-            {isDrawerOpen ? 'Close' : 'Menu'}
+            {isDrawerOpen ? t('common.close') : bi('Menu', 'মেনু')}
           </span>
         </button>
       </div>
     </nav>
   );
-};
+});
+

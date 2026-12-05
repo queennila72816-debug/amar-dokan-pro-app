@@ -75,8 +75,8 @@ import {
 import { POSTER_MODEL_PRESETS } from '../../utils/posterModelAssets';
 import { removeLightBackgroundToDataUrl } from '../../utils/posterCanvasEffects';
 import { validateImageFile } from '../../services/catalogImageService';
-import { formatCurrency } from '../../utils/formatters';
 import { resolveBusinessProfile } from '../../config/appIdentity';
+import { useTranslation } from '../../i18n';
 
 const FONT_OPTIONS: Array<{ value: PosterFontFamily; label: string }> = [
   { value: 'Plus Jakarta Sans', label: 'Plus Jakarta Sans (Modern)' },
@@ -178,6 +178,7 @@ export const CustomPosterEditor: React.FC<CustomPosterEditorProps> = ({
   onSaveAsTemplate,
   onNotify,
 }) => {
+  const { bi, formatMoney, formatNum } = useTranslation();
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [leftTab, setLeftTab] = useState<LeftDrawerTab>('combo');
   const [rightTab, setRightTab] = useState<RightInspectorTab>('properties');
@@ -217,11 +218,6 @@ export const CustomPosterEditor: React.FC<CustomPosterEditorProps> = ({
   const qrResolved = useMemo(
     () => resolveComboMarketplaceQrUrl(offer, settings),
     [offer, settings]
-  );
-  const currency = settings.currency || '৳';
-  const formatMoney = useCallback(
-    (v: number) => formatCurrency(Math.round(v * 100) / 100, 'en').replace('৳', currency),
-    [currency]
   );
 
   // Auto-fit zoom once on viewport resize or canvas preset change
@@ -370,8 +366,14 @@ export const CustomPosterEditor: React.FC<CustomPosterEditorProps> = ({
     const chosen = project.layers.filter(l => selectedIds.includes(l.id));
     if (chosen.length === 0) return;
     setClipboard(chosen);
-    onNotify('success', `Copied ${chosen.length} layer(s). Press Paste or Ctrl+V.`);
-  }, [project.layers, selectedIds, onNotify]);
+    onNotify(
+      'success',
+      bi(
+        `Copied ${chosen.length} layer(s). Press Paste or Ctrl+V.`,
+        `${formatNum(chosen.length)}টি লেয়ার কপি হয়েছে। পেস্ট বা Ctrl+V চাপুন।`
+      )
+    );
+  }, [project.layers, selectedIds, onNotify, bi, formatNum]);
 
   const handlePaste = useCallback(() => {
     if (clipboard.length === 0) return;
@@ -663,14 +665,14 @@ export const CustomPosterEditor: React.FC<CustomPosterEditorProps> = ({
     if (!file) return;
     const validation = validateImageFile(file);
     if (!validation.valid) {
-      onNotify('error', validation.error || 'Unsupported image format.');
+      onNotify('error', validation.error || bi('Unsupported image format.', 'অসমর্থিত ছবি ফরম্যাট।'));
       return;
     }
     try {
       const dataUrl = await fileToOptimizedDataUrl(file, 1400);
       if (role === 'background') {
         commitProject({ ...project, backgroundImageUrl: dataUrl }, true);
-        onNotify('success', 'Custom background image added to canvas.');
+        onNotify('success', bi('Custom background image added to canvas.', 'ক্যানভাসে কাস্টম ব্যাকগ্রাউন্ড ছবি যোগ হয়েছে।'));
         return;
       }
       const w = role === 'model' ? Math.round(project.canvasWidth * 0.52) : Math.round(project.canvasWidth * 0.34);
@@ -697,9 +699,9 @@ export const CustomPosterEditor: React.FC<CustomPosterEditorProps> = ({
         tagRole: role,
       };
       addLayer(newLayer);
-      onNotify('success', 'Image inserted onto canvas.');
+      onNotify('success', bi('Image inserted onto canvas.', 'ক্যানভাসে ছবি যুক্ত হয়েছে।'));
     } catch (err: any) {
-      onNotify('error', err?.message || 'Failed to upload image.');
+      onNotify('error', err?.message || bi('Failed to upload image.', 'ছবি আপলোড করতে ব্যর্থ হয়েছে।'));
     }
   };
 
@@ -966,7 +968,7 @@ export const CustomPosterEditor: React.FC<CustomPosterEditorProps> = ({
 
     commitProject({ ...project, layers: [...project.layers, ...cardLayers] }, true);
     setSelectedIds(cardLayers.map(l => l.id));
-    onNotify('success', `Inserted grouped product card for "${item.productName}".`);
+    onNotify('success', bi(`Inserted grouped product card for "${item.productName}".`, `"${item.productName}"-এর জন্য গ্রুপড প্রোডাক্ট কার্ড যুক্ত হয়েছে।`));
   };
 
   const insertQrCodeLayer = () => {
@@ -1021,7 +1023,7 @@ export const CustomPosterEditor: React.FC<CustomPosterEditorProps> = ({
 
   const handleDistribute = (axis: 'horizontal' | 'vertical') => {
     if (selectedIds.length < 3) {
-      onNotify('warning', 'Select 3 or more objects (Shift+Click) to distribute evenly.');
+      onNotify('warning', bi('Select 3 or more objects (Shift+Click) to distribute evenly.', 'সমানভাবে বিন্যস্ত করতে ৩টি বা তার বেশি অবজেক্ট (Shift+Click) নির্বাচন করুন।'));
       return;
     }
     commitProject(
@@ -1363,7 +1365,7 @@ export const CustomPosterEditor: React.FC<CustomPosterEditorProps> = ({
             <button
               type="button"
               onPointerDown={e => startRotateDrag(e, layer)}
-              title="Drag to rotate"
+              title={bi('Drag to rotate', 'ঘোরাতে টানুন')}
               className="absolute -top-8 left-1/2 -translate-x-1/2 w-5 h-5 rounded-full bg-cyan-400 text-slate-950 border border-slate-950 flex items-center justify-center shadow cursor-grab active:cursor-grabbing"
               style={{ transform: `scale(${Math.max(1, 1 / Math.max(0.25, zoom))})` }}
             >
@@ -1396,21 +1398,21 @@ export const CustomPosterEditor: React.FC<CustomPosterEditorProps> = ({
             type="button"
             disabled={historyPast.length === 0}
             onClick={handleUndo}
-            title="Undo (Ctrl+Z)"
+            title={bi('Undo (Ctrl+Z)', 'পূর্বাবস্থা (Ctrl+Z)')}
             className="px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-35 inline-flex items-center gap-1 whitespace-nowrap cursor-pointer"
           >
             <Undo2 className="w-3.5 h-3.5" />
-            <span>Undo</span>
+            <span>{bi('Undo', 'পূর্বাবস্থা')}</span>
           </button>
           <button
             type="button"
             disabled={historyFuture.length === 0}
             onClick={handleRedo}
-            title="Redo (Ctrl+Y)"
+            title={bi('Redo (Ctrl+Y)', 'পুনরায় করুন (Ctrl+Y)')}
             className="px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-35 inline-flex items-center gap-1 whitespace-nowrap cursor-pointer"
           >
             <Redo2 className="w-3.5 h-3.5" />
-            <span>Redo</span>
+            <span>{bi('Redo', 'পুনরায়')}</span>
           </button>
 
           <div className="w-px h-5 bg-slate-700 mx-1" />
@@ -1419,7 +1421,7 @@ export const CustomPosterEditor: React.FC<CustomPosterEditorProps> = ({
             type="button"
             disabled={selectedIds.length === 0}
             onClick={handleCopy}
-            title="Copy (Ctrl+C)"
+            title={bi('Copy (Ctrl+C)', 'কপি (Ctrl+C)')}
             className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-35 cursor-pointer"
           >
             <Copy className="w-3.5 h-3.5" />
@@ -1428,16 +1430,16 @@ export const CustomPosterEditor: React.FC<CustomPosterEditorProps> = ({
             type="button"
             disabled={clipboard.length === 0}
             onClick={handlePaste}
-            title="Paste (Ctrl+V)"
+            title={bi('Paste (Ctrl+V)', 'পেস্ট (Ctrl+V)')}
             className="px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-35 text-[11px] font-semibold cursor-pointer whitespace-nowrap"
           >
-            Paste
+            {bi('Paste', 'পেস্ট')}
           </button>
           <button
             type="button"
             disabled={selectedIds.length === 0}
             onClick={handleDuplicateSelected}
-            title="Duplicate (Ctrl+D)"
+            title={bi('Duplicate (Ctrl+D)', 'অনুলিপি (Ctrl+D)')}
             className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-35 cursor-pointer"
           >
             <CopyPlus className="w-3.5 h-3.5" />
@@ -1446,7 +1448,7 @@ export const CustomPosterEditor: React.FC<CustomPosterEditorProps> = ({
             type="button"
             disabled={selectedIds.length === 0}
             onClick={deleteSelected}
-            title="Delete Selected"
+            title={bi('Delete Selected', 'নির্বাচিত মুছুন')}
             className="p-1.5 rounded-lg bg-rose-950/70 hover:bg-rose-800 text-rose-200 disabled:opacity-35 cursor-pointer"
           >
             <Trash2 className="w-3.5 h-3.5" />
@@ -1459,7 +1461,7 @@ export const CustomPosterEditor: React.FC<CustomPosterEditorProps> = ({
             type="button"
             disabled={selectedIds.length === 0}
             onClick={() => handleAlign('left')}
-            title="Align Left"
+            title={bi('Align Left', 'বামে বিন্যাস')}
             className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-35 cursor-pointer"
           >
             <AlignStartHorizontal className="w-3.5 h-3.5" />
@@ -1468,7 +1470,7 @@ export const CustomPosterEditor: React.FC<CustomPosterEditorProps> = ({
             type="button"
             disabled={selectedIds.length === 0}
             onClick={() => handleAlign('center')}
-            title="Align Horizontal Center"
+            title={bi('Align Horizontal Center', 'অনুভূমিক মাঝে')}
             className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-35 cursor-pointer"
           >
             <AlignCenterHorizontal className="w-3.5 h-3.5" />
@@ -1477,7 +1479,7 @@ export const CustomPosterEditor: React.FC<CustomPosterEditorProps> = ({
             type="button"
             disabled={selectedIds.length === 0}
             onClick={() => handleAlign('right')}
-            title="Align Right"
+            title={bi('Align Right', 'ডানে বিন্যাস')}
             className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-35 cursor-pointer"
           >
             <AlignEndHorizontal className="w-3.5 h-3.5" />
@@ -1486,7 +1488,7 @@ export const CustomPosterEditor: React.FC<CustomPosterEditorProps> = ({
             type="button"
             disabled={selectedIds.length === 0}
             onClick={() => handleAlign('top')}
-            title="Align Top"
+            title={bi('Align Top', 'উপরে বিন্যাস')}
             className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-35 cursor-pointer"
           >
             <AlignStartVertical className="w-3.5 h-3.5" />
@@ -1495,7 +1497,7 @@ export const CustomPosterEditor: React.FC<CustomPosterEditorProps> = ({
             type="button"
             disabled={selectedIds.length === 0}
             onClick={() => handleAlign('middle')}
-            title="Align Vertical Middle"
+            title={bi('Align Vertical Middle', 'উল্লম্ব মাঝে')}
             className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-35 cursor-pointer"
           >
             <AlignCenterVertical className="w-3.5 h-3.5" />
@@ -1504,7 +1506,7 @@ export const CustomPosterEditor: React.FC<CustomPosterEditorProps> = ({
             type="button"
             disabled={selectedIds.length === 0}
             onClick={() => handleAlign('bottom')}
-            title="Align Bottom"
+            title={bi('Align Bottom', 'নিচে বিন্যাস')}
             className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-35 cursor-pointer"
           >
             <AlignEndVertical className="w-3.5 h-3.5" />
@@ -1517,14 +1519,14 @@ export const CustomPosterEditor: React.FC<CustomPosterEditorProps> = ({
                 onClick={() => handleDistribute('horizontal')}
                 className="px-2 py-1 rounded-lg bg-cyan-900/60 hover:bg-cyan-800 text-[11px] font-semibold cursor-pointer whitespace-nowrap"
               >
-                Dist H
+                {bi('Dist H', 'সমান আনুভূমিক')}
               </button>
               <button
                 type="button"
                 onClick={() => handleDistribute('vertical')}
                 className="px-2 py-1 rounded-lg bg-cyan-900/60 hover:bg-cyan-800 text-[11px] font-semibold cursor-pointer whitespace-nowrap"
               >
-                Dist V
+                {bi('Dist V', 'সমান উল্লম্ব')}
               </button>
             </>
           )}
@@ -1538,11 +1540,11 @@ export const CustomPosterEditor: React.FC<CustomPosterEditorProps> = ({
                   true
                 )
               }
-              title="Group Selected Layers"
+              title={bi('Group Selected Layers', 'নির্বাচিত লেয়ার গ্রুপ করুন')}
               className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 inline-flex items-center gap-1 text-[11px] font-semibold cursor-pointer whitespace-nowrap"
             >
               <Group className="w-3.5 h-3.5" />
-              <span>Group</span>
+              <span>{bi('Group', 'গ্রুপ')}</span>
             </button>
           )}
           {primarySelectedLayer?.groupId && (
@@ -1554,11 +1556,11 @@ export const CustomPosterEditor: React.FC<CustomPosterEditorProps> = ({
                   true
                 )
               }
-              title="Ungroup"
+              title={bi('Ungroup', 'গ্রুপ ভাঙুন')}
               className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 inline-flex items-center gap-1 text-[11px] font-semibold cursor-pointer whitespace-nowrap"
             >
               <Ungroup className="w-3.5 h-3.5" />
-              <span>Ungroup</span>
+              <span>{bi('Ungroup', 'আনগ্রুপ')}</span>
             </button>
           )}
         </div>
@@ -1573,7 +1575,7 @@ export const CustomPosterEditor: React.FC<CustomPosterEditorProps> = ({
             }`}
           >
             <Grid className="w-3.5 h-3.5" />
-            <span>Grid</span>
+            <span>{bi('Grid', 'গ্রিড')}</span>
           </button>
 
           <div className="inline-flex items-center bg-slate-800 rounded-lg p-0.5">
@@ -1589,7 +1591,7 @@ export const CustomPosterEditor: React.FC<CustomPosterEditorProps> = ({
               onClick={fitCanvasToViewport}
               className="px-2 text-[11px] font-mono-num font-bold hover:text-cyan-300 cursor-pointer whitespace-nowrap"
             >
-              {Math.round(zoom * 100)}%
+              {formatNum(Math.round(zoom * 100))}%
             </button>
             <button
               type="button"
@@ -1606,7 +1608,7 @@ export const CustomPosterEditor: React.FC<CustomPosterEditorProps> = ({
             className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-300 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
           >
             <Sparkles className="w-3.5 h-3.5" />
-            <span>Import AI Poster</span>
+            <span>{bi('Import AI Poster', 'AI পোস্টার ইমপোর্ট')}</span>
           </button>
 
           <button
@@ -1615,7 +1617,7 @@ export const CustomPosterEditor: React.FC<CustomPosterEditorProps> = ({
             className="px-2.5 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
           >
             <Plus className="w-3.5 h-3.5" />
-            <span>Save Template</span>
+            <span>{bi('Save Template', 'টেমপ্লেট সংরক্ষণ')}</span>
           </button>
         </div>
       </div>
@@ -1626,10 +1628,10 @@ export const CustomPosterEditor: React.FC<CustomPosterEditorProps> = ({
         <div className="w-72 shrink-0 bg-slate-950 border-r border-slate-800 flex flex-col overflow-hidden">
           <div className="grid grid-cols-4 border-b border-slate-800 text-[11px] font-bold">
             {[
-              { id: 'combo' as const, label: 'Combo', icon: Layers },
-              { id: 'models' as const, label: 'Models', icon: UserCheck },
-              { id: 'text' as const, label: 'Text', icon: Type },
-              { id: 'elements' as const, label: 'Elements', icon: Shapes },
+              { id: 'combo' as const, label: bi('Combo', 'কম্বো'), icon: Layers },
+              { id: 'models' as const, label: bi('Models', 'মডেল'), icon: UserCheck },
+              { id: 'text' as const, label: bi('Text', 'টেক্সট'), icon: Type },
+              { id: 'elements' as const, label: bi('Elements', 'উপাদান'), icon: Shapes },
             ].map(tab => {
               const Icon = tab.icon;
               const active = leftTab === tab.id;
@@ -1655,16 +1657,16 @@ export const CustomPosterEditor: React.FC<CustomPosterEditorProps> = ({
             {leftTab === 'combo' && (
               <>
                 <div className="p-2.5 rounded-xl bg-slate-900 border border-slate-800 space-y-2">
-                  <div className="font-bold text-amber-300">Live Combo Data (Zero Stock Mutation)</div>
+                  <div className="font-bold text-amber-300">{bi('Live Combo Data (Zero Stock Mutation)', 'লাইভ কম্বো তথ্য (স্টক অপরিবর্তিত)')}</div>
                   <div className="text-[11px] text-slate-300 space-y-0.5">
                     <div>
-                      Offer Price: <strong className="text-white">{formatMoney(pricing.finalComboPrice)}</strong>
+                      {bi('Offer Price:', 'অফার মূল্য:')} <strong className="text-white">{formatMoney(pricing.finalComboPrice)}</strong>
                     </div>
                     <div>
-                      Regular Total: <span className="line-through">{formatMoney(pricing.regularTotalPrice)}</span>
+                      {bi('Regular Total:', 'নিয়মিত মোট:')} <span className="line-through">{formatMoney(pricing.regularTotalPrice)}</span>
                     </div>
                     <div>
-                      Savings: <strong className="text-emerald-400">{formatMoney(pricing.savingsAmount)} ({pricing.discountPercent}%)</strong>
+                      {bi('Savings:', 'সাশ্রয়:')} <strong className="text-emerald-400">{formatMoney(pricing.savingsAmount)} ({formatNum(pricing.discountPercent)}%)</strong>
                     </div>
                   </div>
                   <div className="grid grid-cols-2 gap-1.5 pt-1">
@@ -1673,14 +1675,14 @@ export const CustomPosterEditor: React.FC<CustomPosterEditorProps> = ({
                       onClick={() => insertBadge('starburst')}
                       className="px-2 py-1.5 rounded-lg bg-amber-400 text-slate-950 font-bold text-[11px] cursor-pointer"
                     >
-                      + Savings Burst
+                      {bi('+ Savings Burst', '+ সাশ্রয় ব্যাজ')}
                     </button>
                     <button
                       type="button"
                       onClick={insertQrCodeLayer}
                       className="px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-white font-bold text-[11px] cursor-pointer"
                     >
-                      + QR Code
+                      {bi('+ QR Code', '+ QR কোড')}
                     </button>
                     {biz.logoUrl && (
                       <button
@@ -1708,7 +1710,7 @@ export const CustomPosterEditor: React.FC<CustomPosterEditorProps> = ({
                         }
                         className="px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-white font-bold text-[11px] cursor-pointer col-span-2"
                       >
-                        + Insert Shop Logo
+                        {bi('+ Insert Shop Logo', '+ দোকানের লোগো যোগ করুন')}
                       </button>
                     )}
                   </div>
@@ -1716,7 +1718,7 @@ export const CustomPosterEditor: React.FC<CustomPosterEditorProps> = ({
 
                 <div className="space-y-2">
                   <div className="font-bold text-slate-200">
-                    Insert Product Cards ({resolvedItems.length})
+                    {bi(`Insert Product Cards (${resolvedItems.length})`, `প্রোডাক্ট কার্ড যোগ করুন (${formatNum(resolvedItems.length)})`)}
                   </div>
                   {resolvedItems.map((item, idx) => (
                     <div
@@ -1733,7 +1735,7 @@ export const CustomPosterEditor: React.FC<CustomPosterEditorProps> = ({
                         </div>
                         <div className="min-w-0">
                           <div className="font-bold text-slate-100 truncate">
-                            {item.quantity}× {item.productName}
+                            {formatNum(item.quantity)}× {item.productName}
                           </div>
                           <div className="text-[10px] text-slate-400 truncate">
                             {formatMoney(item.lineRegularTotal)}
@@ -1745,7 +1747,7 @@ export const CustomPosterEditor: React.FC<CustomPosterEditorProps> = ({
                         onClick={() => insertComboProductCardGroup(idx)}
                         className="px-2 py-1 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white text-[10px] font-bold cursor-pointer shrink-0"
                       >
-                        + Card
+                        {bi('+ Card', '+ কার্ড')}
                       </button>
                     </div>
                   ))}
@@ -1756,11 +1758,11 @@ export const CustomPosterEditor: React.FC<CustomPosterEditorProps> = ({
             {leftTab === 'models' && (
               <>
                 <div className="space-y-2">
-                  <div className="font-bold text-slate-200">Upload Image (PC &amp; Mobile)</div>
+                  <div className="font-bold text-slate-200">{bi('Upload Image (PC & Mobile)', 'ছবি আপলোড (পিসি ও মোবাইল)')}</div>
                   <div className="grid grid-cols-1 gap-2">
                     <label className="w-full py-2 px-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold text-[11px] flex items-center justify-center gap-1.5 cursor-pointer">
                       <Upload className="w-3.5 h-3.5" />
-                      <span>Upload Model Photo (Auto Cutout)</span>
+                      <span>{bi('Upload Model Photo (Auto Cutout)', 'মডেল ছবি আপলোড (অটো কাটআউট)')}</span>
                       <input
                         type="file"
                         accept="image/png,image/jpeg,image/webp"
@@ -1773,7 +1775,7 @@ export const CustomPosterEditor: React.FC<CustomPosterEditorProps> = ({
                     </label>
                     <label className="w-full py-2 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-100 font-bold text-[11px] flex items-center justify-center gap-1.5 cursor-pointer">
                       <ImageIcon className="w-3.5 h-3.5" />
-                      <span>Upload Product / PNG Sticker</span>
+                      <span>{bi('Upload Product / PNG Sticker', 'পণ্য / PNG স্টিকার আপলোড')}</span>
                       <input
                         type="file"
                         accept="image/png,image/jpeg,image/webp"
@@ -1788,7 +1790,7 @@ export const CustomPosterEditor: React.FC<CustomPosterEditorProps> = ({
                 </div>
 
                 <div className="space-y-2 pt-2 border-t border-slate-800">
-                  <div className="font-bold text-slate-200">Fashion Model Library (6 Personas)</div>
+                  <div className="font-bold text-slate-200">{bi('Fashion Model Library (6 Personas)', 'ফ্যাশন মডেল লাইব্রেরি (৬টি ধরন)')}</div>
                   <div className="grid grid-cols-2 gap-2">
                     {POSTER_MODEL_PRESETS.map(preset => (
                       <button
@@ -1816,14 +1818,14 @@ export const CustomPosterEditor: React.FC<CustomPosterEditorProps> = ({
 
             {leftTab === 'text' && (
               <div className="space-y-2.5">
-                <div className="font-bold text-slate-200">Add Typography Block</div>
+                <div className="font-bold text-slate-200">{bi('Add Typography Block', 'টাইপোগ্রাফি ব্লক যোগ করুন')}</div>
                 <button
                   type="button"
                   onClick={() => insertTextPreset('headline')}
                   className="w-full p-3 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-left cursor-pointer"
                 >
-                  <div className="text-base font-black text-amber-300">BOLD HEADLINE</div>
-                  <div className="text-[10px] text-slate-400">Oswald Display Title</div>
+                  <div className="text-base font-black text-amber-300">{bi('BOLD HEADLINE', 'বোল্ড শিরোনাম')}</div>
+                  <div className="text-[10px] text-slate-400">{bi('Oswald Display Title', 'Oswald ডিসপ্লে শিরোনাম')}</div>
                 </button>
                 <button
                   type="button"
@@ -1841,15 +1843,15 @@ export const CustomPosterEditor: React.FC<CustomPosterEditorProps> = ({
                   <div className="text-lg font-black text-amber-400 font-mono-num">
                     {formatMoney(pricing.finalComboPrice)}
                   </div>
-                  <div className="text-[10px] text-slate-400">Combo Price Callout</div>
+                  <div className="text-[10px] text-slate-400">{bi('Combo Price Callout', 'কম্বো মূল্য কলআউট')}</div>
                 </button>
                 <button
                   type="button"
                   onClick={() => insertTextPreset('body')}
                   className="w-full p-3 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-left cursor-pointer"
                 >
-                  <div className="text-xs font-semibold text-slate-200">Promo Tagline &amp; Details</div>
-                  <div className="text-[10px] text-slate-400">Clean sans-serif subtitle</div>
+                  <div className="text-xs font-semibold text-slate-200">{bi('Promo Tagline & Details', 'প্রোমো ট্যাগলাইন ও বিবরণ')}</div>
+                  <div className="text-[10px] text-slate-400">{bi('Clean sans-serif subtitle', 'পরিচ্ছন্ন সাবটাইটেল টেক্সট')}</div>
                 </button>
               </div>
             )}
@@ -1857,83 +1859,83 @@ export const CustomPosterEditor: React.FC<CustomPosterEditorProps> = ({
             {leftTab === 'elements' && (
               <>
                 <div className="space-y-2">
-                  <div className="font-bold text-slate-200">Shapes &amp; Frames</div>
+                  <div className="font-bold text-slate-200">{bi('Shapes & Frames', 'আকৃতি ও ফ্রেম')}</div>
                   <div className="grid grid-cols-2 gap-1.5">
                     <button
                       type="button"
                       onClick={() => insertShape('rounded_rect')}
                       className="p-2 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 font-semibold cursor-pointer"
                     >
-                      Rounded Box
+                      {bi('Rounded Box', 'রাউন্ডেড বক্স')}
                     </button>
                     <button
                       type="button"
                       onClick={() => insertShape('rectangle')}
                       className="p-2 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 font-semibold cursor-pointer"
                     >
-                      Rectangle
+                      {bi('Rectangle', 'আয়তক্ষেত্র')}
                     </button>
                     <button
                       type="button"
                       onClick={() => insertShape('circle')}
                       className="p-2 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 font-semibold cursor-pointer"
                     >
-                      Circle
+                      {bi('Circle', 'বৃত্ত')}
                     </button>
                     <button
                       type="button"
                       onClick={() => insertShape('line')}
                       className="p-2 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 font-semibold cursor-pointer"
                     >
-                      Divider Line
+                      {bi('Divider Line', 'বিভাজক রেখা')}
                     </button>
                   </div>
                 </div>
 
                 <div className="space-y-2 pt-2 border-t border-slate-800">
-                  <div className="font-bold text-slate-200">Badges &amp; Retail Stickers</div>
+                  <div className="font-bold text-slate-200">{bi('Badges & Retail Stickers', 'ব্যাজ ও রিটেইল স্টিকার')}</div>
                   <div className="grid grid-cols-2 gap-1.5">
                     <button
                       type="button"
                       onClick={() => insertSticker('plus_sign')}
                       className="p-2 rounded-lg bg-amber-400/20 hover:bg-amber-400/30 border border-amber-400/50 text-amber-300 font-extrabold cursor-pointer"
                     >
-                      + Plus Sign
+                      {bi('+ Plus Sign', '+ প্লাস চিহ্ন')}
                     </button>
                     <button
                       type="button"
                       onClick={() => insertBadge('starburst')}
                       className="p-2 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 font-semibold cursor-pointer"
                     >
-                      Discount Burst
+                      {bi('Discount Burst', 'ডিসকাউন্ট ব্যাজ')}
                     </button>
                     <button
                       type="button"
                       onClick={() => insertBadge('pill')}
                       className="p-2 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 font-semibold cursor-pointer"
                     >
-                      Promo Pill
+                      {bi('Promo Pill', 'প্রোমো পিল')}
                     </button>
                     <button
                       type="button"
                       onClick={() => insertSticker('quality_seal')}
                       className="p-2 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 font-semibold cursor-pointer"
                     >
-                      Quality Seal
+                      {bi('Quality Seal', 'কোয়ালিটি সিল')}
                     </button>
                     <button
                       type="button"
                       onClick={() => insertSticker('arrow_right')}
                       className="p-2 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 font-semibold cursor-pointer"
                     >
-                      Arrow Right
+                      {bi('Arrow Right', 'ডান তীর')}
                     </button>
                     <button
                       type="button"
                       onClick={() => insertSticker('star_icon')}
                       className="p-2 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 font-semibold cursor-pointer"
                     >
-                      Star Accent
+                      {bi('Star Accent', 'তারকা স্টিকার')}
                     </button>
                   </div>
                 </div>
@@ -1941,7 +1943,7 @@ export const CustomPosterEditor: React.FC<CustomPosterEditorProps> = ({
                 <div className="space-y-2 pt-2 border-t border-slate-800">
                   <div className="font-bold text-slate-200 flex items-center gap-1.5">
                     <Palette className="w-3.5 h-3.5 text-amber-400" />
-                    <span>Canvas Size &amp; Background</span>
+                    <span>{bi('Canvas Size & Background', 'ক্যানভাস সাইজ ও ব্যাকগ্রাউন্ড')}</span>
                   </div>
                   <select
                     value={dimensionPreset}
@@ -1994,7 +1996,7 @@ export const CustomPosterEditor: React.FC<CustomPosterEditorProps> = ({
 
                   <div className="grid grid-cols-2 gap-2">
                     <div>
-                      <label className="block text-[10px] text-slate-400 mb-1">Bg Start</label>
+                      <label className="block text-[10px] text-slate-400 mb-1">{bi('Bg Start', 'ব্যাকগ্রাউন্ড')}</label>
                       <input
                         type="color"
                         value={project.backgroundColor}
@@ -2005,7 +2007,7 @@ export const CustomPosterEditor: React.FC<CustomPosterEditorProps> = ({
                       />
                     </div>
                     <div>
-                      <label className="block text-[10px] text-slate-400 mb-1">Gradient End</label>
+                      <label className="block text-[10px] text-slate-400 mb-1">{bi('Gradient End', 'গ্রেডিয়েন্ট শেষ')}</label>
                       <input
                         type="color"
                         value={project.backgroundGradientEnd || '#991B1B'}
@@ -2026,7 +2028,7 @@ export const CustomPosterEditor: React.FC<CustomPosterEditorProps> = ({
 
                   <label className="w-full py-1.5 px-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 font-semibold text-[11px] flex items-center justify-center gap-1.5 cursor-pointer">
                     <Upload className="w-3.5 h-3.5" />
-                    <span>Upload Background Photo</span>
+                    <span>{bi('Upload Background Photo', 'ব্যাকগ্রাউন্ড ছবি আপলোড')}</span>
                     <input
                       type="file"
                       accept="image/png,image/jpeg,image/webp"
@@ -2045,7 +2047,7 @@ export const CustomPosterEditor: React.FC<CustomPosterEditorProps> = ({
                       }
                       className="w-full py-1 text-[10px] text-rose-400 hover:underline cursor-pointer"
                     >
-                      Remove Background Photo
+                      {bi('Remove Background Photo', 'ব্যাকগ্রাউন্ড ছবি সরান')}
                     </button>
                   )}
                 </div>
@@ -2137,7 +2139,7 @@ export const CustomPosterEditor: React.FC<CustomPosterEditorProps> = ({
               }`}
             >
               <Sliders className="w-3.5 h-3.5" />
-              <span>Properties</span>
+              <span>{bi('Properties', 'বৈশিষ্ট্য')}</span>
             </button>
             <button
               type="button"
@@ -2149,7 +2151,7 @@ export const CustomPosterEditor: React.FC<CustomPosterEditorProps> = ({
               }`}
             >
               <Layers className="w-3.5 h-3.5" />
-              <span>Layers ({project.layers.length})</span>
+              <span>{bi(`Layers (${project.layers.length})`, `লেয়ার (${formatNum(project.layers.length)})`)}</span>
             </button>
           </div>
 
@@ -2158,7 +2160,10 @@ export const CustomPosterEditor: React.FC<CustomPosterEditorProps> = ({
               <div className="space-y-1.5">
                 {sortedLayersTopFirst.length === 0 ? (
                   <p className="text-slate-400 text-center py-6">
-                    Canvas is empty. Add products, models, text, or click &ldquo;Import AI Poster&rdquo;.
+                    {bi(
+                      'Canvas is empty. Add products, models, text, or click “Import AI Poster”.',
+                      'ক্যানভাস খালি। পণ্য, মডেল, টেক্সট যোগ করুন অথবা “AI পোস্টার ইমপোর্ট” ক্লিক করুন।'
+                    )}
                   </p>
                 ) : (
                   sortedLayersTopFirst.map(layer => {
@@ -2187,13 +2192,13 @@ export const CustomPosterEditor: React.FC<CustomPosterEditorProps> = ({
                           <div className="font-semibold truncate">{layer.name}</div>
                           <div className="text-[10px] text-slate-400 uppercase">
                             {layer.type}
-                            {layer.groupId ? ' · Grouped' : ''}
+                            {layer.groupId ? bi(' · Grouped', ' · গ্রুপিং') : ''}
                           </div>
                         </div>
                         <div className="flex items-center gap-0.5 shrink-0">
                           <button
                             type="button"
-                            title="Move Forward"
+                            title={bi('Move Forward', 'সামনে নিন')}
                             onClick={e => {
                               e.stopPropagation();
                               commitProject(
@@ -2210,7 +2215,7 @@ export const CustomPosterEditor: React.FC<CustomPosterEditorProps> = ({
                           </button>
                           <button
                             type="button"
-                            title="Move Backward"
+                            title={bi('Move Backward', 'পেছনে নিন')}
                             onClick={e => {
                               e.stopPropagation();
                               commitProject(
@@ -2227,7 +2232,7 @@ export const CustomPosterEditor: React.FC<CustomPosterEditorProps> = ({
                           </button>
                           <button
                             type="button"
-                            title={layer.visible ? 'Hide' : 'Show'}
+                            title={layer.visible ? bi('Hide', 'লুকান') : bi('Show', 'দেখান')}
                             onClick={e => {
                               e.stopPropagation();
                               commitProject(
@@ -2250,7 +2255,7 @@ export const CustomPosterEditor: React.FC<CustomPosterEditorProps> = ({
                           </button>
                           <button
                             type="button"
-                            title={layer.locked ? 'Unlock' : 'Lock'}
+                            title={layer.locked ? bi('Unlock', 'আনলক') : bi('Lock', 'লক')}
                             onClick={e => {
                               e.stopPropagation();
                               commitProject(
@@ -2280,9 +2285,12 @@ export const CustomPosterEditor: React.FC<CustomPosterEditorProps> = ({
             ) : !primarySelectedLayer ? (
               <div className="p-4 rounded-xl bg-slate-900 border border-slate-800 text-slate-400 text-center space-y-2">
                 <Sliders className="w-6 h-6 mx-auto text-slate-500" />
-                <div className="font-semibold text-slate-200">Select an Object on Canvas</div>
+                <div className="font-semibold text-slate-200">{bi('Select an Object on Canvas', 'ক্যানভাসে একটি অবজেক্ট নির্বাচন করুন')}</div>
                 <p className="text-[11px]">
-                  Click any text, model, product card, badge, or shape to adjust position, size, crop, background removal, fonts, or colors.
+                  {bi(
+                    'Click any text, model, product card, badge, or shape to adjust position, size, crop, background removal, fonts, or colors.',
+                    'অবস্থান, আকার, ক্রপ, ব্যাকগ্রাউন্ড রিমুভ, ফন্ট বা রঙ পরিবর্তন করতে যেকোনো টেক্সট, মডেল, পণ্য কার্ড, ব্যাজ বা শেপে ক্লিক করুন।'
+                  )}
                 </p>
               </div>
             ) : (
@@ -2300,7 +2308,7 @@ export const CustomPosterEditor: React.FC<CustomPosterEditorProps> = ({
                       }
                       className="px-2 py-0.5 rounded bg-slate-800 text-[10px] font-bold cursor-pointer"
                     >
-                      {primarySelectedLayer.locked ? 'Unlock' : 'Lock'}
+                      {primarySelectedLayer.locked ? bi('Unlock', 'আনলক') : bi('Lock', 'লক')}
                     </button>
                   </div>
                   <div className="grid grid-cols-4 gap-1 text-[10px]">
@@ -2321,7 +2329,7 @@ export const CustomPosterEditor: React.FC<CustomPosterEditorProps> = ({
                       }
                       className="py-1 rounded bg-slate-800 hover:bg-slate-700 font-semibold cursor-pointer flex items-center justify-center gap-0.5"
                     >
-                      <MoveUp className="w-3 h-3" /> Front
+                      <MoveUp className="w-3 h-3" /> {bi('Front', 'সবার উপরে')}
                     </button>
                     <button
                       type="button"
@@ -2340,7 +2348,7 @@ export const CustomPosterEditor: React.FC<CustomPosterEditorProps> = ({
                       }
                       className="py-1 rounded bg-slate-800 hover:bg-slate-700 font-semibold cursor-pointer"
                     >
-                      Up
+                      {bi('Up', 'উপরে')}
                     </button>
                     <button
                       type="button"
@@ -2359,7 +2367,7 @@ export const CustomPosterEditor: React.FC<CustomPosterEditorProps> = ({
                       }
                       className="py-1 rounded bg-slate-800 hover:bg-slate-700 font-semibold cursor-pointer"
                     >
-                      Down
+                      {bi('Down', 'নিচে')}
                     </button>
                     <button
                       type="button"
@@ -2378,7 +2386,7 @@ export const CustomPosterEditor: React.FC<CustomPosterEditorProps> = ({
                       }
                       className="py-1 rounded bg-slate-800 hover:bg-slate-700 font-semibold cursor-pointer flex items-center justify-center gap-0.5"
                     >
-                      <MoveDown className="w-3 h-3" /> Back
+                      <MoveDown className="w-3 h-3" /> {bi('Back', 'সবার নিচে')}
                     </button>
                   </div>
                 </div>
@@ -2386,7 +2394,7 @@ export const CustomPosterEditor: React.FC<CustomPosterEditorProps> = ({
                 {/* Transform Controls */}
                 <div className="grid grid-cols-2 gap-2">
                   <div>
-                    <label className="text-[10px] text-slate-400">X (px)</label>
+                    <label className="text-[10px] text-slate-400">{bi('X (px)', 'X (পিক্সেল)')}</label>
                     <input
                       type="number"
                       value={Math.round(primarySelectedLayer.x)}
@@ -2395,7 +2403,7 @@ export const CustomPosterEditor: React.FC<CustomPosterEditorProps> = ({
                     />
                   </div>
                   <div>
-                    <label className="text-[10px] text-slate-400">Y (px)</label>
+                    <label className="text-[10px] text-slate-400">{bi('Y (px)', 'Y (পিক্সেল)')}</label>
                     <input
                       type="number"
                       value={Math.round(primarySelectedLayer.y)}
@@ -2404,7 +2412,7 @@ export const CustomPosterEditor: React.FC<CustomPosterEditorProps> = ({
                     />
                   </div>
                   <div>
-                    <label className="text-[10px] text-slate-400">Width</label>
+                    <label className="text-[10px] text-slate-400">{bi('Width', 'প্রস্থ')}</label>
                     <input
                       type="number"
                       min={16}
@@ -2416,7 +2424,7 @@ export const CustomPosterEditor: React.FC<CustomPosterEditorProps> = ({
                     />
                   </div>
                   <div>
-                    <label className="text-[10px] text-slate-400">Height</label>
+                    <label className="text-[10px] text-slate-400">{bi('Height', 'উচ্চতা')}</label>
                     <input
                       type="number"
                       min={12}
@@ -2429,7 +2437,7 @@ export const CustomPosterEditor: React.FC<CustomPosterEditorProps> = ({
                   </div>
                   <div>
                     <label className="text-[10px] text-slate-400">
-                      Rotation ({Math.round(primarySelectedLayer.rotation)}°)
+                      {bi(`Rotation (${Math.round(primarySelectedLayer.rotation)}°)`, `ঘূর্ণন (${formatNum(Math.round(primarySelectedLayer.rotation))}°)`)}
                     </label>
                     <input
                       type="range"
@@ -2444,7 +2452,7 @@ export const CustomPosterEditor: React.FC<CustomPosterEditorProps> = ({
                   </div>
                   <div>
                     <label className="text-[10px] text-slate-400">
-                      Opacity ({Math.round((primarySelectedLayer.opacity ?? 1) * 100)}%)
+                      {bi(`Opacity (${Math.round((primarySelectedLayer.opacity ?? 1) * 100)}%)`, `স্বচ্ছতা (${formatNum(Math.round((primarySelectedLayer.opacity ?? 1) * 100))}%)`)}
                     </label>
                     <input
                       type="range"
@@ -2463,7 +2471,7 @@ export const CustomPosterEditor: React.FC<CustomPosterEditorProps> = ({
                 {primarySelectedLayer.type === 'text' && (
                   <div className="space-y-2.5 pt-2 border-t border-slate-800">
                     <div>
-                      <label className="text-[10px] text-slate-400">Text Content</label>
+                      <label className="text-[10px] text-slate-400">{bi('Text Content', 'টেক্সট বিষয়বস্তু')}</label>
                       <textarea
                         rows={3}
                         value={primarySelectedLayer.text}
@@ -2472,7 +2480,7 @@ export const CustomPosterEditor: React.FC<CustomPosterEditorProps> = ({
                       />
                     </div>
                     <div>
-                      <label className="text-[10px] text-slate-400">Font Family</label>
+                      <label className="text-[10px] text-slate-400">{bi('Font Family', 'ফন্ট ফ্যামিলি')}</label>
                       <select
                         value={primarySelectedLayer.fontFamily}
                         onChange={e => updateSelectedLayer({ fontFamily: e.target.value })}
@@ -2487,7 +2495,7 @@ export const CustomPosterEditor: React.FC<CustomPosterEditorProps> = ({
                     </div>
                     <div className="grid grid-cols-3 gap-1.5">
                       <div>
-                        <label className="text-[10px] text-slate-400">Size</label>
+                        <label className="text-[10px] text-slate-400">{bi('Size', 'আকার')}</label>
                         <input
                           type="number"
                           min={10}
@@ -2502,7 +2510,7 @@ export const CustomPosterEditor: React.FC<CustomPosterEditorProps> = ({
                         />
                       </div>
                       <div>
-                        <label className="text-[10px] text-slate-400">Color</label>
+                        <label className="text-[10px] text-slate-400">{bi('Color', 'রঙ')}</label>
                         <input
                           type="color"
                           value={primarySelectedLayer.color}
@@ -2511,7 +2519,7 @@ export const CustomPosterEditor: React.FC<CustomPosterEditorProps> = ({
                         />
                       </div>
                       <div>
-                        <label className="text-[10px] text-slate-400">Align</label>
+                        <label className="text-[10px] text-slate-400">{bi('Align', 'সারিবদ্ধতা')}</label>
                         <select
                           value={primarySelectedLayer.textAlign}
                           onChange={e =>
@@ -2521,9 +2529,9 @@ export const CustomPosterEditor: React.FC<CustomPosterEditorProps> = ({
                           }
                           className="w-full p-1.5 rounded bg-slate-900 border border-slate-700"
                         >
-                          <option value="left">Left</option>
-                          <option value="center">Center</option>
-                          <option value="right">Right</option>
+                          <option value="left">{bi('Left', 'বাম')}</option>
+                          <option value="center">{bi('Center', 'মাঝে')}</option>
+                          <option value="right">{bi('Right', 'ডান')}</option>
                         </select>
                       </div>
                     </div>
@@ -2543,7 +2551,7 @@ export const CustomPosterEditor: React.FC<CustomPosterEditorProps> = ({
                             : 'bg-slate-800 text-slate-200'
                         }`}
                       >
-                        Bold
+                        {bi('Bold', 'বোল্ড')}
                       </button>
                       <button
                         type="button"
@@ -2559,7 +2567,7 @@ export const CustomPosterEditor: React.FC<CustomPosterEditorProps> = ({
                             : 'bg-slate-800 text-slate-200'
                         }`}
                       >
-                        Italic
+                        {bi('Italic', 'ইটালিক')}
                       </button>
                       <button
                         type="button"
@@ -2574,7 +2582,7 @@ export const CustomPosterEditor: React.FC<CustomPosterEditorProps> = ({
                             : 'bg-slate-800 text-slate-200'
                         }`}
                       >
-                        Strike
+                        {bi('Strike', 'কাটা দাগ')}
                       </button>
                       <button
                         type="button"
@@ -2590,13 +2598,13 @@ export const CustomPosterEditor: React.FC<CustomPosterEditorProps> = ({
                             : 'bg-slate-800 text-slate-200'
                         }`}
                       >
-                        Outline
+                        {bi('Outline', 'আউটলাইন')}
                       </button>
                     </div>
 
                     <div className="grid grid-cols-2 gap-2">
                       <div>
-                        <label className="text-[10px] text-slate-400">Box Fill</label>
+                        <label className="text-[10px] text-slate-400">{bi('Box Fill', 'বক্স ফিল')}</label>
                         <div className="flex items-center gap-1">
                           <input
                             type="color"
@@ -2612,13 +2620,13 @@ export const CustomPosterEditor: React.FC<CustomPosterEditorProps> = ({
                               onClick={() => updateSelectedLayer({ backgroundColor: undefined })}
                               className="text-[10px] text-rose-400 hover:underline cursor-pointer"
                             >
-                              Clear
+                              {bi('Clear', 'মুছুন')}
                             </button>
                           )}
                         </div>
                       </div>
                       <div>
-                        <label className="text-[10px] text-slate-400">Shadow Blur</label>
+                        <label className="text-[10px] text-slate-400">{bi('Shadow Blur', 'শ্যাডো ব্লার')}</label>
                         <input
                           type="number"
                           min={0}
@@ -2657,15 +2665,15 @@ export const CustomPosterEditor: React.FC<CustomPosterEditorProps> = ({
                       <Eraser className="w-3.5 h-3.5" />
                       <span>
                         {primarySelectedLayer.removeLightBg
-                          ? 'Light Background Removed (On)'
-                          : 'Remove White / Light Background'}
+                          ? bi('Light Background Removed (On)', 'হালকা ব্যাকগ্রাউন্ড সরানো হয়েছে (চালু)')
+                          : bi('Remove White / Light Background', 'সাদা / হালকা ব্যাকগ্রাউন্ড সরান')}
                       </span>
                     </button>
 
                     {primarySelectedLayer.removeLightBg && (
                       <div>
                         <label className="text-[10px] text-slate-400">
-                          Cutout Sensitivity ({primarySelectedLayer.bgRemovalTolerance ?? 36})
+                          {bi(`Cutout Sensitivity (${primarySelectedLayer.bgRemovalTolerance ?? 36})`, `কাটআউট সংবেদনশীলতা (${formatNum(primarySelectedLayer.bgRemovalTolerance ?? 36)})`)}
                         </label>
                         <input
                           type="range"
@@ -2683,7 +2691,7 @@ export const CustomPosterEditor: React.FC<CustomPosterEditorProps> = ({
                     <div className="grid grid-cols-2 gap-2">
                       <div>
                         <label className="text-[10px] text-slate-400">
-                          Brightness ({primarySelectedLayer.brightness ?? 100}%)
+                          {bi(`Brightness (${primarySelectedLayer.brightness ?? 100}%)`, `উজ্জ্বলতা (${formatNum(primarySelectedLayer.brightness ?? 100)}%)`)}
                         </label>
                         <input
                           type="range"
@@ -2698,7 +2706,7 @@ export const CustomPosterEditor: React.FC<CustomPosterEditorProps> = ({
                       </div>
                       <div>
                         <label className="text-[10px] text-slate-400">
-                          Contrast ({primarySelectedLayer.contrast ?? 100}%)
+                          {bi(`Contrast (${primarySelectedLayer.contrast ?? 100}%)`, `কনট্রাস্ট (${formatNum(primarySelectedLayer.contrast ?? 100)}%)`)}
                         </label>
                         <input
                           type="range"
@@ -2716,7 +2724,7 @@ export const CustomPosterEditor: React.FC<CustomPosterEditorProps> = ({
                     <div className="p-2 rounded-lg bg-slate-900 border border-slate-800 space-y-1.5">
                       <div className="flex items-center justify-between text-[10px] font-bold text-slate-300">
                         <span className="inline-flex items-center gap-1">
-                          <Crop className="w-3 h-3 text-cyan-400" /> Crop Window
+                          <Crop className="w-3 h-3 text-cyan-400" /> {bi('Crop Window', 'ক্রপ উইন্ডো')}
                         </span>
                         <button
                           type="button"
@@ -2725,12 +2733,12 @@ export const CustomPosterEditor: React.FC<CustomPosterEditorProps> = ({
                           }
                           className="text-cyan-400 hover:underline cursor-pointer"
                         >
-                          Reset
+                          {bi('Reset', 'রিসেট')}
                         </button>
                       </div>
                       <div className="grid grid-cols-2 gap-1.5 text-[10px] text-slate-400">
                         <label>
-                          Left {Math.round((primarySelectedLayer.cropX ?? 0) * 100)}%
+                          {bi(`Left ${Math.round((primarySelectedLayer.cropX ?? 0) * 100)}%`, `বাম ${formatNum(Math.round((primarySelectedLayer.cropX ?? 0) * 100))}%`)}
                           <input
                             type="range"
                             min={0}
@@ -2743,7 +2751,7 @@ export const CustomPosterEditor: React.FC<CustomPosterEditorProps> = ({
                           />
                         </label>
                         <label>
-                          Top {Math.round((primarySelectedLayer.cropY ?? 0) * 100)}%
+                          {bi(`Top ${Math.round((primarySelectedLayer.cropY ?? 0) * 100)}%`, `উপর ${formatNum(Math.round((primarySelectedLayer.cropY ?? 0) * 100))}%`)}
                           <input
                             type="range"
                             min={0}
@@ -2756,7 +2764,7 @@ export const CustomPosterEditor: React.FC<CustomPosterEditorProps> = ({
                           />
                         </label>
                         <label>
-                          Width {Math.round((primarySelectedLayer.cropW ?? 1) * 100)}%
+                          {bi(`Width ${Math.round((primarySelectedLayer.cropW ?? 1) * 100)}%`, `প্রস্থ ${formatNum(Math.round((primarySelectedLayer.cropW ?? 1) * 100))}%`)}
                           <input
                             type="range"
                             min={25}
@@ -2769,7 +2777,7 @@ export const CustomPosterEditor: React.FC<CustomPosterEditorProps> = ({
                           />
                         </label>
                         <label>
-                          Height {Math.round((primarySelectedLayer.cropH ?? 1) * 100)}%
+                          {bi(`Height ${Math.round((primarySelectedLayer.cropH ?? 1) * 100)}%`, `উচ্চতা ${formatNum(Math.round((primarySelectedLayer.cropH ?? 1) * 100))}%`)}
                           <input
                             type="range"
                             min={25}
@@ -2786,7 +2794,7 @@ export const CustomPosterEditor: React.FC<CustomPosterEditorProps> = ({
 
                     <div className="grid grid-cols-2 gap-2">
                       <div>
-                        <label className="text-[10px] text-slate-400">Fit Mode</label>
+                        <label className="text-[10px] text-slate-400">{bi('Fit Mode', 'ফিট মোড')}</label>
                         <select
                           value={primarySelectedLayer.fit}
                           onChange={e =>
@@ -2794,12 +2802,12 @@ export const CustomPosterEditor: React.FC<CustomPosterEditorProps> = ({
                           }
                           className="w-full p-1.5 rounded bg-slate-900 border border-slate-700"
                         >
-                          <option value="contain">Contain</option>
-                          <option value="cover">Cover Fill</option>
+                          <option value="contain">{bi('Contain', 'সম্পূর্ণ ফিট')}</option>
+                          <option value="cover">{bi('Cover Fill', 'কভার ফিল')}</option>
                         </select>
                       </div>
                       <div>
-                        <label className="text-[10px] text-slate-400">Corner Radius</label>
+                        <label className="text-[10px] text-slate-400">{bi('Corner Radius', 'কর্নার রেডিয়াস')}</label>
                         <input
                           type="number"
                           min={0}
@@ -2825,7 +2833,7 @@ export const CustomPosterEditor: React.FC<CustomPosterEditorProps> = ({
                     {primarySelectedLayer.type === 'badge' && (
                       <>
                         <div>
-                          <label className="text-[10px] text-slate-400">Primary Badge Text</label>
+                          <label className="text-[10px] text-slate-400">{bi('Primary Badge Text', 'প্রধান ব্যাজ টেক্সট')}</label>
                           <input
                             type="text"
                             value={primarySelectedLayer.primaryText}
@@ -2834,7 +2842,7 @@ export const CustomPosterEditor: React.FC<CustomPosterEditorProps> = ({
                           />
                         </div>
                         <div>
-                          <label className="text-[10px] text-slate-400">Secondary Badge Text</label>
+                          <label className="text-[10px] text-slate-400">{bi('Secondary Badge Text', 'সহায়ক ব্যাজ টেক্সট')}</label>
                           <input
                             type="text"
                             value={primarySelectedLayer.secondaryText || ''}
@@ -2847,7 +2855,7 @@ export const CustomPosterEditor: React.FC<CustomPosterEditorProps> = ({
                     {primarySelectedLayer.type === 'sticker' &&
                       primarySelectedLayer.stickerKind === 'quality_seal' && (
                         <div>
-                          <label className="text-[10px] text-slate-400">Sticker Label</label>
+                          <label className="text-[10px] text-slate-400">{bi('Sticker Label', 'স্টিকার লেবেল')}</label>
                           <input
                             type="text"
                             value={primarySelectedLayer.label || ''}
@@ -2859,7 +2867,7 @@ export const CustomPosterEditor: React.FC<CustomPosterEditorProps> = ({
 
                     <div className="grid grid-cols-2 gap-2">
                       <div>
-                        <label className="text-[10px] text-slate-400">Fill Color</label>
+                        <label className="text-[10px] text-slate-400">{bi('Fill Color', 'ফিল রঙ')}</label>
                         <input
                           type="color"
                           value={primarySelectedLayer.fillColor}
@@ -2869,7 +2877,7 @@ export const CustomPosterEditor: React.FC<CustomPosterEditorProps> = ({
                       </div>
                       {primarySelectedLayer.type === 'badge' ? (
                         <div>
-                          <label className="text-[10px] text-slate-400">Text Color</label>
+                          <label className="text-[10px] text-slate-400">{bi('Text Color', 'টেক্সট রঙ')}</label>
                           <input
                             type="color"
                             value={primarySelectedLayer.textColor}
@@ -2879,7 +2887,7 @@ export const CustomPosterEditor: React.FC<CustomPosterEditorProps> = ({
                         </div>
                       ) : (
                         <div>
-                          <label className="text-[10px] text-slate-400">Border Color</label>
+                          <label className="text-[10px] text-slate-400">{bi('Border Color', 'বর্ডার রঙ')}</label>
                           <input
                             type="color"
                             value={primarySelectedLayer.borderColor || '#FFD21F'}
@@ -2895,7 +2903,7 @@ export const CustomPosterEditor: React.FC<CustomPosterEditorProps> = ({
                 {/* QR PROPERTIES */}
                 {primarySelectedLayer.type === 'qr' && (
                   <div className="space-y-2 pt-2 border-t border-slate-800">
-                    <label className="text-[10px] text-slate-400">QR Target URL</label>
+                    <label className="text-[10px] text-slate-400">{bi('QR Target URL', 'কিউআর টার্গেট লিংক')}</label>
                     <input
                       type="url"
                       value={primarySelectedLayer.qrValue}
@@ -2914,9 +2922,9 @@ export const CustomPosterEditor: React.FC<CustomPosterEditorProps> = ({
       {showSaveTplModal && (
         <div className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/70 p-4">
           <div className="bg-slate-900 border border-slate-700 rounded-2xl max-w-sm w-full p-5 space-y-4 text-xs">
-            <h4 className="text-sm font-bold text-white">Save Custom Design as Reusable Template</h4>
+            <h4 className="text-sm font-bold text-white">{bi('Save Custom Design as Reusable Template', 'কাস্টম ডিজাইন টেমপ্লেট হিসেবে সংরক্ষণ করুন')}</h4>
             <div>
-              <label className="block text-[11px] text-slate-300 mb-1">Template Name</label>
+              <label className="block text-[11px] text-slate-300 mb-1">{bi('Template Name', 'টেমপ্লেটের নাম')}</label>
               <input
                 type="text"
                 value={tplName}
@@ -2925,7 +2933,7 @@ export const CustomPosterEditor: React.FC<CustomPosterEditorProps> = ({
               />
             </div>
             <div>
-              <label className="block text-[11px] text-slate-300 mb-1">Category Tag</label>
+              <label className="block text-[11px] text-slate-300 mb-1">{bi('Category Tag', 'ক্যাটাগরি ট্যাগ')}</label>
               <input
                 type="text"
                 value={tplCategory}
@@ -2939,7 +2947,7 @@ export const CustomPosterEditor: React.FC<CustomPosterEditorProps> = ({
                 onClick={() => setShowSaveTplModal(false)}
                 className="px-3 py-1.5 rounded-lg bg-slate-800 text-slate-300 font-semibold cursor-pointer"
               >
-                Cancel
+                {bi('Cancel', 'বাতিল')}
               </button>
               <button
                 type="button"
@@ -2949,7 +2957,7 @@ export const CustomPosterEditor: React.FC<CustomPosterEditorProps> = ({
                 }}
                 className="px-4 py-1.5 rounded-lg bg-amber-400 text-slate-950 font-extrabold cursor-pointer"
               >
-                Save Template
+                {bi('Save Template', 'টেমপ্লেট সংরক্ষণ')}
               </button>
             </div>
           </div>

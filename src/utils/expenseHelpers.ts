@@ -1,4 +1,4 @@
-import { Employee, Expense, ExpensePaymentStatus } from '../types';
+import { AppLanguage, Employee, Expense, ExpensePaymentStatus } from '../types';
 
 export const EXPENSE_CATEGORIES = [
   'Staff Salary',
@@ -29,6 +29,30 @@ export const RECURRING_BILL_CATEGORIES = new Set<string>([
 
 const MONTH_FORMAT_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
 const DATE_FORMAT_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+const EXPENSE_CATEGORY_BN_MAP: Record<string, string> = {
+  'staff salary': 'কর্মচারীর বেতন',
+  'shop rent': 'দোকান ভাড়া',
+  'electricity bill': 'বিদ্যুৎ বিল',
+  'electricity': 'বিদ্যুৎ বিল',
+  'internet bill': 'ইন্টারনেট বিল',
+  'internet & utilities': 'ইন্টারনেট ও ইউটিলিটি',
+  'water bill': 'পানির বিল',
+  'gas bill': 'গ্যাস বিল',
+  'other monthly expenses': 'অন্যান্য মাসিক খরচ',
+  'food & refreshment': 'খাবার ও আপ্যায়ন',
+  'transport / courier': 'পরিবহন / কুরিয়ার',
+  'maintenance': 'রক্ষণাবেক্ষণ',
+  'packaging bags': 'প্যাকেজিং ও ব্যাগ',
+  'marketing': 'মার্কেটিং',
+  'other expenses': 'অন্যান্য খরচ',
+};
+
+export function translateExpenseCategoryLabel(category: string, lang: AppLanguage = 'en'): string {
+  if (lang !== 'bn') return category;
+  const key = category.trim().toLowerCase();
+  return EXPENSE_CATEGORY_BN_MAP[key] || category;
+}
 
 export function getCurrentYearMonth(now = new Date()): string {
   const yyyy = now.getFullYear();
@@ -101,13 +125,13 @@ export function getEffectivePaymentStatus(exp: Pick<Expense, 'paymentStatus'>): 
   return exp.paymentStatus === 'unpaid' ? 'unpaid' : 'paid';
 }
 
-export function formatExpenseMonthLabel(ym?: string | null, short = false): string {
+export function formatExpenseMonthLabel(ym?: string | null, short = false, lang: AppLanguage = 'en'): string {
   const normalized = parseYearMonth(ym);
   if (!normalized) return '—';
   const [yearStr, monthStr] = normalized.split('-');
   const d = new Date(Number(yearStr), Number(monthStr) - 1, 1);
   if (Number.isNaN(d.getTime())) return normalized;
-  return d.toLocaleDateString('en-US', {
+  return d.toLocaleDateString(lang === 'bn' ? 'bn-BD' : 'en-US', {
     month: short ? 'short' : 'long',
     year: 'numeric',
   });
@@ -155,13 +179,14 @@ export function findDuplicateExpenses(
   },
   existingExpenses: Expense[],
   employees: Employee[],
-  excludeExpenseId?: string
+  excludeExpenseId?: string,
+  lang: AppLanguage = 'en'
 ): DuplicateExpenseWarning | null {
   const targetMonth = parseYearMonth(candidate.expenseMonth);
   if (!targetMonth) return null;
 
   const targetCatCanon = canonicalExpenseCategory(candidate.category);
-  const monthLabel = formatExpenseMonthLabel(targetMonth);
+  const monthLabel = formatExpenseMonthLabel(targetMonth, false, lang);
 
   if (targetCatCanon === 'staff salary') {
     const candEmpId = candidate.employeeId?.trim() || '';
@@ -191,12 +216,15 @@ export function findDuplicateExpenses(
       candidate.staffName ||
       employees.find(e => e.id === candEmpId)?.name ||
       candidate.paidTo ||
-      'selected staff member';
+      (lang === 'bn' ? 'নির্বাচিত কর্মচারী' : 'selected staff member');
 
     return {
       type: 'salary',
-      title: 'Duplicate Staff Salary Warning',
-      message: `${matches.length} salary entry already exists for ${staffLabel} in ${monthLabel} (${targetMonth}).`,
+      title: lang === 'bn' ? 'একই মাসে বেতনের ডুপ্লিকেট সতর্কতা' : 'Duplicate Staff Salary Warning',
+      message:
+        lang === 'bn'
+          ? `${monthLabel} (${targetMonth}) মাসে ${staffLabel}-এর জন্য ইতিমধ্যে ${matches.length}টি বেতন এন্ট্রি রয়েছে।`
+          : `${matches.length} salary entry already exists for ${staffLabel} in ${monthLabel} (${targetMonth}).`,
       matches,
     };
   }
@@ -210,10 +238,15 @@ export function findDuplicateExpenses(
 
     if (matches.length === 0) return null;
 
+    const localizedCat = translateExpenseCategoryLabel(candidate.category, lang);
+
     return {
       type: 'recurring_bill',
-      title: 'Duplicate Monthly Bill Warning',
-      message: `A "${candidate.category}" entry (${matches.length}) already exists for billing month ${monthLabel} (${targetMonth}).`,
+      title: lang === 'bn' ? 'একই মাসে বিলের ডুপ্লিকেট সতর্কতা' : 'Duplicate Monthly Bill Warning',
+      message:
+        lang === 'bn'
+          ? `${monthLabel} (${targetMonth}) বিলিং মাসের জন্য "${localizedCat}" খাতে ইতিমধ্যে ${matches.length}টি এন্ট্রি রয়েছে।`
+          : `A "${candidate.category}" entry (${matches.length}) already exists for billing month ${monthLabel} (${targetMonth}).`,
       matches,
     };
   }
@@ -235,7 +268,10 @@ export interface MonthlyExpenseReportRow {
   otherTotal: number;
 }
 
-export function buildMonthlyExpenseReport(expenses: Expense[]): MonthlyExpenseReportRow[] {
+export function buildMonthlyExpenseReport(
+  expenses: Expense[],
+  lang: AppLanguage = 'en'
+): MonthlyExpenseReportRow[] {
   const map = new Map<string, MonthlyExpenseReportRow>();
 
   for (const exp of expenses) {
@@ -248,7 +284,7 @@ export function buildMonthlyExpenseReport(expenses: Expense[]): MonthlyExpenseRe
     if (!row) {
       row = {
         month,
-        label: formatExpenseMonthLabel(month),
+        label: formatExpenseMonthLabel(month, false, lang),
         count: 0,
         paidCount: 0,
         unpaidCount: 0,

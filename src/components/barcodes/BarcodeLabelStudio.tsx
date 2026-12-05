@@ -5,7 +5,7 @@ import { getBusinessDisplayName } from '../../config/appIdentity';
 import { LabelCodeFormat, LabelConfig, LabelTemplateId, PrinterSettings, Product } from '../../types';
 import { BarcodeSvg } from './BarcodeSvg';
 import { QrCodeSvg } from './QrCodeSvg';
-import { formatCurrency } from '../../utils/formatters';
+import { useTranslation } from '../../i18n';
 import { buildProductQrPayload } from '../../utils/barcodeGenerator';
 import {
   cancelActivePrintJob,
@@ -62,6 +62,7 @@ interface LabelQueueRowProps {
 
 const LabelQueueRow: React.FC<LabelQueueRowProps> = React.memo(
   ({ item, isChecked, copies, onToggle, onChangeCopies }) => {
+    const { bi, formatMoney, formatNum } = useTranslation();
     return (
       <tr
         style={{ height: `${BARCODE_ROW_HEIGHT_PX}px` }}
@@ -73,7 +74,7 @@ const LabelQueueRow: React.FC<LabelQueueRowProps> = React.memo(
           <input
             type="checkbox"
             checked={isChecked}
-            aria-label={`Select ${item.productName}${item.variantDetails ? ` (${item.variantDetails})` : ''}`}
+            aria-label={`${bi('Select', 'নির্বাচন')} ${item.productName}${item.variantDetails ? ` (${item.variantDetails})` : ''}`}
             onChange={e => onToggle(item.id, e.target.checked)}
             className="w-4 h-4 rounded text-purple-600 focus:ring-purple-500 cursor-pointer"
           />
@@ -96,7 +97,7 @@ const LabelQueueRow: React.FC<LabelQueueRowProps> = React.memo(
                   {item.variantDetails}
                 </span>
               ) : (
-                <span className="text-[10px] text-slate-400">Standard Product</span>
+                <span className="text-[10px] text-slate-400">{bi('Standard Product', 'স্ট্যান্ডার্ড পণ্য')}</span>
               )}
             </div>
           </div>
@@ -106,7 +107,7 @@ const LabelQueueRow: React.FC<LabelQueueRowProps> = React.memo(
           <div className="text-[10px] text-slate-400 truncate max-w-[150px]">{item.barcode}</div>
         </td>
         <td className="py-2 px-3 font-bold text-slate-900 font-mono-num whitespace-nowrap">
-          {formatCurrency(item.price, 'en')}
+          {formatMoney(item.price)}
         </td>
         <td className="py-2 px-3 font-mono text-slate-600 whitespace-nowrap">
           <span
@@ -118,7 +119,7 @@ const LabelQueueRow: React.FC<LabelQueueRowProps> = React.memo(
                 : 'bg-emerald-100 text-emerald-800'
             }`}
           >
-            {item.stock} pcs
+            {formatNum(item.stock)} {bi('pcs', 'পিস')}
           </span>
         </td>
         <td className="py-2 px-3 text-center">
@@ -126,8 +127,8 @@ const LabelQueueRow: React.FC<LabelQueueRowProps> = React.memo(
             <button
               type="button"
               onClick={() => onChangeCopies(item.id, Math.max(1, copies - 1))}
-              title="Decrease label copies"
-              aria-label={`Decrease copies for ${item.productName}`}
+              title={bi('Decrease label copies', 'লেবেল কপি কমান')}
+              aria-label={`${bi('Decrease copies for', 'কপি কমান')} ${item.productName}`}
               className="px-2 py-1 hover:bg-slate-100 active:scale-95 text-slate-600 font-bold cursor-pointer"
             >
               -
@@ -136,7 +137,7 @@ const LabelQueueRow: React.FC<LabelQueueRowProps> = React.memo(
               type="number"
               min="1"
               max="500"
-              aria-label={`Print copies for ${item.productName}`}
+              aria-label={`${bi('Print copies for', 'প্রিন্ট কপি')} ${item.productName}`}
               value={copies}
               onChange={e => onChangeCopies(item.id, Math.max(1, parseInt(e.target.value, 10) || 1))}
               className="w-12 text-center text-xs font-bold border-x border-slate-300 py-1"
@@ -144,8 +145,8 @@ const LabelQueueRow: React.FC<LabelQueueRowProps> = React.memo(
             <button
               type="button"
               onClick={() => onChangeCopies(item.id, copies + 1)}
-              title="Increase label copies"
-              aria-label={`Increase copies for ${item.productName}`}
+              title={bi('Increase label copies', 'লেবেল কপি বাড়ান')}
+              aria-label={`${bi('Increase copies for', 'কপি বাড়ান')} ${item.productName}`}
               className="px-2 py-1 hover:bg-slate-100 active:scale-95 text-slate-600 font-bold cursor-pointer"
             >
               +
@@ -169,6 +170,7 @@ export const BarcodeLabelStudio: React.FC = () => {
     setPendingLabelSelection,
   } = useApp();
   const feedback = useActionFeedback();
+  const { bi, formatMoney, formatNum } = useTranslation();
   const savedPrinter = useMemo(() => getPrinterSettings(settings), [settings]);
   const shopLogo = getShopLogo(settings);
 
@@ -225,22 +227,7 @@ export const BarcodeLabelStudio: React.FC = () => {
         });
         if (fetchCounterRef.current !== reqId) return;
 
-        // Merge with context product media / branch stock where available
-        const enriched = res.products.map(sp => {
-          const ctxProd = contextProductMap.get(sp.id);
-          if (!ctxProd) return sp;
-          return {
-            ...sp,
-            currentStock: ctxProd.currentStock,
-            variants: ctxProd.variants || sp.variants,
-            productColors: ctxProd.productColors,
-            productImages: ctxProd.productImages,
-            primaryImageUrl: ctxProd.primaryImageUrl || sp.primaryImageUrl,
-            image: ctxProd.image || sp.image,
-          };
-        });
-
-        setServerProducts(enriched);
+        setServerProducts(res.products);
         setServerTotalProducts(res.totalProducts);
         setServerTotalPages(res.totalPages);
         if (res.categories.length > 0) {
@@ -248,10 +235,10 @@ export const BarcodeLabelStudio: React.FC = () => {
         }
       } catch (err: any) {
         if (fetchCounterRef.current !== reqId) return;
-        const msg = err?.message || 'Failed to load products for Barcode Studio.';
+        const msg = err?.message || bi('Failed to load products for Barcode Studio.', 'বারকোড স্টুডিওর জন্য পণ্য লোড ব্যর্থ হয়েছে।');
         setPageFetchError(msg);
         setServerProducts(null); // graceful fallback to cached context products
-        feedback.showError('Unable to sync latest product page', msg, {
+        feedback.showError(bi('Unable to sync latest product page', 'সর্বশেষ পণ্য তালিকা সিঙ্ক করা যায়নি'), msg, {
           id: 'barcode-page-fetch-error',
           onRetry: () => loadServerPage(pageToLoad, searchVal, categoryVal, true),
         });
@@ -261,7 +248,7 @@ export const BarcodeLabelStudio: React.FC = () => {
         }
       }
     },
-    [useServerPagination, activeBusinessId, contextProductMap, feedback]
+    [useServerPagination, activeBusinessId, feedback, bi]
   );
 
   useEffect(() => {
@@ -321,13 +308,25 @@ export const BarcodeLabelStudio: React.FC = () => {
     };
   }, []);
 
-  // Source products: server-paginated page when online & ready, otherwise context products
+  // Source products: server-paginated page enriched with live context media/stock, otherwise context products
   const sourceProducts = useMemo(() => {
     if (useServerPagination && serverProducts !== null) {
-      return serverProducts;
+      return serverProducts.map(sp => {
+        const ctxProd = contextProductMap.get(sp.id);
+        if (!ctxProd) return sp;
+        return {
+          ...sp,
+          currentStock: ctxProd.currentStock,
+          variants: ctxProd.variants || sp.variants,
+          productColors: ctxProd.productColors,
+          productImages: ctxProd.productImages,
+          primaryImageUrl: ctxProd.primaryImageUrl || sp.primaryImageUrl,
+          image: ctxProd.image || sp.image,
+        };
+      });
     }
     return products;
-  }, [useServerPagination, serverProducts, products]);
+  }, [useServerPagination, serverProducts, products, contextProductMap]);
 
   // O(N) flattening with precomputed category and lowercase search index
   const allPrintItems: StudioPrintItem[] = useMemo(
@@ -409,9 +408,9 @@ export const BarcodeLabelStudio: React.FC = () => {
         });
         return next;
       });
-      feedback.showInfo('Item queued for label printing', targetProduct.name);
+      feedback.showInfo(bi('Item queued for label printing', 'লেবেল প্রিন্ট তালিকায় যুক্ত'), targetProduct.name);
     }
-  }, [pendingLabelSelection, setPendingLabelSelection, contextProductMap, feedback]);
+  }, [pendingLabelSelection, setPendingLabelSelection, contextProductMap, feedback, bi]);
 
   const categories = useMemo(() => {
     if (serverCategories.length > 0) {
@@ -499,7 +498,7 @@ export const BarcodeLabelStudio: React.FC = () => {
   const handleSelectAll = useCallback(
     (select: boolean) => {
       if (filteredItems.length === 0) {
-        feedback.showWarning('No matching items', 'Adjust your search or category filter first.');
+        feedback.showWarning(bi('No matching items', 'কোনো মিল পাওয়া যায়নি'), bi('Adjust your search or category filter first.', 'প্রথমে অনুসন্ধান বা ক্যাটাগরি ফিল্টার পরিবর্তন করুন।'));
         return;
       }
       setSelectedIds(prev => {
@@ -510,17 +509,17 @@ export const BarcodeLabelStudio: React.FC = () => {
         return updated;
       });
       if (select) {
-        feedback.showInfo('Labels added to print queue', `Selected ${filteredItems.length} visible item(s).`);
+        feedback.showInfo(bi('Labels added to print queue', 'প্রিন্ট কিউতে লেবেল যুক্ত হয়েছে'), bi(`Selected ${filteredItems.length} visible item(s).`, `${formatNum(filteredItems.length)}টি পণ্য নির্বাচন করা হয়েছে।`));
       } else {
-        feedback.showInfo('Print selection cleared', 'No items are currently selected.');
+        feedback.showInfo(bi('Print selection cleared', 'প্রিন্ট নির্বাচন বাতিল হয়েছে'), bi('No items are currently selected.', 'বর্তমানে কোনো পণ্য নির্বাচিত নেই।'));
       }
     },
-    [filteredItems, feedback]
+    [filteredItems, feedback, bi, formatNum]
   );
 
   const handleMatchStock = useCallback(() => {
     if (filteredItems.length === 0) {
-      feedback.showWarning('No items available', 'Load or filter products before matching stock quantities.');
+      feedback.showWarning(bi('No items available', 'কোনো পণ্য পাওয়া যায়নি'), bi('Load or filter products before matching stock quantities.', 'স্টক মিলানোর আগে পণ্য লোড বা ফিল্টার করুন।'));
       return;
     }
     setItemCopies(prev => {
@@ -531,8 +530,8 @@ export const BarcodeLabelStudio: React.FC = () => {
       }
       return updatedCopies;
     });
-    feedback.showSuccess('Quantities matched to stock', `Updated label counts for ${filteredItems.length} item(s).`);
-  }, [filteredItems, feedback]);
+    feedback.showSuccess(bi('Quantities matched to stock', 'স্টকের সাথে কপি মিলানো হয়েছে'), bi(`Updated label counts for ${filteredItems.length} item(s).`, `${formatNum(filteredItems.length)}টি আইটেমের লেবেল সংখ্যা আপডেট হয়েছে।`));
+  }, [filteredItems, feedback, bi, formatNum]);
 
   const dimensions = useMemo(() => {
     switch (config.template) {
@@ -600,10 +599,10 @@ export const BarcodeLabelStudio: React.FC = () => {
     setLastFailedAction(null);
 
     if (queuedPrintItems.length === 0) {
-      const msg = 'Please select at least one item to preview labels.';
+      const msg = bi('Please select at least one item to preview labels.', 'প্রিভিউ দেখতে কমপক্ষে একটি পণ্য নির্বাচন করুন।');
       setJobError(msg);
       setLastFailedAction('preview');
-      feedback.showWarning('No products selected', msg);
+      feedback.showWarning(bi('No products selected', 'কোনো পণ্য নির্বাচিত নয়'), msg);
       return;
     }
 
@@ -617,8 +616,8 @@ export const BarcodeLabelStudio: React.FC = () => {
     setPreviewProgress({ done: 0, total: totalLabelsQueued });
     setPreviewModalOpen(true);
     feedback.showLoading(
-      'Generating barcodes...',
-      `Preparing ${totalLabelsQueued} label(s) for sheet preview`,
+      bi('Generating barcodes...', 'বারকোড তৈরি হচ্ছে...'),
+      bi(`Preparing ${totalLabelsQueued} label(s) for sheet preview`, `প্রিভিউয়ের জন্য ${formatNum(totalLabelsQueued)}টি লেবেল প্রস্তুত হচ্ছে`),
       'barcode-preview-job'
     );
 
@@ -634,8 +633,8 @@ export const BarcodeLabelStudio: React.FC = () => {
       if (!controller.signal.aborted) {
         setPreviewPayload(payload);
         feedback.showSuccess(
-          'Label sheet preview ready',
-          `Prepared ${totalLabelsQueued} label(s) cleanly.`,
+          bi('Label sheet preview ready', 'লেবেল শীট প্রিভিউ প্রস্তুত'),
+          bi(`Prepared ${totalLabelsQueued} label(s) cleanly.`, `${formatNum(totalLabelsQueued)}টি লেবেল সফলভাবে প্রস্তুত হয়েছে।`),
           'barcode-preview-job'
         );
       }
@@ -643,10 +642,10 @@ export const BarcodeLabelStudio: React.FC = () => {
       if (err?.name === 'AbortError') {
         return;
       }
-      const msg = err?.message || 'Failed to generate label preview.';
+      const msg = err?.message || bi('Failed to generate label preview.', 'লেবেল প্রিভিউ তৈরি ব্যর্থ হয়েছে।');
       setJobError(msg);
       setLastFailedAction('preview');
-      feedback.showError('Label preview failed', msg, {
+      feedback.showError(bi('Label preview failed', 'লেবেল প্রিভিউ ব্যর্থ'), msg, {
         id: 'barcode-preview-job',
         onRetry: () => {
           void handlePreviewSheet();
@@ -659,7 +658,7 @@ export const BarcodeLabelStudio: React.FC = () => {
       setIsGeneratingPreview(false);
       setPreviewProgress(null);
     }
-  }, [queuedPrintItems, totalLabelsQueued, config, effectiveSettings, feedback]);
+  }, [queuedPrintItems, totalLabelsQueued, config, effectiveSettings, feedback, bi, formatNum]);
 
   const handlePrint = useCallback(() => {
     if (isPrinting) return;
@@ -667,46 +666,50 @@ export const BarcodeLabelStudio: React.FC = () => {
     setLastFailedAction(null);
 
     if (queuedPrintItems.length === 0) {
-      const msg = 'Please select at least one item to print labels.';
+      const msg = bi('Please select at least one item to print labels.', 'লেবেল প্রিন্ট করতে কমপক্ষে একটি পণ্য নির্বাচন করুন।');
       setJobError(msg);
       setLastFailedAction('print');
-      feedback.showWarning('No products selected', msg);
+      feedback.showWarning(bi('No products selected', 'কোনো পণ্য নির্বাচিত নয়'), msg);
       return;
     }
 
     setIsPrinting(true);
-    feedback.showLoading('Preparing print...', `Generating ${totalLabelsQueued} barcode label(s)`, 'barcode-print-job');
+    feedback.showLoading(
+      bi('Preparing print...', 'প্রিন্ট প্রস্তুত হচ্ছে...'),
+      bi(`Generating ${totalLabelsQueued} barcode label(s)`, `${formatNum(totalLabelsQueued)}টি বারকোড লেবেল তৈরি হচ্ছে`),
+      'barcode-print-job'
+    );
     try {
       const res = printProductLabel(queuedPrintItems, config, effectiveSettings);
       if (res.opened) {
         feedback.showInfo(
-          'Print dialog opened',
-          `Prepared ${totalLabelsQueued} label(s). Confirm printing in your browser dialog.`,
+          bi('Print dialog opened', 'প্রিন্ট ডায়ালগ খোলা হয়েছে'),
+          bi(`Prepared ${totalLabelsQueued} label(s). Confirm printing in your browser dialog.`, `${formatNum(totalLabelsQueued)}টি লেবেল প্রস্তুত। ব্রাউজার ডায়ালগে প্রিন্ট নিশ্চিত করুন।`),
           'barcode-print-job'
         );
       } else if (res.cancelled) {
         feedback.dismiss('barcode-print-job');
       } else {
-        const errMsg = res.error || 'Unable to open browser print dialog.';
+        const errMsg = res.error || bi('Unable to open browser print dialog.', 'ব্রাউজার প্রিন্ট ডায়ালগ খোলা যায়নি।');
         setJobError(errMsg);
         setLastFailedAction('print');
-        feedback.showError('Print preparation failed', errMsg, {
+        feedback.showError(bi('Print preparation failed', 'প্রিন্ট প্রস্তুতি ব্যর্থ'), errMsg, {
           id: 'barcode-print-job',
           onRetry: () => handlePrint(),
         });
       }
     } catch (err: any) {
-      const errMsg = err?.message || 'Unexpected error while preparing print job.';
+      const errMsg = err?.message || bi('Unexpected error while preparing print job.', 'প্রিন্ট প্রস্তুত করার সময় অপ্রত্যাশিত ত্রুটি হয়েছে।');
       setJobError(errMsg);
       setLastFailedAction('print');
-      feedback.showError('Print preparation failed', errMsg, {
+      feedback.showError(bi('Print preparation failed', 'প্রিন্ট প্রস্তুতি ব্যর্থ'), errMsg, {
         id: 'barcode-print-job',
         onRetry: () => handlePrint(),
       });
     } finally {
       setIsPrinting(false);
     }
-  }, [isPrinting, queuedPrintItems, totalLabelsQueued, config, effectiveSettings, feedback]);
+  }, [isPrinting, queuedPrintItems, totalLabelsQueued, config, effectiveSettings, feedback, bi, formatNum]);
 
   const previewItem = useMemo(
     () => filteredItems.find(i => selectedIds[i.id]) || filteredItems[0],
@@ -734,46 +737,46 @@ export const BarcodeLabelStudio: React.FC = () => {
         : null);
 
     if (!target) {
-      const msg = 'Select at least one product to run a 1-label test print.';
+      const msg = bi('Select at least one product to run a 1-label test print.', '১টি টেস্ট লেবেল প্রিন্ট করতে কমপক্ষে একটি পণ্য নির্বাচন করুন।');
       setJobError(msg);
       setLastFailedAction('print');
-      feedback.showWarning('No products selected', msg);
+      feedback.showWarning(bi('No products selected', 'কোনো পণ্য নির্বাচিত নয়'), msg);
       return;
     }
 
     setIsPrinting(true);
-    feedback.showLoading('Preparing test label...', target.productName, 'barcode-test-print');
+    feedback.showLoading(bi('Preparing test label...', 'টেস্ট লেবেল প্রস্তুত হচ্ছে...'), target.productName, 'barcode-test-print');
     try {
       const res = printProductLabel([{ ...target, copies: 1 }], config, effectiveSettings);
       if (res.opened) {
         feedback.showInfo(
-          'Print dialog opened',
-          `1 test label prepared for ${target.productName}.`,
+          bi('Print dialog opened', 'প্রিন্ট ডায়ালগ খোলা হয়েছে'),
+          bi(`1 test label prepared for ${target.productName}.`, `${target.productName}-এর জন্য ১টি টেস্ট লেবেল প্রস্তুত হয়েছে।`),
           'barcode-test-print'
         );
       } else if (res.cancelled) {
         feedback.dismiss('barcode-test-print');
       } else {
-        const errMsg = res.error || 'Unable to open browser print dialog.';
+        const errMsg = res.error || bi('Unable to open browser print dialog.', 'ব্রাউজার প্রিন্ট ডায়ালগ খোলা যায়নি।');
         setJobError(errMsg);
         setLastFailedAction('print');
-        feedback.showError('Test print failed', errMsg, {
+        feedback.showError(bi('Test print failed', 'টেস্ট প্রিন্ট ব্যর্থ'), errMsg, {
           id: 'barcode-test-print',
           onRetry: () => handleTestPrint(),
         });
       }
     } catch (err: any) {
-      const errMsg = err?.message || 'Unexpected error while preparing test print.';
+      const errMsg = err?.message || bi('Unexpected error while preparing test print.', 'টেস্ট প্রিন্ট প্রস্তুত করার সময় অপ্রত্যাশিত ত্রুটি হয়েছে।');
       setJobError(errMsg);
       setLastFailedAction('print');
-      feedback.showError('Test print failed', errMsg, {
+      feedback.showError(bi('Test print failed', 'টেস্ট প্রিন্ট ব্যর্থ'), errMsg, {
         id: 'barcode-test-print',
         onRetry: () => handleTestPrint(),
       });
     } finally {
       setIsPrinting(false);
     }
-  }, [isPrinting, queuedPrintItems, previewItem, config, effectiveSettings, feedback]);
+  }, [isPrinting, queuedPrintItems, previewItem, config, effectiveSettings, feedback, bi]);
 
   const previewQrPayload = useMemo(() => {
     if (!previewItem) return '';
@@ -792,9 +795,12 @@ export const BarcodeLabelStudio: React.FC = () => {
             <div className="flex items-center gap-3">
               <Module2DIcon moduleId="barcodes" size="header" />
               <div>
-                <h1 className="text-xl font-bold text-slate-900">Barcode &amp; QR Label Studio</h1>
+                <h1 className="text-xl font-bold text-slate-900">{bi('Barcode & QR Label Studio', 'বারকোড ও QR লেবেল স্টুডিও')}</h1>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Print Code 128, EAN-13, QR, or combined Barcode + QR labels on thermal rolls or A4 sheets via your browser print dialog.
+                  {bi(
+                    'Print Code 128, EAN-13, QR, or combined Barcode + QR labels on thermal rolls or A4 sheets via your browser print dialog.',
+                    'থার্মাল রোল বা A4 শীটে কোড ১২৮, EAN-13, QR অথবা সম্মিলিত বারকোড + QR লেবেল প্রিন্ট করুন।'
+                  )}
                 </p>
               </div>
             </div>
@@ -802,9 +808,9 @@ export const BarcodeLabelStudio: React.FC = () => {
 
           <div className="flex flex-wrap items-center gap-2.5">
             <div className="text-left sm:text-right mr-1">
-              <span className="text-xs text-slate-500 block">Total Labels Queued</span>
+              <span className="text-xs text-slate-500 block">{bi('Total Labels Queued', 'মোট কিউকৃত লেবেল')}</span>
               <span className="text-lg font-bold text-emerald-700 font-mono-num">
-                {totalLabelsQueued} pcs
+                {formatNum(totalLabelsQueued)} {bi('pcs', 'পিস')}
               </span>
             </div>
 
@@ -812,24 +818,24 @@ export const BarcodeLabelStudio: React.FC = () => {
               <button
                 type="button"
                 onClick={handleCancelPreview}
-                title="Cancel preview generation"
-                aria-label="Cancel preview generation"
+                title={bi('Cancel preview generation', 'প্রিভিউ তৈরি বাতিল করুন')}
+                aria-label={bi('Cancel preview generation', 'প্রিভিউ তৈরি বাতিল করুন')}
                 className="flex items-center gap-2 px-4 py-2.5 bg-rose-50 hover:bg-rose-100 active:scale-95 border border-rose-200 text-rose-700 text-xs font-bold rounded-xl transition-all cursor-pointer"
               >
                 <X className="w-4 h-4" />
-                <span>Cancel Preview</span>
+                <span>{bi('Cancel Preview', 'প্রিভিউ বাতিল')}</span>
               </button>
             ) : (
               <button
                 type="button"
                 onClick={handlePreviewSheet}
                 disabled={totalLabelsQueued === 0}
-                title="Preview selected barcode labels before printing"
-                aria-label="Preview label sheet"
+                title={bi('Preview selected barcode labels before printing', 'প্রিন্ট করার আগে নির্বাচিত লেবেল প্রিভিউ দেখুন')}
+                aria-label={bi('Preview label sheet', 'লেবেল শীট প্রিভিউ')}
                 className="flex items-center gap-2 px-3.5 py-2.5 bg-slate-100 hover:bg-slate-200 active:scale-95 border border-slate-300 disabled:opacity-50 text-slate-800 text-xs font-bold rounded-xl transition-all cursor-pointer"
               >
                 <Eye className="w-4 h-4" />
-                <span>Preview Sheet</span>
+                <span>{bi('Preview Sheet', 'শীট প্রিভিউ')}</span>
               </button>
             )}
 
@@ -837,20 +843,20 @@ export const BarcodeLabelStudio: React.FC = () => {
               type="button"
               onClick={handleTestPrint}
               disabled={!previewItem || isPrinting}
-              title="Open browser print dialog for 1 test label to verify thermal or A4 alignment"
-              aria-label="Test print 1 label"
+              title={bi('Open browser print dialog for 1 test label to verify thermal or A4 alignment', 'থার্মাল বা A4 অ্যালাইনমেন্ট যাচাই করতে ১টি টেস্ট লেবেল প্রিন্ট করুন')}
+              aria-label={bi('Test print 1 label', '১টি টেস্ট লেবেল প্রিন্ট')}
               className="flex items-center gap-1.5 px-3.5 py-2.5 bg-white hover:bg-slate-50 active:scale-95 border border-purple-300 disabled:opacity-50 text-purple-700 text-xs font-bold rounded-xl transition-all cursor-pointer"
             >
               {isPrinting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Printer className="w-3.5 h-3.5" />}
-              <span>Test Print (1)</span>
+              <span>{bi('Test Print (1)', 'টেস্ট প্রিন্ট (১)')}</span>
             </button>
 
             <button
               type="button"
               onClick={handlePrint}
               disabled={totalLabelsQueued === 0 || isPrinting}
-              title="Open browser print dialog for all selected barcode labels"
-              aria-label="Print selected barcode labels"
+              title={bi('Open browser print dialog for all selected barcode labels', 'নির্বাচিত সব বারকোড লেবেল প্রিন্ট করুন')}
+              aria-label={bi('Print selected barcode labels', 'নির্বাচিত বারকোড লেবেল প্রিন্ট করুন')}
               className="flex items-center gap-2 px-5 py-2.5 bg-purple-600 hover:bg-purple-700 active:scale-95 disabled:opacity-50 text-white text-xs font-bold rounded-xl shadow-xs transition-all cursor-pointer"
             >
               {isPrinting ? (
@@ -858,7 +864,7 @@ export const BarcodeLabelStudio: React.FC = () => {
               ) : (
                 <Printer className="w-4 h-4" />
               )}
-              <span>{isPrinting ? 'Opening Print...' : 'Print Labels Now'}</span>
+              <span>{isPrinting ? bi('Opening Print...', 'প্রিন্ট খোলা হচ্ছে...') : bi('Print Labels Now', 'এখনই লেবেল প্রিন্ট করুন')}</span>
             </button>
           </div>
         </div>
@@ -877,7 +883,7 @@ export const BarcodeLabelStudio: React.FC = () => {
                   className="flex items-center gap-1 px-2.5 py-1 bg-rose-600 hover:bg-rose-700 active:scale-95 text-white rounded-lg font-bold cursor-pointer"
                 >
                   <RotateCcw className="w-3 h-3" />
-                  <span>Retry</span>
+                  <span>{bi('Retry', 'পুনরায় চেষ্টা')}</span>
                 </button>
               )}
               <button
@@ -888,7 +894,7 @@ export const BarcodeLabelStudio: React.FC = () => {
                 }}
                 className="font-bold text-rose-600 hover:text-rose-800 px-2 py-1 cursor-pointer"
               >
-                Dismiss
+                {bi('Dismiss', 'বন্ধ করুন')}
               </button>
             </div>
           </div>
@@ -901,20 +907,20 @@ export const BarcodeLabelStudio: React.FC = () => {
             <div className="bg-white rounded-2xl p-5 border border-slate-200 shadow-xs space-y-5">
               <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2 pb-3 border-b">
                 <Sliders className="w-4 h-4 text-purple-600" />
-                <span>Label Format &amp; Paper Size</span>
+                <span>{bi('Label Format & Paper Size', 'লেবেল ফরম্যাট ও কাগজের মাপ')}</span>
               </h2>
 
               {/* Template Selector */}
               <div className="space-y-2">
-                <label className="text-xs font-semibold text-slate-700">Label Dimensions</label>
+                <label className="text-xs font-semibold text-slate-700">{bi('Label Dimensions', 'লেবেলের মাপ')}</label>
                 <div className="grid grid-cols-2 gap-2">
                   {[
-                    { id: '30x20', label: '30 × 20 mm', desc: 'Compact collar tag' },
-                    { id: '40x30', label: '40 × 30 mm', desc: 'Standard apparel' },
-                    { id: '50x25', label: '50 × 25 mm', desc: 'Wide slim sticker' },
-                    { id: '50x30', label: '50 × 30 mm', desc: 'Branded price tag' },
-                    { id: 'a4_sheet', label: 'A4 Label Sheet', desc: 'Multi-column sheet' },
-                    { id: 'custom', label: 'Custom Size', desc: 'Enter exact mm' },
+                    { id: '30x20', label: bi('30 × 20 mm', '৩০ × ২০ মি.মি.'), desc: bi('Compact collar tag', 'ছোট কলার ট্যাগ') },
+                    { id: '40x30', label: bi('40 × 30 mm', '৪০ × ৩০ মি.মি.'), desc: bi('Standard apparel', 'স্ট্যান্ডার্ড পোশাক') },
+                    { id: '50x25', label: bi('50 × 25 mm', '৫০ × ২৫ মি.মি.'), desc: bi('Wide slim sticker', 'প্রশস্ত পাতলা স্টিকার') },
+                    { id: '50x30', label: bi('50 × 30 mm', '৫০ × ৩০ মি.মি.'), desc: bi('Branded price tag', 'ব্র্যান্ডেড মূল্য ট্যাগ') },
+                    { id: 'a4_sheet', label: bi('A4 Label Sheet', 'A4 লেবেল শীট'), desc: bi('Multi-column sheet', 'একাধিক কলামের শীট') },
+                    { id: 'custom', label: bi('Custom Size', 'কাস্টম মাপ'), desc: bi('Enter exact mm', 'সঠিক মি.মি. লিখুন') },
                   ].map(t => (
                     <button
                       key={t.id}
@@ -935,7 +941,7 @@ export const BarcodeLabelStudio: React.FC = () => {
 
               {/* Barcode & QR Standard Selector */}
               <div className="space-y-2.5 pt-2 border-t">
-                <label className="text-xs font-semibold text-slate-700">Code Format</label>
+                <label className="text-xs font-semibold text-slate-700">{bi('Code Format', 'কোড ফরম্যাট')}</label>
                 <div className="grid grid-cols-3 gap-2">
                   {(['CODE128', 'EAN13', 'QR'] as LabelCodeFormat[]).map(fmt => (
                     <button
@@ -948,14 +954,14 @@ export const BarcodeLabelStudio: React.FC = () => {
                           : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
                       }`}
                     >
-                      {fmt === 'CODE128' ? 'Code 128' : fmt === 'EAN13' ? 'EAN-13' : 'QR Code'}
+                      {fmt === 'CODE128' ? bi('Code 128', 'কোড ১২৮') : fmt === 'EAN13' ? 'EAN-13' : bi('QR Code', 'QR কোড')}
                     </button>
                   ))}
                 </div>
 
                 {config.barcodeFormat !== 'QR' && (
                   <label className="flex items-center justify-between p-2 rounded-lg bg-slate-50 border border-slate-200 cursor-pointer text-xs text-slate-700">
-                    <span className="font-medium">Include QR Code beside Barcode</span>
+                    <span className="font-medium">{bi('Include QR Code beside Barcode', 'বারকোডের পাশে QR কোড যুক্ত করুন')}</span>
                     <input
                       type="checkbox"
                       checked={Boolean(config.showQrCode)}
@@ -967,7 +973,7 @@ export const BarcodeLabelStudio: React.FC = () => {
 
                 {(config.barcodeFormat === 'QR' || config.showQrCode) && (
                   <div className="space-y-1">
-                    <label className="text-[11px] font-semibold text-slate-600">QR Code Payload</label>
+                    <label className="text-[11px] font-semibold text-slate-600">{bi('QR Code Payload', 'QR কোড ডেটা')}</label>
                     <select
                       value={config.qrContentMode || 'product_ref'}
                       onChange={e =>
@@ -978,8 +984,8 @@ export const BarcodeLabelStudio: React.FC = () => {
                       }
                       className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-lg"
                     >
-                      <option value="product_ref">PROTIVA Product/Variant Reference (Recommended)</option>
-                      <option value="barcode">Barcode Value Only</option>
+                      <option value="product_ref">{bi('PROTIVA Product/Variant Reference (Recommended)', 'PROTIVA পণ্য/ভ্যারিয়েন্ট রেফারেন্স (প্রস্তাবিত)')}</option>
+                      <option value="barcode">{bi('Barcode Value Only', 'শুধুমাত্র বারকোড মান')}</option>
                     </select>
                   </div>
                 )}
@@ -989,7 +995,7 @@ export const BarcodeLabelStudio: React.FC = () => {
               {(config.template === 'custom' || config.template === 'a4_sheet') && (
                 <div className="grid grid-cols-2 gap-3 p-3 bg-slate-50 rounded-xl border border-slate-200">
                   <div>
-                    <label className="text-[11px] font-semibold text-slate-600">Label Width (mm)</label>
+                    <label className="text-[11px] font-semibold text-slate-600">{bi('Label Width (mm)', 'লেবেল প্রস্থ (মি.মি.)')}</label>
                     <input
                       type="number"
                       min="20"
@@ -1002,7 +1008,7 @@ export const BarcodeLabelStudio: React.FC = () => {
                     />
                   </div>
                   <div>
-                    <label className="text-[11px] font-semibold text-slate-600">Label Height (mm)</label>
+                    <label className="text-[11px] font-semibold text-slate-600">{bi('Label Height (mm)', 'লেবেল উচ্চতা (মি.মি.)')}</label>
                     <input
                       type="number"
                       min="15"
@@ -1018,7 +1024,7 @@ export const BarcodeLabelStudio: React.FC = () => {
                   {config.template === 'a4_sheet' && (
                     <>
                       <div>
-                        <label className="text-[11px] font-semibold text-slate-600">Labels / Row</label>
+                        <label className="text-[11px] font-semibold text-slate-600">{bi('Labels / Row', 'প্রতি সারিতে লেবেল')}</label>
                         <input
                           type="number"
                           min="1"
@@ -1034,7 +1040,7 @@ export const BarcodeLabelStudio: React.FC = () => {
                         />
                       </div>
                       <div>
-                        <label className="text-[11px] font-semibold text-slate-600">Gap X / Y (mm)</label>
+                        <label className="text-[11px] font-semibold text-slate-600">{bi('Gap X / Y (mm)', 'ফাঁকা X / Y (মি.মি.)')}</label>
                         <div className="flex gap-1 mt-1">
                           <input
                             type="number"
@@ -1048,7 +1054,7 @@ export const BarcodeLabelStudio: React.FC = () => {
                               }))
                             }
                             className="w-1/2 px-2 py-1.5 text-xs bg-white border border-slate-300 rounded-lg font-mono-num"
-                            title="Horizontal gap (mm)"
+                            title={bi('Horizontal gap (mm)', 'অনুভূমিক ফাঁকা (মি.মি.)')}
                           />
                           <input
                             type="number"
@@ -1062,7 +1068,7 @@ export const BarcodeLabelStudio: React.FC = () => {
                               }))
                             }
                             className="w-1/2 px-2 py-1.5 text-xs bg-white border border-slate-300 rounded-lg font-mono-num"
-                            title="Vertical gap (mm)"
+                            title={bi('Vertical gap (mm)', 'উল্লম্ব ফাঁকা (মি.মি.)')}
                           />
                         </div>
                       </div>
@@ -1073,17 +1079,17 @@ export const BarcodeLabelStudio: React.FC = () => {
 
               {/* Content Toggles */}
               <div className="space-y-3 pt-3 border-t">
-                <label className="text-xs font-semibold text-slate-700">Display Fields on Label</label>
+                <label className="text-xs font-semibold text-slate-700">{bi('Display Fields on Label', 'লেবেলে প্রদর্শিত তথ্য')}</label>
 
                 <div className="space-y-1.5">
                   {[
-                    { key: 'showShopName', label: 'Shop Name / Brand Header' },
-                    { key: 'showShopLogo', label: 'Shop Logo (if uploaded)' },
-                    { key: 'showProductName', label: 'Product Name' },
-                    { key: 'showVariantDetails', label: 'Size & Color Badge' },
-                    { key: 'showPrice', label: 'Retail Price' },
-                    { key: 'showSku', label: 'SKU Code' },
-                    { key: 'showBarcodeNumber', label: 'Human-Readable Number' },
+                    { key: 'showShopName', label: bi('Shop Name / Brand Header', 'দোকানের নাম / ব্র্যান্ড শিরোনাম') },
+                    { key: 'showShopLogo', label: bi('Shop Logo (if uploaded)', 'দোকানের লোগো (আপলোড থাকলে)') },
+                    { key: 'showProductName', label: bi('Product Name', 'পণ্যের নাম') },
+                    { key: 'showVariantDetails', label: bi('Size & Color Badge', 'সাইজ ও রঙ ব্যাজ') },
+                    { key: 'showPrice', label: bi('Retail Price', 'খুচরা মূল্য') },
+                    { key: 'showSku', label: bi('SKU Code', 'SKU কোড') },
+                    { key: 'showBarcodeNumber', label: bi('Human-Readable Number', 'পাঠযোগ্য বারকোড নম্বর') },
                   ].map(opt => (
                     <label
                       key={opt.key}
@@ -1105,14 +1111,14 @@ export const BarcodeLabelStudio: React.FC = () => {
 
               {/* Footer Policy text */}
               <div className="pt-3 border-t space-y-1.5">
-                <label className="text-xs font-semibold text-slate-700">Footer Tagline / Return Policy</label>
+                <label className="text-xs font-semibold text-slate-700">{bi('Footer Tagline / Return Policy', 'ফুটার ট্যাগলাইন / রিটার্ন নীতি')}</label>
                 <input
                   type="text"
                   value={config.customFooterText || ''}
                   onChange={e =>
                     setConfig(prev => ({ ...prev, customFooterText: e.target.value }))
                   }
-                  placeholder="e.g. No exchange without tag"
+                  placeholder={bi('e.g. No exchange without tag', 'যেমন: ট্যাগ ছাড়া এক্সচেঞ্জ নয়')}
                   className="w-full px-3 py-1.5 text-xs border border-slate-300 rounded-lg focus:ring-1 focus:ring-purple-500"
                 />
               </div>
@@ -1123,7 +1129,7 @@ export const BarcodeLabelStudio: React.FC = () => {
               <div className="flex items-center justify-between">
                 <h3 className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
                   <Eye className="w-3.5 h-3.5 text-purple-600" />
-                  <span>Single Label Preview</span>
+                  <span>{bi('Single Label Preview', 'একক লেবেল প্রিভিউ')}</span>
                 </h3>
                 <span className="text-[10px] font-mono text-slate-500">{config.barcodeFormat}</span>
               </div>
@@ -1209,7 +1215,7 @@ export const BarcodeLabelStudio: React.FC = () => {
                         <span
                           className={`${previewPriceClass} font-black text-black leading-[0.95] tracking-[-0.02em] shrink-0 text-right whitespace-nowrap`}
                         >
-                          {formatCurrency(previewItem.price, 'en')}
+                          {formatMoney(previewItem.price)}
                         </span>
                       )}
                     </div>
@@ -1221,12 +1227,12 @@ export const BarcodeLabelStudio: React.FC = () => {
                     )}
                   </div>
                 ) : (
-                  <div className="text-xs text-slate-400 py-6">No item selected for preview</div>
+                  <div className="text-xs text-slate-400 py-6">{bi('No item selected for preview', 'প্রিভিউয়ের জন্য কোনো আইটেম নির্বাচিত নয়')}</div>
                 )}
               </div>
 
               <p className="text-[11px] text-slate-500 text-center">
-                Target Print Size: {dimensions.widthMm}mm × {dimensions.heightMm}mm
+                {bi('Target Print Size', 'প্রিন্ট মাপ')}: {formatNum(dimensions.widthMm)}{bi('mm', 'মি.মি.')} × {formatNum(dimensions.heightMm)}{bi('mm', 'মি.মি.')}
               </p>
             </div>
           </div>
@@ -1238,13 +1244,16 @@ export const BarcodeLabelStudio: React.FC = () => {
                 <div>
                   <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
                     <Layers className="w-4 h-4 text-purple-600" />
-                    <span>Select Items &amp; Print Quantities</span>
+                    <span>{bi('Select Items & Print Quantities', 'আইটেম নির্বাচন ও প্রিন্ট সংখ্যা')}</span>
                     {isLoadingPage && (
                       <Loader2 className="w-3.5 h-3.5 text-purple-600 animate-spin" />
                     )}
                   </h2>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    Check items to print and set label count for each clothing size &amp; color.
+                    {bi(
+                      'Check items to print and set label count for each clothing size & color.',
+                      'প্রিন্ট করতে আইটেম নির্বাচন করুন এবং প্রতিটি সাইজ ও রঙের লেবেল সংখ্যা নির্ধারণ করুন।'
+                    )}
                   </p>
                 </div>
 
@@ -1253,32 +1262,32 @@ export const BarcodeLabelStudio: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => handleSelectAll(true)}
-                    title="Select all visible items for printing"
-                    aria-label="Select all visible items"
+                    title={bi('Select all visible items for printing', 'দৃশ্যমান সব আইটেম প্রিন্টের জন্য নির্বাচন করুন')}
+                    aria-label={bi('Select all visible items', 'সব দৃশ্যমান আইটেম নির্বাচন')}
                     className="px-2.5 py-1.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 active:scale-95 rounded-lg flex items-center gap-1.5 transition-all cursor-pointer"
                   >
                     <CheckSquare className="w-3.5 h-3.5 text-purple-600" />
-                    <span>Select All</span>
+                    <span>{bi('Select All', 'সব নির্বাচন')}</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => handleSelectAll(false)}
-                    title="Clear all selected items"
-                    aria-label="Clear selection"
+                    title={bi('Clear all selected items', 'সব নির্বাচন বাতিল করুন')}
+                    aria-label={bi('Clear selection', 'নির্বাচন বাতিল')}
                     className="px-2.5 py-1.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 active:scale-95 rounded-lg flex items-center gap-1.5 transition-all cursor-pointer"
                   >
                     <Square className="w-3.5 h-3.5 text-slate-400" />
-                    <span>Clear</span>
+                    <span>{bi('Clear', 'মুছুন')}</span>
                   </button>
                   <button
                     type="button"
                     onClick={handleMatchStock}
                     className="px-2.5 py-1.5 text-xs font-bold text-purple-700 bg-purple-50 hover:bg-purple-100 active:scale-95 border border-purple-200 rounded-lg flex items-center gap-1.5 transition-all cursor-pointer"
-                    title="Set label quantity equal to each variant's current stock"
-                    aria-label="Match label quantities to stock"
+                    title={bi("Set label quantity equal to each variant's current stock", 'প্রতিটি ভ্যারিয়েন্টের বর্তমান স্টকের সমান লেবেল সংখ্যা সেট করুন')}
+                    aria-label={bi('Match label quantities to stock', 'স্টকের সাথে লেবেল সংখ্যা মিলান')}
                   >
                     <Sparkles className="w-3.5 h-3.5" />
-                    <span>Match Stock Qty</span>
+                    <span>{bi('Match Stock Qty', 'স্টক অনুযায়ী কপি')}</span>
                   </button>
                   {useServerPagination && (
                     <button
@@ -1287,8 +1296,8 @@ export const BarcodeLabelStudio: React.FC = () => {
                         void loadServerPage(currentPage, debouncedSearchQuery, selectedCategory, true)
                       }
                       disabled={isLoadingPage}
-                      title="Refresh product list"
-                      aria-label="Refresh product list"
+                      title={bi('Refresh product list', 'পণ্য তালিকা রিফ্রেশ করুন')}
+                      aria-label={bi('Refresh product list', 'পণ্য তালিকা রিফ্রেশ করুন')}
                       className="p-1.5 text-slate-600 hover:text-purple-700 bg-slate-100 hover:bg-purple-50 active:scale-95 rounded-lg transition-all disabled:opacity-50 cursor-pointer"
                     >
                       <RefreshCw className={`w-3.5 h-3.5 ${isLoadingPage ? 'animate-spin' : ''}`} />
@@ -1304,8 +1313,8 @@ export const BarcodeLabelStudio: React.FC = () => {
                     type="text"
                     value={searchQuery}
                     onChange={e => setSearchQuery(e.target.value)}
-                    placeholder="Search by product name, SKU, or barcode..."
-                    aria-label="Search products for barcode labels"
+                    placeholder={bi('Search by product name, SKU, or barcode...', 'পণ্যের নাম, SKU বা বারকোড দিয়ে খুঁজুন...')}
+                    aria-label={bi('Search products for barcode labels', 'বারকোড লেবেলের জন্য পণ্য খুঁজুন')}
                     className="w-full pl-9 pr-8 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-purple-500/20"
                   />
                   <Tag className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
@@ -1317,8 +1326,8 @@ export const BarcodeLabelStudio: React.FC = () => {
                         setDebouncedSearchQuery('');
                         setCurrentPage(1);
                       }}
-                      title="Clear search"
-                      aria-label="Clear search"
+                      title={bi('Clear search', 'অনুসন্ধান মুছুন')}
+                      aria-label={bi('Clear search', 'অনুসন্ধান মুছুন')}
                       className="absolute right-2.5 top-2 text-slate-400 hover:text-slate-700 p-0.5 rounded cursor-pointer"
                     >
                       <X className="w-3.5 h-3.5" />
@@ -1333,12 +1342,12 @@ export const BarcodeLabelStudio: React.FC = () => {
                       setSelectedCategory(e.target.value);
                       setCurrentPage(1);
                     }}
-                    aria-label="Filter by product category"
+                    aria-label={bi('Filter by product category', 'ক্যাটাগরি অনুযায়ী ফিল্টার')}
                     className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 focus:bg-white"
                   >
                     {categories.map(c => (
                       <option key={c} value={c}>
-                        {c === 'all' ? 'All Categories' : c}
+                        {c === 'all' ? bi('All Categories', 'সব ক্যাটাগরি') : c}
                       </option>
                     ))}
                   </select>
@@ -1347,7 +1356,7 @@ export const BarcodeLabelStudio: React.FC = () => {
 
               {pageFetchError && (
                 <div className="bg-amber-50 border border-amber-200 text-amber-900 px-3 py-2 rounded-xl text-xs flex items-center justify-between gap-2">
-                  <span>Showing cached inventory ({pageFetchError})</span>
+                  <span>{bi('Showing cached inventory', 'সংরক্ষিত মজুদ দেখানো হচ্ছে')} ({pageFetchError})</span>
                   <button
                     type="button"
                     onClick={() =>
@@ -1355,7 +1364,7 @@ export const BarcodeLabelStudio: React.FC = () => {
                     }
                     className="px-2 py-1 bg-amber-600 text-white rounded-lg font-bold text-[11px] cursor-pointer"
                   >
-                    Retry
+                    {bi('Retry', 'পুনরায় চেষ্টা')}
                   </button>
                 </div>
               )}
@@ -1370,12 +1379,12 @@ export const BarcodeLabelStudio: React.FC = () => {
                 <table className="w-full min-w-[600px] text-left border-collapse text-xs">
                   <thead className="bg-slate-50 sticky top-0 z-10 border-b border-slate-200 text-slate-600 font-semibold">
                     <tr>
-                      <th className="py-2.5 px-3 w-10 text-center">Print</th>
-                      <th className="py-2.5 px-3">Product &amp; Variant</th>
-                      <th className="py-2.5 px-3">SKU / Barcode</th>
-                      <th className="py-2.5 px-3">Price</th>
-                      <th className="py-2.5 px-3">Stock</th>
-                      <th className="py-2.5 px-3 w-32 text-center">Print Copies</th>
+                      <th className="py-2.5 px-3 w-10 text-center">{bi('Print', 'প্রিন্ট')}</th>
+                      <th className="py-2.5 px-3">{bi('Product & Variant', 'পণ্য ও ভ্যারিয়েন্ট')}</th>
+                      <th className="py-2.5 px-3">{bi('SKU / Barcode', 'SKU / বারকোড')}</th>
+                      <th className="py-2.5 px-3">{bi('Price', 'মূল্য')}</th>
+                      <th className="py-2.5 px-3">{bi('Stock', 'স্টক')}</th>
+                      <th className="py-2.5 px-3 w-32 text-center">{bi('Print Copies', 'প্রিন্ট কপি')}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
@@ -1406,14 +1415,14 @@ export const BarcodeLabelStudio: React.FC = () => {
 
                 {filteredItems.length === 0 && !isLoadingPage && (
                   <div className="p-8 text-center text-slate-400 text-xs">
-                    No products or variants found matching your search.
+                    {bi('No products or variants found matching your search.', 'আপনার অনুসন্ধানের সাথে মিল রয়েছে এমন কোনো পণ্য বা ভ্যারিয়েন্ট পাওয়া যায়নি।')}
                   </div>
                 )}
 
                 {filteredItems.length === 0 && isLoadingPage && (
                   <div className="p-8 text-center text-slate-500 text-xs flex items-center justify-center gap-2">
                     <Loader2 className="w-4 h-4 animate-spin text-purple-600" />
-                    <span>Loading products...</span>
+                    <span>{bi('Loading products...', 'পণ্য লোড হচ্ছে...')}</span>
                   </div>
                 )}
               </div>
@@ -1422,30 +1431,30 @@ export const BarcodeLabelStudio: React.FC = () => {
               {useServerPagination && serverProducts !== null && serverTotalPages > 1 && (
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 text-xs text-slate-600">
                   <span>
-                    Page <strong>{currentPage}</strong> of <strong>{serverTotalPages}</strong> ·{' '}
-                    {serverTotalProducts} products
+                    {bi('Page', 'পৃষ্ঠা')} <strong>{formatNum(currentPage)}</strong> {bi('of', 'এর')} <strong>{formatNum(serverTotalPages)}</strong> ·{' '}
+                    {formatNum(serverTotalProducts)} {bi('products', 'টি পণ্য')}
                   </span>
                   <div className="flex items-center gap-1.5">
                     <button
                       type="button"
                       disabled={currentPage <= 1 || isLoadingPage}
                       onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
-                      title="Previous product page"
-                      aria-label="Previous product page"
+                      title={bi('Previous product page', 'আগের পণ্যের পৃষ্ঠা')}
+                      aria-label={bi('Previous product page', 'আগের পণ্যের পৃষ্ঠা')}
                       className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-40 flex items-center gap-1 font-semibold cursor-pointer"
                     >
                       <ChevronLeft className="w-3.5 h-3.5" />
-                      <span>Prev</span>
+                      <span>{bi('Prev', 'পূর্ববর্তী')}</span>
                     </button>
                     <button
                       type="button"
                       disabled={currentPage >= serverTotalPages || isLoadingPage}
                       onClick={() => setCurrentPage(p => Math.min(serverTotalPages, p + 1))}
-                      title="Next product page"
-                      aria-label="Next product page"
+                      title={bi('Next product page', 'পরের পণ্যের পৃষ্ঠা')}
+                      aria-label={bi('Next product page', 'পরের পণ্যের পৃষ্ঠা')}
                       className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-40 flex items-center gap-1 font-semibold cursor-pointer"
                     >
-                      <span>Next</span>
+                      <span>{bi('Next', 'পরবর্তী')}</span>
                       <ChevronRight className="w-3.5 h-3.5" />
                     </button>
                   </div>
@@ -1458,7 +1467,7 @@ export const BarcodeLabelStudio: React.FC = () => {
 
       <PrintPreviewModal
         isOpen={previewModalOpen}
-        title={previewPayload?.title || 'Label Sheet Print Preview'}
+        title={previewPayload?.title || bi('Label Sheet Print Preview', 'লেবেল শীট প্রিন্ট প্রিভিউ')}
         html={previewPayload?.html || ''}
         paperInfo={previewPayload?.paperInfo}
         showScaleGuidance={previewPayload?.showScaleGuidance ?? true}

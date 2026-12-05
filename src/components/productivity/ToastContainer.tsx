@@ -2,6 +2,7 @@ import React from 'react';
 import { CheckCircle2, Info, AlertTriangle, XCircle, X } from 'lucide-react';
 import { useProductivity } from '../../context/ProductivityContext';
 import { ToastTone } from '../../types';
+import { useTranslation } from '../../i18n';
 
 const TONE_STYLES: Record<
   ToastTone,
@@ -34,6 +35,7 @@ const ICON_COLORS: Record<ToastTone, string> = {
 
 export const ToastContainer: React.FC = () => {
   const { toasts, dismissToast } = useProductivity();
+  const { t } = useTranslation();
 
   if (toasts.length === 0) return null;
 
@@ -66,7 +68,7 @@ export const ToastContainer: React.FC = () => {
             <button
               type="button"
               onClick={() => dismissToast(toast.id)}
-              aria-label="Dismiss notification"
+              aria-label={t('common.dismiss')}
               className="p-1.5 -mr-1 -mt-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/10 transition-colors shrink-0 cursor-pointer"
             >
               <X className="w-3.5 h-3.5" />

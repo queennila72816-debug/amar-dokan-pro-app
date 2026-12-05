@@ -3,11 +3,10 @@ import { useApp } from '../../context/AppContext';
 import { useActionFeedback } from '../../context/ActionFeedbackContext';
 import { getBusinessDisplayName } from '../../config/appIdentity';
 import { Product, ProductVariant, BusinessType } from '../../types';
-import { formatCurrency, toBnNumber } from '../../utils/formatters';
+import { useTranslation } from '../../i18n';
 import {
   Package,
   Plus,
-  Search,
   Barcode,
   Edit2,
   Trash2,
@@ -26,6 +25,7 @@ import {
 } from 'lucide-react';
 import { VariantMatrixGenerator } from './VariantMatrixGenerator';
 import { Module2DIcon } from '../icons/Protiva2DIcons';
+import { PageHeader, ActionButton, FilterBar, FilterSelect, SearchInput } from '../ui';
 import { ProductThumbnail } from '../common/ProductThumbnail';
 import { ColorImageWorkspace } from '../catalog/ColorImageWorkspace';
 import {
@@ -83,12 +83,11 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
     setPendingEditProductId,
   } = useApp();
   const feedback = useActionFeedback();
+  const { bi, formatMoney, formatNum } = useTranslation();
   const canCreateProduct = hasPermission('product_management', 'create');
   const canEditProduct = hasPermission('product_management', 'edit');
   const canDeleteProduct = hasPermission('product_management', 'delete') || isAdmin;
   const canPrintBarcode = hasPermission('barcode_label_printing', 'print');
-  const isBn = false;
-  const lang = settings.language;
 
   // Filter States
   const [searchQuery, setSearchQuery] = useState('');
@@ -284,7 +283,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
   const handleCreateCategory = async () => {
     const trimmed = newCatName.trim();
     if (!trimmed) {
-      setFormError('Please enter a category name.');
+      setFormError(bi('Please enter a category name.', 'অনুগ্রহ করে ক্যাটাগরির নাম লিখুন।'));
       return;
     }
     try {
@@ -294,7 +293,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
       setShowNewCatInput(false);
       setFormError(null);
     } catch (err: any) {
-      setFormError(`Failed to create category: ${err.message || 'Database error'}`);
+      setFormError(bi(`Failed to create category: ${err.message || 'Database error'}`, `ক্যাটাগরি তৈরি ব্যর্থ হয়েছে: ${err.message || 'ডেটাবেজ ত্রুটি'}`));
     }
   };
 
@@ -313,7 +312,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
 
     const validation = validateBarcodeValue(rawOrGeneratedBarcode, barcodeStandard);
     if (!validation.valid) {
-      setFormError(validation.error || 'Invalid barcode format.');
+      setFormError(validation.error || bi('Invalid barcode format.', 'বারকোডের ফরম্যাট সঠিক নয়।'));
       return;
     }
     const finalBarcode = validation.normalized;
@@ -326,7 +325,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
     const parsedMinStock = minStockAlert === '' ? 5 : Number(minStockAlert);
 
     if (!cleanName || purchasePrice === '' || salePrice === '' || Number.isNaN(parsedPurchase) || Number.isNaN(parsedSale)) {
-      setFormError('Name, purchase price, and sale price are required!');
+      setFormError(bi('Name, purchase price, and sale price are required!', 'পণ্যের নাম, ক্রয়মূল্য এবং বিক্রয়মূল্য আবশ্যক!'));
       return;
     }
 
@@ -336,22 +335,22 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
       (wholesalePrice !== '' && Number(wholesalePrice) < 0) ||
       (minSalePrice !== '' && Number(minSalePrice) < 0)
     ) {
-      setFormError('Prices cannot be negative!');
+      setFormError(bi('Prices cannot be negative!', 'মূল্য ঋণাত্মক হতে পারবে না!'));
       return;
     }
 
     if (!hasVariants && Number(currentStock || 0) < 0) {
-      setFormError('Stock quantity cannot be negative!');
+      setFormError(bi('Stock quantity cannot be negative!', 'স্টকের পরিমাণ ঋণাত্মক হতে পারবে না!'));
       return;
     }
 
     if (!Number.isFinite(parsedMinStock) || parsedMinStock < 1) {
-      setFormError('Low stock alert threshold must be at least 1.');
+      setFormError(bi('Low stock alert threshold must be at least 1.', 'লো স্টক সতর্কতার সীমা কমপক্ষে ১ হতে হবে।'));
       return;
     }
 
     if (hasVariants && variants.length === 0) {
-      setFormError('Please add at least one Size/Color variant or disable Variants.');
+      setFormError(bi('Please add at least one Size/Color variant or disable Variants.', 'কমপক্ষে একটি সাইজ/রঙ ভ্যারিয়েন্ট যোগ করুন অথবা ভ্যারিয়েন্ট বন্ধ করুন।'));
       return;
     }
 
@@ -360,7 +359,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
       p => p.id !== editingProduct?.id && (p.code || '').trim().toLowerCase() === finalCode.toLowerCase()
     );
     if (isSkuTaken) {
-      setFormError(`SKU '${finalCode}' is already taken!`);
+      setFormError(bi(`SKU '${finalCode}' is already taken!`, `SKU '${finalCode}' ইতিমধ্যেই ব্যবহৃত হয়েছে!`));
       return;
     }
 
@@ -368,7 +367,10 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
     const dupCheck = isBarcodeDuplicate(finalBarcode, products, { productId: editingProduct?.id });
     if (dupCheck.duplicate) {
       setFormError(
-        `Barcode '${finalBarcode}' is already assigned to ${dupCheck.conflictLabel || 'another item'}.`
+        bi(
+          `Barcode '${finalBarcode}' is already assigned to ${dupCheck.conflictLabel || 'another item'}.`,
+          `বারকোড '${finalBarcode}' ইতিমধ্যেই '${dupCheck.conflictLabel || 'অন্য পণ্যে'}' ব্যবহৃত হয়েছে।`
+        )
       );
       return;
     }
@@ -382,7 +384,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
         const cleanSku = (v.sku || '').trim() || `${finalCode}-V${idx + 1}`;
         const lowerSku = cleanSku.toLowerCase();
         if (seenSkus.has(lowerSku)) {
-          setFormError(`Duplicate variant SKU '${cleanSku}'. Each variant must have a unique SKU.`);
+          setFormError(bi(`Duplicate variant SKU '${cleanSku}'. Each variant must have a unique SKU.`, `ডুপ্লিকেট ভ্যারিয়েন্ট SKU '${cleanSku}'। প্রতিটি ভ্যারিয়েন্টের আলাদা SKU থাকতে হবে।`));
           return;
         }
         seenSkus.add(lowerSku);
@@ -392,7 +394,10 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
           const lowerVarBarcode = cleanVariantBarcode.toLowerCase();
           if (seenBarcodes.has(lowerVarBarcode)) {
             setFormError(
-              `Duplicate barcode '${cleanVariantBarcode}' on variant '${cleanSku}'. Each barcode must be unique.`
+              bi(
+                `Duplicate barcode '${cleanVariantBarcode}' on variant '${cleanSku}'. Each barcode must be unique.`,
+                `'${cleanSku}' ভ্যারিয়েন্টে ডুপ্লিকেট বারকোড '${cleanVariantBarcode}'। প্রতিটি বারকোড আলাদা হতে হবে।`
+              )
             );
             return;
           }
@@ -402,7 +407,10 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
           });
           if (dbVarDup.duplicate) {
             setFormError(
-              `Variant barcode '${cleanVariantBarcode}' is already used by ${dbVarDup.conflictLabel}.`
+              bi(
+                `Variant barcode '${cleanVariantBarcode}' is already used by ${dbVarDup.conflictLabel}.`,
+                `ভ্যারিয়েন্ট বারকোড '${cleanVariantBarcode}' ইতিমধ্যেই '${dbVarDup.conflictLabel}'-এ ব্যবহৃত হচ্ছে।`
+              )
             );
             return;
           }
@@ -435,7 +443,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
     setIsSubmittingProduct(true);
     const toastId = editingProduct ? `product_update_${editingProduct.id}` : 'product_create';
     feedback.showLoading(
-      editingProduct ? 'Updating product...' : 'Adding product...',
+      editingProduct ? bi('Updating product...', 'পণ্য আপডেট হচ্ছে...') : bi('Adding product...', 'পণ্য যোগ হচ্ছে...'),
       cleanName,
       toastId
     );
@@ -479,19 +487,27 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
         if (calculatedStock !== editingProduct.currentStock) {
           speakVoiceEvent('stock_updated');
         }
-        feedback.showSuccess('Product Updated', `${cleanName} saved cleanly.`, toastId);
+        feedback.showSuccess(
+          bi('Product Updated', 'পণ্য আপডেট হয়েছে'),
+          bi(`${cleanName} saved cleanly.`, `${cleanName} সফলভাবে সংরক্ষণ করা হয়েছে।`),
+          toastId
+        );
       } else {
         await addProduct(productPayload);
         if (calculatedStock > 0) {
           speakVoiceEvent('stock_updated');
         }
-        feedback.showSuccess('Product Added!', `${cleanName} added to catalog.`, toastId);
+        feedback.showSuccess(
+          bi('Product Added!', 'পণ্য যোগ হয়েছে!'),
+          bi(`${cleanName} added to catalog.`, `${cleanName} ক্যাটালগে যোগ করা হয়েছে।`),
+          toastId
+        );
       }
       closeModal();
     } catch (err: any) {
-      const msg = err?.message || 'Database error';
-      setFormError(`Product save failed: ${msg}`);
-      feedback.showError('Product save failed', msg, { id: toastId });
+      const msg = err?.message || bi('Database error', 'ডেটাবেজ ত্রুটি');
+      setFormError(bi(`Product save failed: ${msg}`, `পণ্য সংরক্ষণ ব্যর্থ হয়েছে: ${msg}`));
+      feedback.showError(bi('Product save failed', 'পণ্য সংরক্ষণ ব্যর্থ হয়েছে'), msg, { id: toastId });
     } finally {
       setIsSubmittingProduct(false);
     }
@@ -578,85 +594,74 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
 
   return (
     <div className="space-y-4">
-      {/* Top Header & Actions */}
-      <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <Module2DIcon moduleId="products" size="header" />
-          <div>
-            <h2 className="text-lg font-bold text-slate-900 tracking-tight">
-              {'Product Catalog & Inventory'}
-            </h2>
-            <p className="text-xs text-slate-600 mt-0.5">
-              {`${activeProductsCount} active · ${products.length} total products · Instantly available for POS sales & stock`}
-            </p>
-          </div>
-        </div>
-
-        {canCreateProduct && (
-          <button
-            onClick={() => handleOpenAdd()}
-            className="flex items-center gap-2 px-3.5 py-2 text-xs md:text-sm font-semibold text-white bg-[#6366F1] hover:brightness-110 rounded-[10px] shadow-xs transition-all self-start md:self-auto cursor-pointer"
-          >
-            <Plus className="w-4 h-4" />
-            <span>{'Add New Product'}</span>
-          </button>
+      <PageHeader
+        moduleId="products"
+        breadcrumbs={[
+          { label: bi('Overview', 'ওভারভিউ') },
+          { label: bi('Products', 'পণ্যসমূহ') },
+        ]}
+        title={bi('Product Catalog & Inventory', 'পণ্য ক্যাটালগ ও ইনভেন্টরি')}
+        subtitle={bi(
+          `${formatNum(activeProductsCount)} active · ${formatNum(products.length)} total products · Instantly available for POS sales & stock`,
+          `${formatNum(activeProductsCount)}টি সক্রিয় · মোট ${formatNum(products.length)}টি পণ্য · POS বিক্রয় ও স্টকের জন্য তাৎক্ষণিক প্রস্তুত`
         )}
-      </div>
+        actions={
+          canCreateProduct ? (
+            <ActionButton
+              variant="primary"
+              onClick={() => handleOpenAdd()}
+              icon={<Plus className="w-4 h-4" />}
+            >
+              {bi('Add New Product', 'নতুন পণ্য যোগ করুন')}
+            </ActionButton>
+          ) : undefined
+        }
+      />
 
-      {/* Filter Bar */}
-      <div className="bg-white rounded-xl border border-slate-200 p-3 shadow-xs flex flex-col sm:flex-row items-center gap-2 text-xs">
-        {/* Search */}
-        <div className="relative flex-1 w-full">
-          <Search className="w-4 h-4 absolute left-3 top-2 text-slate-400" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder={'Search by product name, code, barcode...'}
-            className="w-full pl-9 pr-3 py-1.5 border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-emerald-500 bg-slate-50/50"
-          />
-        </div>
+      <FilterBar>
+        <SearchInput
+          value={searchQuery}
+          onChange={setSearchQuery}
+          placeholder={bi('Search by product name, code, barcode...', 'পণ্যের নাম, কোড বা বারকোড দিয়ে খুঁজুন...')}
+          containerClassName="w-full sm:w-auto"
+        />
 
-        {/* Category Filter */}
-        <select
-          aria-label={'Filter by category'}
+        <FilterSelect
+          aria-label={bi('Filter by category', 'ক্যাটাগরি অনুযায়ী ফিল্টার')}
           value={selectedCategory}
-          onChange={(e) => setSelectedCategory(e.target.value)}
-          className="w-full sm:w-auto py-1.5 px-3 border border-slate-200 rounded-lg bg-white focus:outline-none focus:ring-1 focus:ring-emerald-500 font-medium text-slate-700"
-        >
-          <option value="all">{'All Categories'}</option>
-          {categoriesList.map(c => (
-            <option key={c} value={c}>
-              {c}
-            </option>
-          ))}
-        </select>
+          onChange={setSelectedCategory}
+          className="w-full sm:w-auto"
+          options={[
+            { value: 'all', label: bi('All Categories', 'সকল ক্যাটাগরি') },
+            ...categoriesList.map(c => ({ value: c, label: c })),
+          ]}
+        />
 
-        {/* Stock Filter */}
-        <select
-          aria-label={'Filter by stock status'}
+        <FilterSelect
+          aria-label={bi('Filter by stock status', 'স্টক অবস্থা অনুযায়ী ফিল্টার')}
           value={stockFilter}
-          onChange={(e) => setStockFilter(e.target.value as any)}
-          className="w-full sm:w-auto py-1.5 px-3 border border-slate-200 rounded-lg bg-white focus:outline-none focus:ring-1 focus:ring-emerald-500 font-medium text-slate-700"
-        >
-          <option value="all">{'All Stock'}</option>
-          <option value="normal">{'Normal Stock'}</option>
-          <option value="low">{'Low Stock'}</option>
-          <option value="out">{'Out of Stock'}</option>
-        </select>
+          onChange={(val) => setStockFilter(val as any)}
+          className="w-full sm:w-auto"
+          options={[
+            { value: 'all', label: bi('All Stock', 'সকল স্টক') },
+            { value: 'normal', label: bi('Normal Stock', 'স্বাভাবিক স্টক') },
+            { value: 'low', label: bi('Low Stock', 'কম স্টক') },
+            { value: 'out', label: bi('Out of Stock', 'স্টক শেষ') },
+          ]}
+        />
 
-        {/* Status Filter (Active / Inactive) */}
-        <select
-          aria-label={'Status'}
+        <FilterSelect
+          aria-label={bi('Status', 'অবস্থা')}
           value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value as any)}
-          className="w-full sm:w-auto py-1.5 px-3 border border-slate-200 rounded-lg bg-white focus:outline-none focus:ring-1 focus:ring-emerald-500 font-medium text-slate-700"
-        >
-          <option value="active">{'Active Products'}</option>
-          <option value="inactive">{'Archived / Inactive'}</option>
-          <option value="all">{'All'}</option>
-        </select>
-      </div>
+          onChange={(val) => setStatusFilter(val as any)}
+          className="w-full sm:w-auto"
+          options={[
+            { value: 'active', label: bi('Active Products', 'সক্রিয় পণ্য') },
+            { value: 'inactive', label: bi('Archived / Inactive', 'আর্কাইভ / নিষ্ক্রিয়') },
+            { value: 'all', label: bi('All', 'সকল') },
+          ]}
+        />
+      </FilterBar>
 
       {/* Product List: Mobile Cards (0-767px) + Tablet/Desktop Table (768px+) */}
       <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
@@ -696,7 +701,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                             : 'bg-emerald-50 text-emerald-700'
                         }`}
                       >
-                        {toBnNumber(product.currentStock)} {product.unit}
+                        {formatNum(product.currentStock)} {product.unit}
                       </span>
                     </div>
                   </div>
@@ -704,20 +709,20 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
 
                 <div className="grid grid-cols-3 gap-2 pt-2 border-t border-slate-100">
                   <div>
-                    <span className="block text-[10px] text-slate-500">Cost</span>
+                    <span className="block text-[10px] text-slate-500">{bi('Cost', 'ক্রয়মূল্য')}</span>
                     <span className="font-mono-num font-semibold text-slate-700">
-                      {formatCurrency(product.purchasePrice, lang)}
+                      {formatMoney(product.purchasePrice)}
                     </span>
                   </div>
                   <div>
-                    <span className="block text-[10px] text-slate-500">Sale Price</span>
+                    <span className="block text-[10px] text-slate-500">{bi('Sale Price', 'বিক্রয়মূল্য')}</span>
                     <span className="font-mono-num font-bold text-slate-900">
-                      {formatCurrency(product.salePrice, lang)}
+                      {formatMoney(product.salePrice)}
                     </span>
                   </div>
                   <div className="text-right">
-                    <span className="block text-[10px] text-slate-500">Margin</span>
-                    <span className="font-mono-num font-semibold text-emerald-700">{margin}%</span>
+                    <span className="block text-[10px] text-slate-500">{bi('Margin', 'লাভের হার')}</span>
+                    <span className="font-mono-num font-semibold text-emerald-700">{formatNum(margin)}%</span>
                   </div>
                 </div>
 
@@ -728,7 +733,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                       onClick={() => toggleExpandVariants(product.id)}
                       className="mr-auto min-h-[38px] px-2.5 rounded-lg bg-purple-50 text-purple-700 border border-purple-200 font-semibold text-[11px] inline-flex items-center gap-1 cursor-pointer"
                     >
-                      <span>{product.variants.length} Variants</span>
+                      <span>{bi(`${formatNum(product.variants.length)} Variants`, `${formatNum(product.variants.length)}টি ভ্যারিয়েন্ট`)}</span>
                       {expandedProductIds[product.id] ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
                     </button>
                   )}
@@ -737,7 +742,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                       type="button"
                       onClick={() => setPhotoManagerProductId(product.id)}
                       className="min-w-[38px] min-h-[38px] px-2.5 inline-flex items-center justify-center rounded-lg bg-teal-50 text-teal-700 border border-teal-200 cursor-pointer"
-                      aria-label={`Manage color photos for ${product.name}`}
+                      aria-label={bi(`Manage color photos for ${product.name}`, `${product.name}-এর রঙের ছবি পরিচালনা`)}
                     >
                       <Camera className="w-4 h-4" />
                     </button>
@@ -757,7 +762,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                         setLabelPrintError(null);
                       }}
                       className="min-w-[38px] min-h-[38px] px-2.5 inline-flex items-center justify-center rounded-lg bg-slate-100 text-slate-700 border border-slate-200 cursor-pointer"
-                      aria-label={`Barcode & label for ${product.name}`}
+                      aria-label={bi(`Barcode & label for ${product.name}`, `${product.name}-এর বারকোড ও লেবেল`)}
                     >
                       <Barcode className="w-4 h-4" />
                     </button>
@@ -767,29 +772,32 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                       type="button"
                       onClick={() => handleOpenEdit(product)}
                       className="min-h-[38px] px-3 inline-flex items-center gap-1 rounded-lg bg-blue-50 text-blue-700 border border-blue-200 font-semibold cursor-pointer"
-                      aria-label={`Edit ${product.name}`}
+                      aria-label={bi(`Edit ${product.name}`, `${product.name} সম্পাদনা`)}
                     >
                       <Edit2 className="w-3.5 h-3.5" />
-                      <span>Edit</span>
+                      <span>{bi('Edit', 'সম্পাদনা')}</span>
                     </button>
                   )}
                   {canDeleteProduct && product.isActive !== false && (
                     <button
                       type="button"
                       onClick={() => {
-                        if (confirm(`Archive '${product.name}'? (You can reactivate or permanently delete it from Archived filter)`)) {
+                        if (confirm(bi(
+                          `Archive '${product.name}'? (You can reactivate or permanently delete it from Archived filter)`,
+                          `'${product.name}' আর্কাইভ করবেন? (আর্কাইভ ফিল্টার থেকে পুনরায় সক্রিয় বা স্থায়ীভাবে মুছতে পারবেন)`
+                        ))) {
                           void feedback.runAction({
                             actionKey: `archive_product_${product.id}`,
-                            loadingTitle: 'Archiving product...',
-                            successTitle: 'Product Archived',
-                            successMessage: `${product.name} moved to Archived`,
-                            errorTitle: 'Failed to archive product',
+                            loadingTitle: bi('Archiving product...', 'পণ্য আর্কাইভ হচ্ছে...'),
+                            successTitle: bi('Product Archived', 'পণ্য আর্কাইভ হয়েছে'),
+                            successMessage: bi(`${product.name} moved to Archived`, `${product.name} আর্কাইভে সরানো হয়েছে`),
+                            errorTitle: bi('Failed to archive product', 'পণ্য আর্কাইভ করতে ব্যর্থ'),
                             fn: () => deleteProduct(product.id),
                           });
                         }
                       }}
                       className="min-w-[38px] min-h-[38px] px-2.5 inline-flex items-center justify-center rounded-lg bg-rose-50 text-rose-600 border border-rose-200 cursor-pointer"
-                      aria-label={`Archive ${product.name}`}
+                      aria-label={bi(`Archive ${product.name}`, `${product.name} আর্কাইভ`)}
                     >
                       <Trash2 className="w-4 h-4" />
                     </button>
@@ -800,10 +808,10 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                   <div className="pt-2 border-t border-purple-100 grid grid-cols-2 gap-1.5">
                     {product.variants.map(v => (
                       <div key={v.id} className="p-2 rounded-lg bg-purple-50/50 border border-purple-200 text-[11px]">
-                        <div className="font-bold text-slate-900 truncate">{v.color || 'Standard'} · {v.size || 'Free'}</div>
+                        <div className="font-bold text-slate-900 truncate">{v.color || bi('Standard', 'স্ট্যান্ডার্ড')} · {v.size || bi('Free', 'ফ্রি')}</div>
                         <div className="flex justify-between mt-1 font-mono">
-                          <span>৳{v.salePrice !== undefined ? v.salePrice : product.salePrice}</span>
-                          <span className="font-bold">{v.stock} pcs</span>
+                          <span>{formatMoney(v.salePrice !== undefined ? v.salePrice : product.salePrice)}</span>
+                          <span className="font-bold">{formatNum(v.stock)} {product.unit || bi('pcs', 'পিস')}</span>
                         </div>
                       </div>
                     ))}
@@ -814,7 +822,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
           })}
           {filteredProducts.length === 0 && (
             <div className="py-10 text-center text-slate-400 text-xs">
-              {'No products found.'}
+              {bi('No products found.', 'কোনো পণ্য পাওয়া যায়নি।')}
             </div>
           )}
         </div>
@@ -824,13 +832,13 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
           <table className="w-full text-left text-xs">
             <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
               <tr>
-                <th className="px-4 py-3 font-semibold">{'Product Info'}</th>
-                <th className="px-4 py-3 font-semibold">{'Code / Barcode'}</th>
-                <th className="px-4 py-3 font-semibold">{'Category'}</th>
-                <th className="px-4 py-3 font-semibold text-right">{'Cost'}</th>
-                <th className="px-4 py-3 font-semibold text-right">{'Price'}</th>
-                <th className="px-4 py-3 font-semibold text-center">{'Stock'}</th>
-                <th className="px-4 py-3 font-semibold text-right">{'Actions'}</th>
+                <th className="px-4 py-3 font-semibold">{bi('Product Info', 'পণ্যের তথ্য')}</th>
+                <th className="px-4 py-3 font-semibold">{bi('Code / Barcode', 'কোড / বারকোড')}</th>
+                <th className="px-4 py-3 font-semibold">{bi('Category', 'ক্যাটাগরি')}</th>
+                <th className="px-4 py-3 font-semibold text-right">{bi('Cost', 'ক্রয়মূল্য')}</th>
+                <th className="px-4 py-3 font-semibold text-right">{bi('Price', 'মূল্য')}</th>
+                <th className="px-4 py-3 font-semibold text-center">{bi('Stock', 'স্টক')}</th>
+                <th className="px-4 py-3 font-semibold text-right">{bi('Actions', 'অ্যাকশন')}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -853,7 +861,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                             type="button"
                             onClick={() => toggleExpandVariants(product.id)}
                             className="p-1 hover:bg-slate-200 rounded text-slate-500 cursor-pointer shrink-0"
-                            title="Expand variant breakdown"
+                            title={bi('Expand variant breakdown', 'ভ্যারিয়েন্ট বিস্তারিত দেখুন')}
                           >
                             {expandedProductIds[product.id] ? (
                               <ChevronUp className="w-3.5 h-3.5 text-purple-600" />
@@ -874,18 +882,18 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                             </span>
                             {product.isActive === false && (
                               <span className="text-[10px] bg-slate-200 text-slate-700 px-1 py-0.2 rounded font-medium">
-                                {'Archived'}
+                                {bi('Archived', 'আর্কাইভ')}
                               </span>
                             )}
                           </div>
                           <div className="text-[11px] text-slate-600 flex flex-wrap items-center gap-2 mt-0.5">
-                            {product.brand && <span>Brand: {product.brand}</span>}
+                            {product.brand && <span>{bi('Brand:', 'ব্র্যান্ড:')} {product.brand}</span>}
                             {product.hasVariants && (
                               <span
                                 onClick={() => toggleExpandVariants(product.id)}
                                 className="text-purple-700 bg-purple-50 hover:bg-purple-100 border border-purple-200 px-1.5 py-0.2 rounded font-medium text-[10px] cursor-pointer flex items-center gap-1"
                               >
-                                <span>{product.variants?.length} Variants</span>
+                                <span>{bi(`${formatNum(product.variants?.length || 0)} Variants`, `${formatNum(product.variants?.length || 0)}টি ভ্যারিয়েন্ট`)}</span>
                                 {expandedProductIds[product.id] ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
                               </span>
                             )}
@@ -903,11 +911,11 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                                       style={{ backgroundColor: c.colorHex }}
                                     />
                                   ))}
-                                  <span>{cov.totalImages} photo{cov.totalImages === 1 ? '' : 's'}</span>
+                                  <span>{bi(`${formatNum(cov.totalImages)} photo${cov.totalImages === 1 ? '' : 's'}`, `${formatNum(cov.totalImages)}টি ছবি`)}</span>
                                 </span>
                               );
                             })()}
-                            {product.model && <span>Model: {product.model}</span>}
+                            {product.model && <span>{bi('Model:', 'মডেল:')} {product.model}</span>}
                           </div>
                         </div>
                       </div>
@@ -926,24 +934,24 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                     </td>
 
                     <td className="px-4 py-3 text-right font-mono-num text-slate-700">
-                      {formatCurrency(product.purchasePrice, lang)}
+                      {formatMoney(product.purchasePrice)}
                     </td>
 
                     <td className="px-4 py-3 text-right font-mono-num font-bold text-slate-900">
                       <div className="flex items-center justify-end gap-1">
-                        <span>{formatCurrency(product.salePrice, lang)}</span>
+                        <span>{formatMoney(product.salePrice)}</span>
                         {product.salePrice > 0 && product.salePrice < (product.totalUnitCost || product.purchasePrice) && (
-                          <span className="text-[9px] bg-rose-100 text-rose-800 px-1 py-0.2 rounded font-bold" title="Priced below break-even cost!">
-                            Loss
+                          <span className="text-[9px] bg-rose-100 text-rose-800 px-1 py-0.2 rounded font-bold" title={bi('Priced below break-even cost!', 'ক্রয়মূল্যের চেয়ে কম দামে নির্ধারিত!')}>
+                            {bi('Loss', 'লোকসান')}
                           </span>
                         )}
                       </div>
                       <span className="text-[10px] text-emerald-600 block font-normal">
-                        Margin: {margin}%
+                        {bi(`Margin: ${formatNum(margin)}%`, `লাভ: ${formatNum(margin)}%`)}
                       </span>
                       {product.minSalePrice && (
                         <span className="text-[9px] text-slate-500 block font-mono font-normal">
-                          Floor: ৳{product.minSalePrice}
+                          {bi('Floor:', 'সর্বনিম্ন:')} {formatMoney(product.minSalePrice)}
                         </span>
                       )}
                     </td>
@@ -959,11 +967,11 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                         }`}
                       >
                         {isLowStock && <AlertTriangle className="w-3 h-3" />}
-                        {toBnNumber(product.currentStock)} {product.unit}
+                        {formatNum(product.currentStock)} {product.unit}
                       </span>
                       {isOutOfStock && (
                         <span className="block text-[9px] text-rose-600 font-medium mt-0.5">
-                          {'Out of stock'}
+                          {bi('Out of stock', 'স্টক শেষ')}
                         </span>
                       )}
                     </td>
@@ -975,8 +983,8 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                             type="button"
                             onClick={() => setPhotoManagerProductId(product.id)}
                             className="p-1 text-teal-600 hover:text-teal-800 hover:bg-teal-50 active:scale-95 rounded transition-all cursor-pointer"
-                            title="Manage Color Photos"
-                            aria-label={`Manage color photos for ${product.name}`}
+                            title={bi('Manage Color Photos', 'রঙের ছবি পরিচালনা')}
+                            aria-label={bi(`Manage color photos for ${product.name}`, `${product.name}-এর রঙের ছবি পরিচালনা`)}
                           >
                             <Camera className="w-4 h-4" />
                           </button>
@@ -995,8 +1003,8 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                               setLabelPrintError(null);
                             }}
                             className="p-1 text-slate-500 hover:text-slate-800 hover:bg-slate-100 active:scale-95 rounded transition-all cursor-pointer"
-                            title={'Barcode & Label'}
-                            aria-label={`Barcode & label for ${product.name}`}
+                            title={bi('Barcode & Label', 'বারকোড ও লেবেল')}
+                            aria-label={bi(`Barcode & label for ${product.name}`, `${product.name}-এর বারকোড ও লেবেল`)}
                           >
                             <Barcode className="w-4 h-4" />
                           </button>
@@ -1005,8 +1013,8 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                           <button
                             onClick={() => handleOpenEdit(product)}
                             className="p-1 text-blue-600 hover:text-blue-800 hover:bg-blue-50 active:scale-95 rounded transition-all cursor-pointer"
-                            title={'Edit Product'}
-                            aria-label={`Edit ${product.name}`}
+                            title={bi('Edit Product', 'পণ্য সম্পাদনা')}
+                            aria-label={bi(`Edit ${product.name}`, `${product.name} সম্পাদনা`)}
                           >
                             <Edit2 className="w-4 h-4" />
                           </button>
@@ -1018,35 +1026,35 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                                 onClick={() =>
                                   feedback.runAction({
                                     actionKey: `reactivate_product_${product.id}`,
-                                    loadingTitle: 'Reactivating product...',
-                                    successTitle: 'Product Reactivated',
-                                    successMessage: `${product.name} is active again`,
-                                    errorTitle: 'Failed to reactivate product',
+                                    loadingTitle: bi('Reactivating product...', 'পণ্য পুনরায় সক্রিয় হচ্ছে...'),
+                                    successTitle: bi('Product Reactivated', 'পণ্য সক্রিয় হয়েছে'),
+                                    successMessage: bi(`${product.name} is active again`, `${product.name} আবার সক্রিয় হয়েছে`),
+                                    errorTitle: bi('Failed to reactivate product', 'পণ্য সক্রিয় করতে ব্যর্থ'),
                                     fn: () => updateProduct(product.id, { isActive: true }),
                                   })
                                 }
                                 className="p-1 text-emerald-600 hover:text-emerald-800 hover:bg-emerald-50 active:scale-95 rounded transition-all cursor-pointer"
-                                title={'Reactivate'}
-                                aria-label={`Reactivate ${product.name}`}
+                                title={bi('Reactivate', 'পুনরায় সক্রিয়')}
+                                aria-label={bi(`Reactivate ${product.name}`, `${product.name} পুনরায় সক্রিয়`)}
                               >
                                 <RotateCcw className="w-4 h-4" />
                               </button>
                               <button
                                 onClick={() => {
-                                  if (confirm(`Permanently delete '${product.name}'? This cannot be undone.`)) {
+                                  if (confirm(bi(`Permanently delete '${product.name}'? This cannot be undone.`, `'${product.name}' স্থায়ীভাবে মুছবেন? এটি আর ফেরত আনা যাবে না।`))) {
                                     void feedback.runAction({
                                       actionKey: `perm_delete_product_${product.id}`,
-                                      loadingTitle: 'Deleting permanently...',
-                                      successTitle: 'Product Deleted',
-                                      successMessage: `${product.name} removed permanently`,
-                                      errorTitle: 'Failed to permanently delete product',
+                                      loadingTitle: bi('Deleting permanently...', 'স্থায়ীভাবে মুছে ফেলা হচ্ছে...'),
+                                      successTitle: bi('Product Deleted', 'পণ্য মুছে ফেলা হয়েছে'),
+                                      successMessage: bi(`${product.name} removed permanently`, `${product.name} স্থায়ীভাবে মুছে ফেলা হয়েছে`),
+                                      errorTitle: bi('Failed to permanently delete product', 'পণ্য স্থায়ীভাবে মুছতে ব্যর্থ'),
                                       fn: () => deleteProduct(product.id, true),
                                     });
                                   }
                                 }}
                                 className="p-1 text-rose-500 hover:text-rose-700 hover:bg-rose-50 active:scale-95 rounded transition-all cursor-pointer"
-                                title={'Delete Permanently'}
-                                aria-label={`Delete ${product.name} permanently`}
+                                title={bi('Delete Permanently', 'স্থায়ীভাবে মুছুন')}
+                                aria-label={bi(`Delete ${product.name} permanently`, `${product.name} স্থায়ীভাবে মুছুন`)}
                               >
                                 <Trash2 className="w-4 h-4" />
                               </button>
@@ -1054,20 +1062,20 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                           ) : (
                             <button
                               onClick={() => {
-                                if (confirm(`Archive '${product.name}'? (You can reactivate or permanently delete it from Archived filter)`)) {
+                                if (confirm(bi(`Archive '${product.name}'? (You can reactivate or permanently delete it from Archived filter)`, `'${product.name}' আর্কাইভ করবেন? (আর্কাইভ ফিল্টার থেকে পুনরায় সক্রিয় বা স্থায়ীভাবে মুছতে পারবেন)`))) {
                                   void feedback.runAction({
                                     actionKey: `archive_product_${product.id}`,
-                                    loadingTitle: 'Archiving product...',
-                                    successTitle: 'Product Archived',
-                                    successMessage: `${product.name} moved to Archived`,
-                                    errorTitle: 'Failed to archive product',
+                                    loadingTitle: bi('Archiving product...', 'পণ্য আর্কাইভ হচ্ছে...'),
+                                    successTitle: bi('Product Archived', 'পণ্য আর্কাইভ হয়েছে'),
+                                    successMessage: bi(`${product.name} moved to Archived`, `${product.name} আর্কাইভে সরানো হয়েছে`),
+                                    errorTitle: bi('Failed to archive product', 'পণ্য আর্কাইভ করতে ব্যর্থ'),
                                     fn: () => deleteProduct(product.id),
                                   });
                                 }
                               }}
                               className="p-1 text-rose-500 hover:text-rose-700 hover:bg-rose-50 active:scale-95 rounded transition-all cursor-pointer"
-                              title={'Archive / Delete'}
-                              aria-label={`Archive ${product.name}`}
+                              title={bi('Archive / Delete', 'আর্কাইভ / মুছুন')}
+                              aria-label={bi(`Archive ${product.name}`, `${product.name} আর্কাইভ`)}
                             >
                               <Trash2 className="w-4 h-4" />
                             </button>
@@ -1083,10 +1091,13 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                           <div className="flex items-center justify-between text-xs font-bold text-purple-950 pb-1 border-b border-purple-100">
                             <span className="flex items-center gap-1.5">
                               <Sparkles className="w-3.5 h-3.5 text-purple-600" />
-                              <span>{product.name} — Size &amp; Color Inventory Breakdown</span>
+                              <span>{product.name} — {bi('Size & Color Inventory Breakdown', 'সাইজ ও রঙ ভিত্তিক স্টক বিবরণ')}</span>
                             </span>
                             <span className="font-mono text-[11px] text-purple-700">
-                              Total: {product.currentStock} pcs across {product.variants.length} combinations
+                              {bi(
+                                `Total: ${formatNum(product.currentStock)} pcs across ${formatNum(product.variants.length)} combinations`,
+                                `মোট: ${formatNum(product.variants.length)}টি কম্বিনেশনে ${formatNum(product.currentStock)} পিস`
+                              )}
                             </span>
                           </div>
 
@@ -1110,9 +1121,9 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                                   />
                                   <div className="min-w-0 flex-1">
                                     <div className="flex items-center justify-between gap-1">
-                                      <span className="font-bold text-slate-900 truncate">{v.color || 'Standard'}</span>
+                                      <span className="font-bold text-slate-900 truncate">{v.color || bi('Standard', 'স্ট্যান্ডার্ড')}</span>
                                       <span className="font-mono font-bold text-[10px] px-1.5 py-0.2 bg-purple-100 text-purple-800 rounded">
-                                        {v.size || 'Free'}
+                                        {v.size || bi('Free', 'ফ্রি')}
                                       </span>
                                     </div>
                                     <div className="text-[10px] text-slate-500 font-mono truncate" title={v.sku}>
@@ -1122,7 +1133,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                                 </div>
                                 <div className="flex items-center justify-between pt-1 border-t border-slate-200 text-[11px]">
                                   <span className="font-bold text-slate-900">
-                                    ৳{v.salePrice !== undefined ? v.salePrice : product.salePrice}
+                                    {formatMoney(v.salePrice !== undefined ? v.salePrice : product.salePrice)}
                                   </span>
                                   <span
                                     className={`px-1.5 py-0.2 rounded text-[10px] font-bold font-mono ${
@@ -1133,7 +1144,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                                         : 'bg-emerald-100 text-emerald-800'
                                     }`}
                                   >
-                                    {v.stock} pcs
+                                    {formatNum(v.stock)} {product.unit || bi('pcs', 'পিস')}
                                   </span>
                                 </div>
                               </div>
@@ -1150,7 +1161,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
               {filteredProducts.length === 0 && (
                 <tr>
                   <td colSpan={7} className="py-12 text-center text-slate-400 text-xs">
-                    {'No products found.'}
+                    {bi('No products found.', 'কোনো পণ্য পাওয়া যায়নি।')}
                   </td>
                 </tr>
               )}
@@ -1168,8 +1179,8 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                 <Package className="w-5 h-5 text-emerald-600" />
                 <span>
                   {editingProduct
-                    ? ('Edit Product')
-                    : ('Add New Product')}
+                    ? bi('Edit Product', 'পণ্য সম্পাদনা')
+                    : bi('Add New Product', 'নতুন পণ্য যোগ করুন')}
                 </span>
               </h3>
               <button
@@ -1186,23 +1197,23 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
               <div className="p-3 bg-emerald-50/50 border border-emerald-200/80 rounded-xl flex items-center justify-between">
                 <div>
                   <span className="font-bold text-slate-800 block">
-                    {'Business Type Adaptive Mode'}
+                    {bi('Business Type Adaptive Mode', 'ব্যবসার ধরন অনুযায়ী মোড')}
                   </span>
                   <span className="text-[11px] text-slate-600">
-                    {'Form fields adapt to your shop category'}
+                    {bi('Form fields adapt to your shop category', 'আপনার দোকানের ধরন অনুযায়ী ফর্মের ফিল্ড পরিবর্তিত হয়')}
                   </span>
                 </div>
                 <select
-                  aria-label={'Select Business Type'}
+                  aria-label={bi('Select Business Type', 'ব্যবসার ধরন নির্বাচন')}
                   value={businessType}
                   onChange={(e) => setBusinessType(e.target.value as BusinessType)}
                   className="py-1 px-2.5 bg-white border border-emerald-300 rounded-lg text-xs font-semibold text-emerald-900 focus:outline-none"
                 >
-                  <option value="clothing">{'Clothing / Fashion'}</option>
-                  <option value="grocery">{'Grocery / Super Shop'}</option>
-                  <option value="electronics">{'Electronics / Mobile'}</option>
-                  <option value="pharmacy">{'Pharmacy'}</option>
-                  <option value="general">{'General Retail'}</option>
+                  <option value="clothing">{bi('Clothing / Fashion', 'পোশাক / ফ্যাশন')}</option>
+                  <option value="grocery">{bi('Grocery / Super Shop', 'মুদি / সুপার শপ')}</option>
+                  <option value="electronics">{bi('Electronics / Mobile', 'ইলেকট্রনিক্স / মোবাইল')}</option>
+                  <option value="pharmacy">{bi('Pharmacy', 'ফার্মেসি')}</option>
+                  <option value="general">{bi('General Retail', 'সাধারণ খুচরা ব্যবসা')}</option>
                 </select>
               </div>
 
@@ -1210,21 +1221,21 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 <div className="md:col-span-2">
                   <label className="block font-semibold text-slate-700 mb-1">
-                    {'Product Name *'}
+                    {bi('Product Name *', 'পণ্যের নাম *')}
                   </label>
                   <input
                     type="text"
                     required
                     value={name}
                     onChange={(e) => setName(e.target.value)}
-                    placeholder="e.g. Test Product"
+                    placeholder={bi('e.g. Premium Cotton Panjabi', 'যেমন প্রিমিয়াম কটন পাঞ্জাবি')}
                     className="w-full p-2 border border-slate-200 rounded-lg focus:ring-1 focus:ring-emerald-500 focus:outline-none"
                   />
                 </div>
 
                 <div>
                   <label className="block font-medium text-slate-700 mb-1">
-                    {'Product Code / SKU *'}
+                    {bi('Product Code / SKU *', 'পণ্য কোড / SKU *')}
                   </label>
                   <input
                     type="text"
@@ -1239,11 +1250,11 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                 <div>
                   <div className="flex items-center justify-between mb-1">
                     <label className="font-medium text-slate-700">
-                      {'Barcode *'}
+                      {bi('Barcode *', 'বারকোড *')}
                     </label>
                     <div className="flex items-center gap-1.5">
                       <select
-                        aria-label="Barcode Format"
+                        aria-label={bi('Barcode Format', 'বারকোড ফরম্যাট')}
                         value={barcodeStandard}
                         onChange={e => setBarcodeStandard(e.target.value as BarcodeFormat)}
                         className="text-[10px] font-bold px-1.5 py-0.5 border border-slate-200 rounded bg-slate-50 text-slate-700"
@@ -1257,7 +1268,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                         className="inline-flex items-center gap-1 text-[10px] font-bold text-[#087F8C] hover:text-[#066974] bg-[#087F8C]/10 px-2 py-0.5 rounded cursor-pointer"
                       >
                         <Sparkles className="w-3 h-3" />
-                        <span>Generate</span>
+                        <span>{bi('Generate', 'তৈরি করুন')}</span>
                       </button>
                     </div>
                   </div>
@@ -1269,7 +1280,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                       setBarcode(e.target.value);
                       setFormError(null);
                     }}
-                    placeholder={barcodeStandard === 'EAN13' ? '13-digit EAN-13 barcode' : 'Code 128 barcode'}
+                    placeholder={barcodeStandard === 'EAN13' ? bi('13-digit EAN-13 barcode', '১৩-ডিজিটের EAN-13 বারকোড') : bi('Code 128 barcode', 'Code 128 বারকোড')}
                     className="w-full p-2 border border-slate-200 rounded-lg font-mono focus:ring-1 focus:ring-emerald-500 focus:outline-none"
                   />
                   {(() => {
@@ -1282,7 +1293,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                     if (dup.duplicate) {
                       return (
                         <p className="text-[10px] text-rose-600 font-medium mt-1">
-                          Already used by {dup.conflictLabel}
+                          {bi(`Already used by ${dup.conflictLabel}`, `ইতিমধ্যেই ${dup.conflictLabel}-এ ব্যবহৃত হয়েছে`)}
                         </p>
                       );
                     }
@@ -1309,7 +1320,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                                   [
                                     {
                                       productId: editingProduct?.id || 'draft-product',
-                                      productName: name.trim() || 'Product',
+                                      productName: name.trim() || bi('Product', 'পণ্য'),
                                       sku: code.trim() || check.normalized,
                                       barcode: check.normalized,
                                       price: Number(salePrice) || 0,
@@ -1334,14 +1345,14 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                                   settings
                                 );
                                 if (!res.opened && !res.cancelled) {
-                                  setFormError(res.error || 'Could not open barcode print dialog.');
+                                  setFormError(res.error || bi('Could not open barcode print dialog.', 'বারকোড প্রিন্ট ডায়ালগ খোলা যায়নি।'));
                                 }
                               }}
-                              title="Print 1 Barcode Label"
+                              title={bi('Print 1 Barcode Label', '১টি বারকোড লেবেল প্রিন্ট করুন')}
                               className="inline-flex items-center gap-1 px-2 py-1.5 rounded-md bg-white hover:bg-slate-100 border border-slate-300 text-slate-700 text-[10px] font-bold cursor-pointer"
                             >
                               <Printer className="w-3 h-3 text-purple-600" />
-                              <span>Print</span>
+                              <span>{bi('Print', 'প্রিন্ট')}</span>
                             </button>
                           )}
                         </div>
@@ -1353,7 +1364,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                 <div>
                   <div className="flex items-center justify-between mb-1">
                     <label className="font-medium text-slate-700">
-                      {'Category *'}
+                      {bi('Category *', 'ক্যাটাগরি *')}
                     </label>
                     <button
                       type="button"
@@ -1361,7 +1372,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                       className="text-[11px] text-emerald-600 hover:text-emerald-700 font-medium flex items-center gap-0.5"
                     >
                       <FolderPlus className="w-3 h-3" />
-                      <span>{showNewCatInput ? ('List') : ('+ New Cat')}</span>
+                      <span>{showNewCatInput ? bi('List', 'তালিকা') : bi('+ New Cat', '+ নতুন ক্যাটাগরি')}</span>
                     </button>
                   </div>
 
@@ -1377,7 +1388,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                             handleCreateCategory();
                           }
                         }}
-                        placeholder={'New category name...'}
+                        placeholder={bi('New category name...', 'নতুন ক্যাটাগরির নাম...')}
                         className="flex-1 p-2 border border-emerald-300 rounded-lg focus:outline-none text-xs"
                       />
                       <button
@@ -1390,7 +1401,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                     </div>
                   ) : (
                     <select
-                      aria-label={'Category'}
+                      aria-label={bi('Category', 'ক্যাটাগরি')}
                       value={category}
                       onChange={(e) => setCategory(e.target.value)}
                       className="w-full p-2 border border-slate-200 rounded-lg focus:ring-1 focus:ring-emerald-500 focus:outline-none bg-white font-medium"
@@ -1404,13 +1415,13 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
 
                 <div>
                   <label className="block font-medium text-slate-700 mb-1">
-                    {'Brand'}
+                    {bi('Brand', 'ব্র্যান্ড')}
                   </label>
                   <input
                     type="text"
                     value={brand}
                     onChange={(e) => setBrand(e.target.value)}
-                    placeholder="e.g. Apex, Samsung, Teer"
+                    placeholder={bi('e.g. Apex, Samsung, Teer', 'যেমন Apex, Samsung, Teer')}
                     className="w-full p-2 border border-slate-200 rounded-lg focus:ring-1 focus:ring-emerald-500 focus:outline-none"
                   />
                 </div>
@@ -1419,12 +1430,12 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
               {/* Pricing Section */}
               <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-3">
                 <span className="font-bold text-slate-800 block">
-                  {'Pricing Details'}
+                  {bi('Pricing Details', 'মূল্য সংক্রান্ত তথ্য')}
                 </span>
                 <div className="grid grid-cols-2 md:grid-cols-5 gap-2">
                   <div>
                     <label className="block text-[11px] font-medium text-slate-600 mb-1">
-                      {'Purchase Cost *'}
+                      {bi('Purchase Cost *', 'ক্রয়মূল্য *')}
                     </label>
                     <input
                       type="number"
@@ -1438,7 +1449,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                   </div>
                   <div>
                     <label className="block text-[11px] font-medium text-slate-600 mb-1">
-                      {'Sale Price *'}
+                      {bi('Sale Price *', 'বিক্রয়মূল্য *')}
                     </label>
                     <input
                       type="number"
@@ -1452,7 +1463,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                   </div>
                   <div>
                     <label className="block text-[11px] font-medium text-slate-600 mb-1">
-                      {'Min Safe Price (Floor)'}
+                      {bi('Min Safe Price (Floor)', 'সর্বনিম্ন মূল্য (ফ্লোর)')}
                     </label>
                     <input
                       type="number"
@@ -1465,7 +1476,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                   </div>
                   <div>
                     <label className="block text-[11px] font-medium text-slate-600 mb-1">
-                      {'Wholesale Price'}
+                      {bi('Wholesale Price', 'পাইকারি মূল্য')}
                     </label>
                     <input
                       type="number"
@@ -1478,20 +1489,20 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                   </div>
                   <div>
                     <label className="block text-[11px] font-medium text-slate-600 mb-1">
-                      {'Unit'}
+                      {bi('Unit', 'একক')}
                     </label>
                     <select
-                      aria-label={'Unit'}
+                      aria-label={bi('Unit', 'একক')}
                       value={unit}
                       onChange={(e) => setUnit(e.target.value)}
                       className="w-full p-2 border border-slate-200 rounded-lg focus:ring-1 focus:ring-emerald-500 focus:outline-none bg-white"
                     >
-                      <option value="pcs">Pcs</option>
-                      <option value="kg">Kg</option>
-                      <option value="bag">Bag</option>
-                      <option value="bottle">Bottle</option>
-                      <option value="box">Box</option>
-                      <option value="meter">Meter</option>
+                      <option value="pcs">{bi('Pcs', 'পিস')}</option>
+                      <option value="kg">{bi('Kg', 'কেজি')}</option>
+                      <option value="bag">{bi('Bag', 'ব্যাগ')}</option>
+                      <option value="bottle">{bi('Bottle', 'বোতল')}</option>
+                      <option value="box">{bi('Box', 'বক্স')}</option>
+                      <option value="meter">{bi('Meter', 'মিটার')}</option>
                     </select>
                   </div>
                 </div>
@@ -1500,12 +1511,12 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
               {/* Stock Details */}
               <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-3">
                 <span className="font-bold text-slate-800 block">
-                  {'Stock Management'}
+                  {bi('Stock Management', 'স্টক ব্যবস্থাপনা')}
                 </span>
                 <div className="grid grid-cols-2 gap-3">
                   <div>
                     <label className="block text-[11px] font-medium text-slate-600 mb-1">
-                      {'Opening / Current Stock *'}
+                      {bi('Opening / Current Stock *', 'প্রারম্ভিক / বর্তমান স্টক *')}
                     </label>
                     <input
                       type="number"
@@ -1518,14 +1529,14 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                     />
                     {hasVariants && (
                       <span className="text-[10px] text-blue-600 mt-0.5 block">
-                        {'Sum of variant stocks'}
+                        {bi('Sum of variant stocks', 'সকল ভ্যারিয়েন্ট স্টকের যোগফল')}
                       </span>
                     )}
                   </div>
 
                   <div>
                     <label className="block text-[11px] font-medium text-slate-600 mb-1">
-                      {'Low Stock Alert'}
+                      {bi('Low Stock Alert', 'লো স্টক সতর্কতা')}
                     </label>
                     <input
                       type="number"
@@ -1548,9 +1559,9 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                       className="rounded border-slate-300 text-purple-600 focus:ring-purple-500"
                     />
                     <span className="font-semibold text-slate-800 text-xs flex items-center gap-1.5">
-                      <span>Enable Size &amp; Color Variants</span>
+                      <span>{bi('Enable Size & Color Variants', 'সাইজ ও রঙ ভ্যারিয়েন্ট চালু করুন')}</span>
                       <span className="px-1.5 py-0.2 rounded bg-purple-100 text-purple-800 text-[10px] font-bold">
-                        Apparel Matrix
+                        {bi('Apparel Matrix', 'অ্যাপারেল ম্যাট্রিক্স')}
                       </span>
                     </span>
                   </label>
@@ -1585,7 +1596,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                   onClick={closeModal}
                   className="px-4 py-2 text-xs font-medium text-slate-600 hover:bg-slate-100 rounded-lg"
                 >
-                  {'Cancel'}
+                  {bi('Cancel', 'বাতিল')}
                 </button>
                 <button
                   type="submit"
@@ -1593,10 +1604,10 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                   className="px-5 py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 rounded-lg shadow-xs cursor-pointer"
                 >
                   {isSubmittingProduct
-                    ? 'Saving...'
+                    ? bi('Saving...', 'সংরক্ষণ হচ্ছে...')
                     : editingProduct
-                    ? 'Save Changes'
-                    : 'Save Product'}
+                    ? bi('Save Changes', 'পরিবর্তন সংরক্ষণ করুন')
+                    : bi('Save Product', 'পণ্য সংরক্ষণ করুন')}
                 </button>
               </div>
             </form>
@@ -1711,7 +1722,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                 <div className="flex items-center gap-4 text-xs">
                   <span className="text-[11px] text-slate-500 font-mono">SKU: {targetSku}</span>
                   <span className="font-bold text-emerald-700 font-mono-num">
-                    {formatCurrency(targetPrice, lang)}
+                    {formatMoney(targetPrice)}
                   </span>
                 </div>
               </div>
@@ -1720,7 +1731,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
               <div className="grid grid-cols-2 gap-2.5 text-xs">
                 {barcodeModalProduct.hasVariants && barcodeModalProduct.variants && barcodeModalProduct.variants.length > 0 && (
                   <div className="col-span-2">
-                    <label className="block font-semibold text-slate-700 mb-1">Variant</label>
+                    <label className="block font-semibold text-slate-700 mb-1">{bi('Variant', 'ভ্যারিয়েন্ট')}</label>
                     <select
                       value={selectedVariantId}
                       onChange={e => setSelectedVariantId(e.target.value)}
@@ -1728,32 +1739,32 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                     >
                       {barcodeModalProduct.variants.map(v => (
                         <option key={v.id} value={v.id}>
-                          {[v.color, v.size].filter(Boolean).join(' / ') || 'Variant'} — {v.sku} (Stock: {v.stock})
+                          {[v.color, v.size].filter(Boolean).join(' / ') || bi('Variant', 'ভ্যারিয়েন্ট')} — {v.sku} ({bi('Stock:', 'স্টক:')} {formatNum(v.stock)})
                         </option>
                       ))}
-                      <option value="base">Base Product ({barcodeModalProduct.code})</option>
+                      <option value="base">{bi('Base Product', 'মূল পণ্য')} ({barcodeModalProduct.code})</option>
                     </select>
                   </div>
                 )}
 
                 <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Label Size</label>
+                  <label className="block font-semibold text-slate-700 mb-1">{bi('Label Size', 'লেবেলের মাপ')}</label>
                   <select
                     value={labelTemplate}
                     onChange={e => setLabelTemplate(e.target.value as LabelTemplateId)}
                     className="w-full p-2 border border-slate-200 rounded-lg bg-white text-xs"
                   >
-                    <option value="30x20">30 × 20 mm Roll</option>
-                    <option value="40x30">40 × 30 mm Roll</option>
-                    <option value="50x25">50 × 25 mm Roll</option>
-                    <option value="50x30">50 × 30 mm Roll</option>
-                    <option value="a4_sheet">A4 Sticker Sheet</option>
-                    <option value="custom">Custom ({printerCfg.labelWidthMm}×{printerCfg.labelHeightMm}mm)</option>
+                    <option value="30x20">{bi('30 × 20 mm Roll', '৩০ × ২০ মি.মি. রোল')}</option>
+                    <option value="40x30">{bi('40 × 30 mm Roll', '৪০ × ৩০ মি.মি. রোল')}</option>
+                    <option value="50x25">{bi('50 × 25 mm Roll', '৫০ × ২৫ মি.মি. রোল')}</option>
+                    <option value="50x30">{bi('50 × 30 mm Roll', '৫০ × ৩০ মি.মি. রোল')}</option>
+                    <option value="a4_sheet">{bi('A4 Sticker Sheet', 'A4 স্টিকার শিট')}</option>
+                    <option value="custom">{bi(`Custom (${formatNum(printerCfg.labelWidthMm)}×${formatNum(printerCfg.labelHeightMm)}mm)`, `কাস্টম (${formatNum(printerCfg.labelWidthMm)}×${formatNum(printerCfg.labelHeightMm)} মি.মি.)`)}</option>
                   </select>
                 </div>
 
                 <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Code Format</label>
+                  <label className="block font-semibold text-slate-700 mb-1">{bi('Code Format', 'কোড ফরম্যাট')}</label>
                   <select
                     value={labelFormat}
                     onChange={e => setLabelFormat(e.target.value as LabelCodeFormat)}
@@ -1761,12 +1772,12 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                   >
                     <option value="CODE128">Code 128</option>
                     <option value="EAN13">EAN-13</option>
-                    <option value="QR">QR Code</option>
+                    <option value="QR">{bi('QR Code', 'কিউআর কোড')}</option>
                   </select>
                 </div>
 
                 <div className="col-span-2">
-                  <label className="block font-semibold text-slate-700 mb-1">Number of Labels</label>
+                  <label className="block font-semibold text-slate-700 mb-1">{bi('Number of Labels', 'লেবেলের সংখ্যা')}</label>
                   <input
                     type="number"
                     min="1"
@@ -1784,19 +1795,19 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                   onClick={() => setBarcodeModalProduct(null)}
                   className="px-3 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg cursor-pointer"
                 >
-                  Close
+                  {bi('Close', 'বন্ধ করুন')}
                 </button>
                 <button
                   type="button"
                   onClick={() => {
                     setLabelPrintError(null);
                     setLabelPreviewPayload(previewProductLabel(modalPrintItems, modalLabelConfig, settings));
-                    feedback.showInfo('Label preview ready', barcodeModalProduct.name, 'product_label_preview');
+                    feedback.showInfo(bi('Label preview ready', 'লেবেল প্রিভিউ প্রস্তুত'), barcodeModalProduct.name, 'product_label_preview');
                   }}
                   className="flex items-center justify-center gap-1.5 flex-1 py-2 text-xs font-semibold text-slate-800 bg-slate-100 hover:bg-slate-200 active:scale-95 border border-slate-300 rounded-lg transition-all cursor-pointer"
                 >
                   <Eye className="w-3.5 h-3.5" />
-                  <span>Preview</span>
+                  <span>{bi('Preview', 'প্রিভিউ')}</span>
                 </button>
                 <button
                   type="button"
@@ -1812,16 +1823,20 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                         settings
                       );
                       if (res.opened) {
-                        feedback.showInfo('Print dialog opened', `Test label for ${barcodeModalProduct.name}`, 'product_label_test');
+                        feedback.showInfo(
+                          bi('Print dialog opened', 'প্রিন্ট ডায়ালগ খোলা হয়েছে'),
+                          bi(`Test label for ${barcodeModalProduct.name}`, `${barcodeModalProduct.name}-এর টেস্ট লেবেল`),
+                          'product_label_test'
+                        );
                       } else if (!res.cancelled) {
-                        const msg = res.error || 'Unable to open browser print dialog.';
+                        const msg = res.error || bi('Unable to open browser print dialog.', 'ব্রাউজার প্রিন্ট ডায়ালগ খোলা যায়নি।');
                         setLabelPrintError(msg);
-                        feedback.showError('Label Print Failed', msg);
+                        feedback.showError(bi('Label Print Failed', 'লেবেল প্রিন্ট ব্যর্থ'), msg);
                       }
                     } catch (err: any) {
-                      const msg = err?.message || 'Unexpected error while preparing test print.';
+                      const msg = err?.message || bi('Unexpected error while preparing test print.', 'টেস্ট প্রিন্ট প্রস্তুত করার সময় অপ্রত্যাশিত ত্রুটি হয়েছে।');
                       setLabelPrintError(msg);
-                      feedback.showError('Label Print Failed', msg);
+                      feedback.showError(bi('Label Print Failed', 'লেবেল প্রিন্ট ব্যর্থ'), msg);
                     } finally {
                       setIsPrintingLabel(false);
                     }
@@ -1829,7 +1844,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                   className="flex items-center justify-center gap-1 px-3 py-2 text-xs font-bold text-purple-700 bg-purple-50 hover:bg-purple-100 active:scale-95 border border-purple-200 rounded-lg transition-all cursor-pointer"
                 >
                   <Printer className="w-3.5 h-3.5" />
-                  <span>Test (1)</span>
+                  <span>{bi('Test (1)', 'টেস্ট (১)')}</span>
                 </button>
                 <button
                   type="button"
@@ -1841,16 +1856,20 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                     try {
                       const res = printProductLabel(modalPrintItems, modalLabelConfig, settings);
                       if (res.opened) {
-                        feedback.showInfo('Print dialog opened', `${labelCopies} label(s) for ${barcodeModalProduct.name}`, 'product_label_print');
+                        feedback.showInfo(
+                          bi('Print dialog opened', 'প্রিন্ট ডায়ালগ খোলা হয়েছে'),
+                          bi(`${formatNum(labelCopies)} label(s) for ${barcodeModalProduct.name}`, `${barcodeModalProduct.name}-এর ${formatNum(labelCopies)}টি লেবেল`),
+                          'product_label_print'
+                        );
                       } else if (!res.cancelled) {
-                        const msg = res.error || 'Unable to open browser print dialog.';
+                        const msg = res.error || bi('Unable to open browser print dialog.', 'ব্রাউজার প্রিন্ট ডায়ালগ খোলা যায়নি।');
                         setLabelPrintError(msg);
-                        feedback.showError('Label Print Failed', msg);
+                        feedback.showError(bi('Label Print Failed', 'লেবেল প্রিন্ট ব্যর্থ'), msg);
                       }
                     } catch (err: any) {
-                      const msg = err?.message || 'Unexpected error while preparing label print.';
+                      const msg = err?.message || bi('Unexpected error while preparing label print.', 'লেবেল প্রিন্ট প্রস্তুত করার সময় অপ্রত্যাশিত ত্রুটি হয়েছে।');
                       setLabelPrintError(msg);
-                      feedback.showError('Label Print Failed', msg);
+                      feedback.showError(bi('Label Print Failed', 'লেবেল প্রিন্ট ব্যর্থ'), msg);
                     } finally {
                       setIsPrintingLabel(false);
                     }
@@ -1858,7 +1877,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                   className="flex items-center justify-center gap-1.5 flex-1 py-2 text-xs font-bold text-white bg-purple-600 hover:bg-purple-700 active:scale-95 disabled:opacity-60 rounded-lg shadow-xs transition-all cursor-pointer"
                 >
                   <Printer className="w-3.5 h-3.5" />
-                  <span>{isPrintingLabel ? 'Preparing...' : 'Print Tag'}</span>
+                  <span>{isPrintingLabel ? bi('Preparing...', 'প্রস্তুত হচ্ছে...') : bi('Print Tag', 'ট্যাগ প্রিন্ট')}</span>
                 </button>
               </div>
             </div>
@@ -1891,7 +1910,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
               <div className="flex items-center gap-2">
                 <Camera className="w-5 h-5 text-[#087F8C]" />
                 <h3 className="text-sm font-bold text-[#172033] dark:text-white">
-                  Color Photo Manager
+                  {bi('Color Photo Manager', 'রঙের ছবি ম্যানেজার')}
                 </h3>
               </div>
               <div className="flex items-center gap-2">
@@ -1905,7 +1924,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                     }}
                     className="px-3 py-1.5 rounded-lg bg-[#087F8C]/10 text-[#087F8C] dark:text-[#5EEAD4] text-xs font-bold cursor-pointer"
                   >
-                    Open in Apparel Photo Catalog
+                    {bi('Open in Apparel Photo Catalog', 'পোশাকের ফটো ক্যাটালগে খুলুন')}
                   </button>
                 )}
                 <button

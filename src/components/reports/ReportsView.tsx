@@ -1,6 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import { useApp } from '../../context/AppContext';
 import { useActionFeedback } from '../../context/ActionFeedbackContext';
+import { useTranslation } from '../../i18n';
 import { resolveBusinessProfile } from '../../config/appIdentity';
 import { formatCurrency, formatDate, exportToCSV, toBnNumber } from '../../utils/formatters';
 import { getShopLogo, printFinancialReport } from '../../utils/printEngine';
@@ -13,8 +14,10 @@ import {
   getEffectivePaymentStatus,
   getExpenseStaffDisplay,
   parseYearMonth,
+  translateExpenseCategoryLabel,
 } from '../../utils/expenseHelpers';
 import { Module2DIcon } from '../icons/Protiva2DIcons';
+import { PageHeader, KpiCard, ActionButton, FilterChipGroup } from '../ui';
 import {
   TrendingUp,
   Download,
@@ -29,8 +32,8 @@ import {
 export const ReportsView: React.FC = () => {
   const { sales, purchases, expenses, employees, accounts, products, customers, suppliers, settings, branches, activeBranchId, hasPermission, belowFloorApprovals } = useApp();
   const feedback = useActionFeedback();
+  const { language: lang, bi, formatNum, formatMoney, paymentLabel, statusLabel } = useTranslation();
   const canExportReport = hasPermission('profit_loss_reports', 'export') || hasPermission('sales_reports', 'export');
-  const lang = settings.language;
   const activeBranch = branches.find(b => b.id === activeBranchId) || branches[0];
   const biz = resolveBusinessProfile(settings, activeBranch);
   const shopLogo = getShopLogo(settings);
@@ -45,9 +48,24 @@ export const ReportsView: React.FC = () => {
   const [expStatusFilter, setExpStatusFilter] = useState<'all' | 'paid' | 'unpaid'>('all');
   const [expUseTopDateRange, setExpUseTopDateRange] = useState(false);
 
-  // Filter by Date Range
-  const now = new Date();
-  const getFilterDate = () => {
+  const getDateRangeLabel = (range: typeof dateRange) => {
+    switch (range) {
+      case 'today':
+        return bi('TODAY', 'আজ');
+      case '7days':
+        return bi('7 DAYS', '৭ দিন');
+      case 'month':
+        return bi('THIS MONTH', 'এই মাস');
+      case 'year':
+        return bi('THIS YEAR', 'এই বছর');
+      default:
+        return bi('ALL TIME', 'সর্বমোট');
+    }
+  };
+
+  // Filter by Date Range (memoized timestamp avoids breaking downstream useMemo on every render)
+  const filterDate = useMemo(() => {
+    const now = new Date();
     if (dateRange === 'today') {
       return new Date(now.getFullYear(), now.getMonth(), now.getDate());
     } else if (dateRange === '7days') {
@@ -58,43 +76,70 @@ export const ReportsView: React.FC = () => {
       return new Date(now.getFullYear(), 0, 1);
     }
     return new Date(2000, 0, 1); // all
-  };
-
-  const filterDate = getFilterDate();
+  }, [dateRange]);
+  const filterTimestamp = filterDate.getTime();
 
   const filteredSales = useMemo(() => {
-    return sales.filter(s => new Date(s.date) >= filterDate && s.status !== 'voided' && s.status !== 'returned');
-  }, [sales, filterDate]);
+    return sales.filter(
+      s => new Date(s.date).getTime() >= filterTimestamp && s.status !== 'voided' && s.status !== 'returned'
+    );
+  }, [sales, filterTimestamp]);
 
   const filteredPurchases = useMemo(() => {
-    return purchases.filter(p => new Date(p.date) >= filterDate);
-  }, [purchases, filterDate]);
+    return purchases.filter(p => new Date(p.date).getTime() >= filterTimestamp);
+  }, [purchases, filterTimestamp]);
 
   const filteredExpenses = useMemo(() => {
-    return expenses.filter(e => new Date(e.date) >= filterDate);
-  }, [expenses, filterDate]);
+    return expenses.filter(e => new Date(e.date).getTime() >= filterTimestamp);
+  }, [expenses, filterTimestamp]);
 
-  // Financial Metrics
-  const totalSalesRevenue = filteredSales.reduce((sum, s) => sum + Math.max(0, s.total - (s.refundedAmount || 0)), 0);
-
-  // Cost of Goods Sold (COGS)
-  const totalCOGS = filteredSales.reduce((sum, s) => {
-    const saleCost = s.items.reduce((itemSum, item) => itemSum + (item.purchasePrice * item.quantity), 0);
-    return sum + saleCost;
-  }, 0);
-
-  const grossProfit = totalSalesRevenue - totalCOGS;
-  const totalExpensesAmount = filteredExpenses.reduce((sum, e) => sum + e.amount, 0);
-  const netProfit = grossProfit - totalExpensesAmount;
+  // Financial Metrics (memoized)
+  const { totalSalesRevenue, totalCOGS, grossProfit, totalExpensesAmount, netProfit } = useMemo(() => {
+    let rev = 0;
+    let cogs = 0;
+    for (let i = 0; i < filteredSales.length; i++) {
+      const s = filteredSales[i];
+      rev += Math.max(0, s.total - (s.refundedAmount || 0));
+      for (let j = 0; j < s.items.length; j++) {
+        cogs += s.items[j].purchasePrice * s.items[j].quantity;
+      }
+    }
+    let exp = 0;
+    for (let i = 0; i < filteredExpenses.length; i++) {
+      exp += filteredExpenses[i].amount;
+    }
+    const gp = rev - cogs;
+    return {
+      totalSalesRevenue: rev,
+      totalCOGS: cogs,
+      grossProfit: gp,
+      totalExpensesAmount: exp,
+      netProfit: gp - exp,
+    };
+  }, [filteredSales, filteredExpenses]);
 
   // Stock Valuation (exclude archived/inactive products)
   const activeProducts = useMemo(() => products.filter(p => p.isActive !== false), [products]);
-  const stockCostValue = activeProducts.reduce((sum, p) => sum + (p.currentStock * p.purchasePrice), 0);
-  const stockSaleValue = activeProducts.reduce((sum, p) => sum + (p.currentStock * p.salePrice), 0);
+  const { stockCostValue, stockSaleValue } = useMemo(() => {
+    let cost = 0;
+    let saleVal = 0;
+    for (let i = 0; i < activeProducts.length; i++) {
+      const p = activeProducts[i];
+      cost += p.currentStock * p.purchasePrice;
+      saleVal += p.currentStock * p.salePrice;
+    }
+    return { stockCostValue: cost, stockSaleValue: saleVal };
+  }, [activeProducts]);
 
   // Customer & Supplier Dues
-  const totalCustomerDue = customers.reduce((sum, c) => sum + c.currentDue, 0);
-  const totalSupplierDue = suppliers.reduce((sum, s) => sum + s.currentDue, 0);
+  const totalCustomerDue = useMemo(
+    () => customers.reduce((sum, c) => sum + c.currentDue, 0),
+    [customers]
+  );
+  const totalSupplierDue = useMemo(
+    () => suppliers.reduce((sum, s) => sum + s.currentDue, 0),
+    [suppliers]
+  );
 
   // Product-wise sales breakdown
   const productSalesMap = useMemo(() => {
@@ -257,8 +302,8 @@ export const ReportsView: React.FC = () => {
   );
 
   const monthlyExpenseReport = useMemo(
-    () => buildMonthlyExpenseReport(detailedReportExpenses),
-    [detailedReportExpenses]
+    () => buildMonthlyExpenseReport(detailedReportExpenses, lang),
+    [detailedReportExpenses, lang]
   );
 
   const filteredBelowFloorApprovals = useMemo(() => {
@@ -293,56 +338,82 @@ export const ReportsView: React.FC = () => {
   // Export handler
   const handleExportCSV = () => {
     if (!canExportReport) {
-      feedback.showWarning('Permission Denied', 'Your role does not have report export permission.');
+      feedback.showWarning(
+        bi('Permission Denied', 'অনুমতি নেই'),
+        bi('Your role does not have report export permission.', 'আপনার ভূমিকার রিপোর্ট রপ্তানি করার অনুমতি নেই।')
+      );
       return;
     }
+    const rangeLabel = getDateRangeLabel(dateRange);
     if (reportTab === 'pnl') {
       const rows = [
-        ['Business Name', biz.shopName],
-        ['Branch', biz.branchName || 'Main'],
-        ['Financial Profit & Loss Statement'],
-        ['Generated Date', new Date().toLocaleString()],
-        ['Period', dateRange],
+        [bi('Business Name', 'ব্যবসার নাম'), biz.shopName],
+        [bi('Branch', 'শাখা'), biz.branchName || bi('Main', 'প্রধান')],
+        [bi('Financial Profit & Loss Statement', 'আর্থিক লাভ-ক্ষতির বিবরণী')],
+        [bi('Generated Date', 'তৈরির তারিখ'), new Date().toLocaleString(lang === 'bn' ? 'bn-BD' : 'en-US')],
+        [bi('Period', 'সময়কাল'), rangeLabel],
         [''],
-        ['Metric', 'Amount (BDT)'],
-        ['Total Sales Revenue', totalSalesRevenue],
-        ['Cost of Goods Sold (COGS)', totalCOGS],
-        ['Gross Profit', grossProfit],
-        ['Total Operating Expenses', totalExpensesAmount],
-        ['Net Profit', netProfit],
+        [bi('Metric', 'বিবরণ'), bi('Amount (BDT)', 'পরিমাণ (টাকা)')],
+        [bi('Total Sales Revenue', 'মোট বিক্রয় আয়'), totalSalesRevenue],
+        [bi('Cost of Goods Sold (COGS)', 'বিক্রীত পণ্যের ক্রয়মূল্য'), totalCOGS],
+        [bi('Gross Profit', 'মোট মুনাফা'), grossProfit],
+        [bi('Total Operating Expenses', 'মোট পরিচালন খরচ'), totalExpensesAmount],
+        [bi('Net Profit', 'নিট মুনাফা'), netProfit],
         [''],
-        ['Total Customer Due Outstanding', totalCustomerDue],
-        ['Total Supplier Due Payable', totalSupplierDue],
-        ['Inventory Cost Valuation', stockCostValue],
-        ['Inventory Retail Valuation', stockSaleValue],
+        [bi('Total Customer Due Outstanding', 'গ্রাহকের মোট বকেয়া'), totalCustomerDue],
+        [bi('Total Supplier Due Payable', 'সরবরাহকারীর মোট পাওনা'), totalSupplierDue],
+        [bi('Inventory Cost Valuation', 'মজুদ পণ্যের ক্রয়মূল্য'), stockCostValue],
+        [bi('Inventory Retail Valuation', 'মজুদ পণ্যের বিক্রয়মূল্য'), stockSaleValue],
       ];
       exportToCSV(`pnl-report-${Date.now()}`, rows);
-      feedback.showSuccess('CSV Exported', 'Profit & Loss statement downloaded.');
+      feedback.showSuccess(
+        bi('CSV Exported', 'CSV রপ্তানি সম্পন্ন'),
+        bi('Profit & Loss statement downloaded.', 'লাভ-ক্ষতির বিবরণী ডাউনলোড হয়েছে।')
+      );
     } else if (reportTab === 'products') {
       if (productSalesMap.length === 0) {
-        feedback.showWarning('Nothing to export', 'No product sales found in the selected period.');
+        feedback.showWarning(
+          bi('Nothing to export', 'রপ্তানি করার কিছু নেই'),
+          bi('No product sales found in the selected period.', 'নির্বাচিত সময়ে কোনো পণ্য বিক্রয় পাওয়া যায়নি।')
+        );
         return;
       }
       const rows = [
-        ['Business Name', biz.shopName],
-        ['Product-wise Sales & Profit Report'],
-        ['Product Name', 'Sold Quantity', 'Revenue Generated', 'Net Profit Margin'],
+        [bi('Business Name', 'ব্যবসার নাম'), biz.shopName],
+        [bi('Product-wise Sales & Profit Report', 'পণ্যভিত্তিক বিক্রয় ও মুনাফার রিপোর্ট')],
+        [bi('Product Name', 'পণ্যের নাম'), bi('Sold Quantity', 'বিক্রীত পরিমাণ'), bi('Revenue Generated', 'মোট আয়'), bi('Net Profit Margin', 'নিট মুনাফা')],
         ...productSalesMap.map(p => [p.name, p.qty, p.revenue, p.profit]),
       ];
       exportToCSV(`product-sales-${Date.now()}`, rows);
-      feedback.showSuccess('CSV Exported', `Exported ${productSalesMap.length} product rows.`);
+      feedback.showSuccess(
+        bi('CSV Exported', 'CSV রপ্তানি সম্পন্ন'),
+        bi(`Exported ${productSalesMap.length} product rows.`, `${formatNum(productSalesMap.length)}টি পণ্যের সারি রপ্তানি হয়েছে।`)
+      );
     } else if (reportTab === 'expenses') {
       if (detailedReportExpenses.length === 0) {
-        feedback.showWarning('Nothing to export', 'No expense entries match the current filters.');
+        feedback.showWarning(
+          bi('Nothing to export', 'রপ্তানি করার কিছু নেই'),
+          bi('No expense entries match the current filters.', 'বর্তমান ফিল্টারে কোনো খরচের এন্ট্রি পাওয়া যায়নি।')
+        );
         return;
       }
       const rows = [
-        ['Business Name', biz.shopName],
-        ['Month-wise & Category Expense Report'],
-        ['Expense Month Filter', expMonthFilter || 'All Billing Months'],
+        [bi('Business Name', 'ব্যবসার নাম'), biz.shopName],
+        [bi('Month-wise & Category Expense Report', 'মাসভিত্তিক ও খাতভিত্তিক খরচের রিপোর্ট')],
+        [bi('Expense Month Filter', 'খরচের মাস ফিল্টার'), expMonthFilter || bi('All Billing Months', 'সকল বিলিং মাস')],
         [''],
-        ['Month-wise Summary'],
-        ['Billing Month', 'Month Code', 'Entries', 'Staff Salary', 'Rent & Utilities', 'Other Expenses', 'Paid Total', 'Unpaid Total', 'Total Expense'],
+        [bi('Month-wise Summary', 'মাসভিত্তিক সারসংক্ষেপ')],
+        [
+          bi('Billing Month', 'বিলিং মাস'),
+          bi('Month Code', 'মাস কোড'),
+          bi('Entries', 'এন্ট্রি'),
+          bi('Staff Salary', 'কর্মীদের বেতন'),
+          bi('Rent & Utilities', 'ভাড়া ও ইউটিলিটি'),
+          bi('Other Expenses', 'অন্যান্য খরচ'),
+          bi('Paid Total', 'মোট পরিশোধ'),
+          bi('Unpaid Total', 'মোট অপরিশোধিত'),
+          bi('Total Expense', 'মোট খরচ'),
+        ],
         ...monthlyExpenseReport.map(m => [
           m.label,
           m.month,
@@ -355,67 +426,104 @@ export const ReportsView: React.FC = () => {
           m.total,
         ]),
         [''],
-        ['Category Breakdown'],
-        ['Category', 'Paid Amount', 'Unpaid Amount', 'Total Spent'],
-        ...detailedReportCategoryMap.map(([cat, stats]) => [cat, stats.paid, stats.unpaid, stats.total]),
+        [bi('Category Breakdown', 'খাতভিত্তিক বিবরণ')],
+        [bi('Category', 'খাত'), bi('Paid Amount', 'পরিশোধিত পরিমাণ'), bi('Unpaid Amount', 'অপরিশোধিত পরিমাণ'), bi('Total Spent', 'মোট খরচ')],
+        ...detailedReportCategoryMap.map(([cat, stats]) => [translateExpenseCategoryLabel(cat, lang), stats.paid, stats.unpaid, stats.total]),
         [''],
-        ['Detailed Expense Entries'],
-        ['Expense Month', 'Payment Date', 'Category', 'Staff Member', 'Paid To', 'Status', 'Account', 'Amount', 'Note'],
+        [bi('Detailed Expense Entries', 'বিস্তারিত খরচের এন্ট্রি')],
+        [
+          bi('Expense Month', 'খরচের মাস'),
+          bi('Payment Date', 'পরিশোধের তারিখ'),
+          bi('Category', 'খাত'),
+          bi('Staff Member', 'কর্মী'),
+          bi('Paid To', 'প্রাপক'),
+          bi('Status', 'অবস্থা'),
+          bi('Account', 'অ্যাকাউন্ট'),
+          bi('Amount', 'পরিমাণ'),
+          bi('Note', 'নোট'),
+        ],
         ...detailedReportExpenses.map(e => [
           getEffectiveExpenseMonth(e),
-          getEffectivePaymentDate(e) || 'Pending',
-          e.category,
+          getEffectivePaymentDate(e) || bi('Pending', 'বকেয়া'),
+          translateExpenseCategoryLabel(e.category, lang),
           getExpenseStaffDisplay(e, employees) || '—',
           e.paidTo || '—',
-          getEffectivePaymentStatus(e).toUpperCase(),
-          accounts.find(a => a.id === e.accountId)?.name || e.paymentMethod,
+          statusLabel(getEffectivePaymentStatus(e)),
+          accounts.find(a => a.id === e.accountId)?.name || paymentLabel(e.paymentMethod),
           e.amount,
           e.note || '',
         ]),
       ];
       exportToCSV(`expense-report-${expMonthFilter || 'all'}-${Date.now()}`, rows);
-      feedback.showSuccess('CSV Exported', `Exported ${detailedReportExpenses.length} expense entries.`);
+      feedback.showSuccess(
+        bi('CSV Exported', 'CSV রপ্তানি সম্পন্ন'),
+        bi(`Exported ${detailedReportExpenses.length} expense entries.`, `${formatNum(detailedReportExpenses.length)}টি খরচের এন্ট্রি রপ্তানি হয়েছে।`)
+      );
     } else if (reportTab === 'variants') {
       if (variantSalesList.length === 0) {
-        feedback.showWarning('Nothing to export', 'No variant sales found in the selected period.');
+        feedback.showWarning(
+          bi('Nothing to export', 'রপ্তানি করার কিছু নেই'),
+          bi('No variant sales found in the selected period.', 'নির্বাচিত সময়ে কোনো ভ্যারিয়েন্ট বিক্রয় পাওয়া যায়নি।')
+        );
         return;
       }
       const rows = [
-        ['Business Name', biz.shopName],
-        ['Apparel Variant Sales & Profit Report'],
-        ['Period', dateRange],
-        ['Product Name', 'Variant (Color / Size)', 'SKU', 'Units Sold', 'Revenue', 'Net Profit'],
+        [bi('Business Name', 'ব্যবসার নাম'), biz.shopName],
+        [bi('Apparel Variant Sales & Profit Report', 'পোশাক ভ্যারিয়েন্ট বিক্রয় ও মুনাফা রিপোর্ট')],
+        [bi('Period', 'সময়কাল'), rangeLabel],
+        [bi('Product Name', 'পণ্যের নাম'), bi('Variant (Color / Size)', 'ভ্যারিয়েন্ট (রঙ / সাইজ)'), 'SKU', bi('Units Sold', 'বিক্রীত ইউনিট'), bi('Revenue', 'মোট আয়'), bi('Net Profit', 'নিট মুনাফা')],
         ...variantSalesList.map(v => [v.name, v.variantDetails, v.sku, v.qty, v.revenue, v.profit]),
       ];
       exportToCSV(`variant-sales-${Date.now()}`, rows);
-      feedback.showSuccess('CSV Exported', `Exported ${variantSalesList.length} variant rows.`);
+      feedback.showSuccess(
+        bi('CSV Exported', 'CSV রপ্তানি সম্পন্ন'),
+        bi(`Exported ${variantSalesList.length} variant rows.`, `${formatNum(variantSalesList.length)}টি ভ্যারিয়েন্ট সারি রপ্তানি হয়েছে।`)
+      );
     } else if (reportTab === 'dues') {
       const dueCustomers = customers.filter(c => c.currentDue > 0);
       const dueSuppliers = suppliers.filter(s => s.currentDue > 0);
       const rows = [
-        ['Business Name', biz.shopName],
-        ['Receivable & Payable Due Report'],
-        ['Total Customer Receivable Due', totalCustomerDue],
-        ['Total Supplier Payable Due', totalSupplierDue],
+        [bi('Business Name', 'ব্যবসার নাম'), biz.shopName],
+        [bi('Receivable & Payable Due Report', 'প্রাপ্য ও প্রদেয় বাকি রিপোর্ট')],
+        [bi('Total Customer Receivable Due', 'গ্রাহকের নিকট মোট প্রাপ্য'), totalCustomerDue],
+        [bi('Total Supplier Payable Due', 'সরবরাহকারীকে মোট প্রদেয়'), totalSupplierDue],
         [''],
-        ['Customer Dues', 'Phone', 'Due Amount'],
+        [bi('Customer Dues', 'গ্রাহকের বাকি'), bi('Phone', 'ফোন'), bi('Due Amount', 'বাকির পরিমাণ')],
         ...dueCustomers.map(c => [c.name, c.mobile, c.currentDue]),
         [''],
-        ['Supplier Dues', 'Mobile', 'Payable Amount'],
+        [bi('Supplier Dues', 'সরবরাহকারীর পাওনা'), bi('Mobile', 'মোবাইল'), bi('Payable Amount', 'প্রদেয় পরিমাণ')],
         ...dueSuppliers.map(s => [s.company, s.mobile, s.currentDue]),
       ];
       exportToCSV(`due-balance-sheet-${Date.now()}`, rows);
-      feedback.showSuccess('CSV Exported', 'Receivable & payable summary downloaded.');
+      feedback.showSuccess(
+        bi('CSV Exported', 'CSV রপ্তানি সম্পন্ন'),
+        bi('Receivable & payable summary downloaded.', 'প্রাপ্য ও প্রদেয় সারসংক্ষেপ ডাউনলোড হয়েছে।')
+      );
     } else if (reportTab === 'below_floor') {
       if (filteredBelowFloorApprovals.length === 0) {
-        feedback.showWarning('Nothing to export', 'No below-floor approval logs found.');
+        feedback.showWarning(
+          bi('Nothing to export', 'রপ্তানি করার কিছু নেই'),
+          bi('No below-floor approval logs found.', 'সর্বনিম্ন মূল্যের নিচে অনুমোদিত বিক্রয়ের কোনো লগ পাওয়া যায়নি।')
+        );
         return;
       }
       const rows = [
-        ['Business Name', biz.shopName],
-        ['Below Minimum Safe Price Sales Audit Report'],
-        ['Period', dateRange],
-        ['Invoice No', 'Product Name', 'Qty', 'Min Safe Price', 'Actual Selling Price', 'Variance/Loss', 'Reason for Approval', 'Approved By', 'Role', 'Requested By', 'Approved At'],
+        [bi('Business Name', 'ব্যবসার নাম'), biz.shopName],
+        [bi('Below Minimum Safe Price Sales Audit Report', 'সর্বনিম্ন নিরাপদ মূল্যের নিচে বিক্রয় অডিট রিপোর্ট')],
+        [bi('Period', 'সময়কাল'), rangeLabel],
+        [
+          bi('Invoice No', 'চালান নং'),
+          bi('Product Name', 'পণ্যের নাম'),
+          bi('Qty', 'পরিমাণ'),
+          bi('Min Safe Price', 'সর্বনিম্ন নিরাপদ মূল্য'),
+          bi('Actual Selling Price', 'প্রকৃত বিক্রয়মূল্য'),
+          bi('Variance/Loss', 'পার্থক্য/ক্ষতি'),
+          bi('Reason for Approval', 'অনুমোদনের কারণ'),
+          bi('Approved By', 'অনুমোদনকারী'),
+          bi('Role', 'ভূমিকা'),
+          bi('Requested By', 'অনুরোধকারী'),
+          bi('Approved At', 'অনুমোদনের সময়'),
+        ],
         ...filteredBelowFloorApprovals.map(rec => [
           rec.invoiceNumber,
           rec.productName,
@@ -431,346 +539,314 @@ export const ReportsView: React.FC = () => {
         ]),
       ];
       exportToCSV(`below-floor-sales-${Date.now()}`, rows);
-      feedback.showSuccess('CSV Exported', `Exported ${filteredBelowFloorApprovals.length} approval records.`);
+      feedback.showSuccess(
+        bi('CSV Exported', 'CSV রপ্তানি সম্পন্ন'),
+        bi(`Exported ${filteredBelowFloorApprovals.length} approval records.`, `${formatNum(filteredBelowFloorApprovals.length)}টি অনুমোদন রেকর্ড রপ্তানি হয়েছে।`)
+      );
     } else {
-      feedback.showWarning('Switch Tab to Export', 'Select P&L, Products, Variants, Expenses, Dues, or Audit tab to export CSV.');
+      feedback.showWarning(
+        bi('Switch Tab to Export', 'রপ্তানি করতে ট্যাব পরিবর্তন করুন'),
+        bi('Select P&L, Products, Variants, Expenses, Dues, or Audit tab to export CSV.', 'CSV রপ্তানি করতে লাভ-ক্ষতি, পণ্য, ভ্যারিয়েন্ট, খরচ, বাকি বা অডিট ট্যাব নির্বাচন করুন।')
+      );
     }
   };
 
   const handlePrintReport = () => {
-    const periodLabel = dateRange.toUpperCase();
+    const periodLabel = getDateRangeLabel(dateRange);
+    const localizedSettings = { ...settings, language: lang };
     const notifyPrint = (res: any, reportLabel: string) => {
       if (res?.opened) {
-        feedback.showInfo('Print dialog opened', reportLabel, 'report_print_dialog');
+        feedback.showInfo(bi('Print dialog opened', 'প্রিন্ট ডায়ালগ খোলা হয়েছে'), reportLabel, 'report_print_dialog');
       } else if (res && !res.cancelled) {
-        feedback.showError('Report Print Failed', res.error || 'Could not open system print dialog.', {
-          onRetry: handlePrintReport,
-        });
+        feedback.showError(
+          bi('Report Print Failed', 'রিপোর্ট প্রিন্ট ব্যর্থ হয়েছে'),
+          res.error || bi('Could not open system print dialog.', 'সিস্টেম প্রিন্ট ডায়ালগ খোলা যায়নি।'),
+          { onRetry: handlePrintReport }
+        );
       }
     };
 
     if (reportTab === 'products') {
+      const title = bi('Product-wise Sales & Profit Report', 'পণ্যভিত্তিক বিক্রয় ও মুনাফা রিপোর্ট');
       const res = printFinancialReport(
-        'Product-wise Sales & Profit Report',
+        title,
         periodLabel,
         productSalesMap.map(p => ({
-          label: `${p.name} (${p.qty} pcs)`,
-          value: `${formatCurrency(p.revenue, lang)} (Net: ${formatCurrency(p.profit, lang)})`,
+          label: `${p.name} (${formatNum(p.qty)} ${bi('pcs', 'টি')})`,
+          value: `${formatCurrency(p.revenue, lang)} (${bi('Net:', 'নিট:')} ${formatCurrency(p.profit, lang)})`,
         })),
-        settings,
+        localizedSettings,
         activeBranch
       );
-      notifyPrint(res, 'Product-wise Sales & Profit Report');
+      notifyPrint(res, title);
       return;
     }
 
     if (reportTab === 'variants') {
+      const title = bi('Size & Color Variant Sales Report', 'সাইজ ও রঙ ভ্যারিয়েন্ট বিক্রয় রিপোর্ট');
       const res = printFinancialReport(
-        'Size & Color Variant Sales Report',
+        title,
         periodLabel,
         variantSalesList.map(v => ({
-          label: `${v.name} — ${v.variantDetails} (${v.qty} pcs)`,
-          value: `${formatCurrency(v.revenue, lang)} (Net: ${formatCurrency(v.profit, lang)})`,
+          label: `${v.name} — ${v.variantDetails} (${formatNum(v.qty)} ${bi('pcs', 'টি')})`,
+          value: `${formatCurrency(v.revenue, lang)} (${bi('Net:', 'নিট:')} ${formatCurrency(v.profit, lang)})`,
         })),
-        settings,
+        localizedSettings,
         activeBranch
       );
-      notifyPrint(res, 'Size & Color Variant Sales Report');
+      notifyPrint(res, title);
       return;
     }
 
     if (reportTab === 'expenses') {
       const expenseScopeLabel = expMonthFilter
-        ? `${formatExpenseMonthLabel(expMonthFilter)} (${expMonthFilter})`
+        ? `${formatExpenseMonthLabel(expMonthFilter, false, lang)} (${expMonthFilter})`
         : expUseTopDateRange
         ? periodLabel
-        : 'ALL BILLING MONTHS';
+        : bi('ALL BILLING MONTHS', 'সকল বিলিং মাস');
+      const title = bi('Month-wise & Operating Expense Report', 'মাসভিত্তিক ও পরিচালন খরচ রিপোর্ট');
       const res = printFinancialReport(
-        'Month-wise & Operating Expense Report',
+        title,
         expenseScopeLabel,
         [
           ...monthlyExpenseReport.map(m => ({
-            label: `${m.label} (${m.month}) · ${m.count} entries [Paid: ${formatCurrency(m.paidTotal, lang)} | Unpaid: ${formatCurrency(m.unpaidTotal, lang)}]`,
+            label: `${m.label} (${m.month}) · ${formatNum(m.count)} ${bi('entries', 'টি')} [${bi('Paid:', 'পরিশোধ:')} ${formatCurrency(m.paidTotal, lang)} | ${bi('Unpaid:', 'বকেয়া:')} ${formatCurrency(m.unpaidTotal, lang)}]`,
             value: formatCurrency(m.total, lang),
           })),
           ...detailedReportCategoryMap.map(([cat, stats]) => ({
-            label: `Category: ${cat}`,
+            label: `${bi('Category:', 'খাত:')} ${translateExpenseCategoryLabel(cat, lang)}`,
             value: formatCurrency(stats.total, lang),
           })),
-          { label: 'Total Paid Expenses', value: formatCurrency(detailedReportPaidTotal, lang) },
-          { label: 'Total Unpaid / Pending Bills', value: formatCurrency(detailedReportUnpaidTotal, lang) },
-          { label: 'Total Operating Expenses', value: formatCurrency(detailedReportTotal, lang), highlight: true },
+          { label: bi('Total Paid Expenses', 'মোট পরিশোধিত খরচ'), value: formatCurrency(detailedReportPaidTotal, lang) },
+          { label: bi('Total Unpaid / Pending Bills', 'মোট অপরিশোধিত / বকেয়া বিল'), value: formatCurrency(detailedReportUnpaidTotal, lang) },
+          { label: bi('Total Operating Expenses', 'মোট পরিচালন খরচ'), value: formatCurrency(detailedReportTotal, lang), highlight: true },
         ],
-        settings,
+        localizedSettings,
         activeBranch
       );
-      notifyPrint(res, 'Expense Report');
+      notifyPrint(res, title);
       return;
     }
 
     if (reportTab === 'dues') {
+      const title = bi('Receivable & Payable Balance Summary', 'প্রাপ্য ও প্রদেয় ব্যালেন্স সারসংক্ষেপ');
       const res = printFinancialReport(
-        'Receivable & Payable Balance Summary',
+        title,
         periodLabel,
         [
-          { label: 'Total Customer Receivable Due', value: formatCurrency(totalCustomerDue, lang) },
-          { label: 'Total Supplier Payable Due', value: formatCurrency(totalSupplierDue, lang) },
-          { label: 'Inventory Cost Valuation', value: formatCurrency(stockCostValue, lang) },
-          { label: 'Inventory Retail Valuation', value: formatCurrency(stockSaleValue, lang), highlight: true },
+          { label: bi('Total Customer Receivable Due', 'গ্রাহকের নিকট মোট প্রাপ্য'), value: formatCurrency(totalCustomerDue, lang) },
+          { label: bi('Total Supplier Payable Due', 'সরবরাহকারীকে মোট প্রদেয়'), value: formatCurrency(totalSupplierDue, lang) },
+          { label: bi('Inventory Cost Valuation', 'মজুদ পণ্যের ক্রয়মূল্য'), value: formatCurrency(stockCostValue, lang) },
+          { label: bi('Inventory Retail Valuation', 'মজুদ পণ্যের বিক্রয়মূল্য'), value: formatCurrency(stockSaleValue, lang), highlight: true },
         ],
-        settings,
+        localizedSettings,
         activeBranch
       );
-      notifyPrint(res, 'Receivable & Payable Summary');
+      notifyPrint(res, title);
       return;
     }
 
     if (reportTab === 'below_floor') {
+      const title = bi('Below-Floor Sales Audit Report', 'সর্বনিম্ন মূল্যের নিচে বিক্রয় অডিট রিপোর্ট');
       const res = printFinancialReport(
-        'Below-Floor Sales Audit Report',
+        title,
         periodLabel,
         [
           ...filteredBelowFloorApprovals.map(rec => ({
-            label: `${rec.invoiceNumber} · ${rec.productName} (${rec.quantity}× @ ৳${rec.actualSellingPrice} vs Safe ৳${rec.originalMinSafePrice}) · Approved by ${rec.approvedByName}`,
+            label: `${rec.invoiceNumber} · ${rec.productName} (${formatNum(rec.quantity)}× @ ${formatMoney(rec.actualSellingPrice)} vs ${bi('Safe', 'সর্বনিম্ন')} ${formatMoney(rec.originalMinSafePrice)}) · ${bi('Approved by', 'অনুমোদনকারী')} ${rec.approvedByName}`,
             value: `-${formatCurrency(Math.max(0, (rec.originalMinSafePrice - rec.actualSellingPrice) * rec.quantity), lang)}`,
           })),
           {
-            label: `Total Floor Variance Across ${filteredBelowFloorApprovals.length} Approvals`,
+            label: `${bi('Total Floor Variance Across', 'মোট মূল্যের পার্থক্য')} (${formatNum(filteredBelowFloorApprovals.length)} ${bi('Approvals', 'টি অনুমোদন')})`,
             value: formatCurrency(belowFloorTotalLoss, lang),
             highlight: true,
           },
         ],
-        settings,
+        localizedSettings,
         activeBranch
       );
-      notifyPrint(res, 'Below-Floor Sales Audit Report');
+      notifyPrint(res, title);
       return;
     }
 
+    const title = bi('Financial Profit & Loss Statement', 'আর্থিক লাভ-ক্ষতির বিবরণী');
     const res = printFinancialReport(
-      'Financial Profit & Loss Statement',
+      title,
       periodLabel,
       [
-        { label: `Total Sales Revenue (${filteredSales.length} orders)`, value: formatCurrency(totalSalesRevenue, lang) },
-        { label: 'Less: Cost of Goods Sold (COGS)', value: `-${formatCurrency(totalCOGS, lang)}` },
-        { label: 'Gross Profit', value: formatCurrency(grossProfit, lang) },
-        { label: `Less: Operating Expenses (${filteredExpenses.length} entries)`, value: `-${formatCurrency(totalExpensesAmount, lang)}` },
-        { label: 'Net Profit', value: formatCurrency(netProfit, lang), highlight: true },
-        { label: 'Customer Receivable Due', value: formatCurrency(totalCustomerDue, lang) },
-        { label: 'Supplier Payable Due', value: formatCurrency(totalSupplierDue, lang) },
+        { label: `${bi('Total Sales Revenue', 'মোট বিক্রয় আয়')} (${formatNum(filteredSales.length)} ${bi('orders', 'টি অর্ডার')})`, value: formatCurrency(totalSalesRevenue, lang) },
+        { label: bi('Less: Cost of Goods Sold (COGS)', 'বাদ: বিক্রীত পণ্যের ক্রয়মূল্য'), value: `-${formatCurrency(totalCOGS, lang)}` },
+        { label: bi('Gross Profit', 'মোট মুনাফা'), value: formatCurrency(grossProfit, lang) },
+        { label: `${bi('Less: Operating Expenses', 'বাদ: পরিচালন খরচ')} (${formatNum(filteredExpenses.length)} ${bi('entries', 'টি এন্ট্রি')})`, value: `-${formatCurrency(totalExpensesAmount, lang)}` },
+        { label: bi('Net Profit', 'নিট মুনাফা'), value: formatCurrency(netProfit, lang), highlight: true },
+        { label: bi('Customer Receivable Due', 'গ্রাহকের নিকট প্রাপ্য'), value: formatCurrency(totalCustomerDue, lang) },
+        { label: bi('Supplier Payable Due', 'সরবরাহকারীকে প্রদেয়'), value: formatCurrency(totalSupplierDue, lang) },
       ],
-      settings,
+      localizedSettings,
       activeBranch
     );
-    notifyPrint(res, 'Financial Profit & Loss Statement');
+    notifyPrint(res, title);
   };
 
   return (
     <div className="space-y-4">
-      {/* Top Header & Range Controls */}
-      <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-3">
-        <div className="flex items-start gap-3">
-          {shopLogo && (
+      <PageHeader
+        moduleId="reports"
+        breadcrumbs={[
+          { label: bi('Analytics', 'বিশ্লেষণ') },
+          { label: bi('Reports & P&L', 'রিপোর্ট ও লাভ-ক্ষতি') },
+        ]}
+        icon={
+          shopLogo ? (
             <img
               src={shopLogo}
               alt={biz.shopName}
-              className="h-10 max-w-[84px] object-contain shrink-0 rounded-[8px] border border-slate-200 p-0.5 bg-slate-50"
+              className="w-8 h-8 object-contain"
             />
-          )}
-          <div>
-            <div className="flex items-center gap-2.5 flex-wrap">
-              <Module2DIcon moduleId="reports" size="header" />
-              <h2 className="text-lg font-bold text-slate-900 tracking-tight">
-                {'Profit/Loss & Financial Reports'}
-              </h2>
-              <span className="text-[11px] font-bold px-2 py-0.5 rounded-[6px] bg-[#101B3F]/10 text-[#101B3F] dark:bg-[#FF9D32]/15 dark:text-[#FF9D32] border border-[#FF9D32]/35">
-                {biz.shopName}
-                {biz.branchName ? ` · ${biz.branchName}` : ''}
-              </span>
-            </div>
-            <p className="text-xs text-slate-600 mt-0.5">
-              {'Automated P&L accounting, sales & inventory analytics'}
-            </p>
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2 text-xs">
-          {/* Date Range Selector */}
-          <div className="flex flex-wrap bg-slate-100 p-0.5 rounded-lg gap-0.5">
-            <button
-              onClick={() => setDateRange('today')}
-              className={`px-2.5 py-1.5 rounded-md font-medium transition-colors ${
-                dateRange === 'today' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
-              }`}
+          ) : undefined
+        }
+        title={bi('Profit/Loss & Financial Reports', 'লাভ/ক্ষতি ও আর্থিক রিপোর্ট')}
+        badge={
+          <span className="text-[11px] font-bold px-2 py-0.5 rounded-[6px] bg-[#EFF6FF] text-[#1D4ED8] dark:bg-[#172855] dark:text-[#22D3EE] border border-[#BFDBFE] dark:border-[#243B70]">
+            {biz.shopName}
+            {biz.branchName ? ` · ${biz.branchName}` : ''}
+          </span>
+        }
+        subtitle={bi('Automated P&L accounting, sales & inventory analytics', 'স্বয়ংক্রিয় লাভ-ক্ষতি হিসাব, বিক্রয় ও মজুদ বিশ্লেষণ')}
+        actions={
+          <>
+            <FilterChipGroup
+              value={dateRange}
+              onChange={setDateRange}
+              options={[
+                { id: 'today', label: bi('Today', 'আজ') },
+                { id: '7days', label: bi('7 Days', '৭ দিন') },
+                { id: 'month', label: bi('This Month', 'এই মাস') },
+                { id: 'year', label: bi('This Year', 'এই বছর') },
+                { id: 'all', label: bi('All Time', 'সব সময়') },
+              ]}
+            />
+            <ActionButton
+              variant="primary"
+              size="sm"
+              onClick={handlePrintReport}
+              title={bi('Open browser print dialog for current report', 'বর্তমান রিপোর্টের জন্য প্রিন্ট ডায়ালগ খুলুন')}
+              icon={<Printer className="w-3.5 h-3.5" />}
             >
-              {'Today'}
-            </button>
-            <button
-              onClick={() => setDateRange('7days')}
-              className={`px-2.5 py-1.5 rounded-md font-medium transition-colors ${
-                dateRange === '7days' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
-              }`}
-            >
-              {'7 Days'}
-            </button>
-            <button
-              onClick={() => setDateRange('month')}
-              className={`px-2.5 py-1.5 rounded-md font-medium transition-colors ${
-                dateRange === 'month' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
-              }`}
-            >
-              {'This Month'}
-            </button>
-            <button
-              onClick={() => setDateRange('year')}
-              className={`px-2.5 py-1.5 rounded-md font-medium transition-colors ${
-                dateRange === 'year' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
-              }`}
-            >
-              {'This Year'}
-            </button>
-            <button
-              onClick={() => setDateRange('all')}
-              className={`px-2.5 py-1.5 rounded-md font-medium transition-colors ${
-                dateRange === 'all' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
-              }`}
-            >
-              {'All Time'}
-            </button>
-          </div>
-
-          <button
-            onClick={handlePrintReport}
-            title="Open browser print dialog for current report"
-            className="flex items-center gap-1.5 px-3 py-1.5 text-white bg-emerald-600 hover:bg-emerald-700 active:scale-95 rounded-lg font-semibold transition-all cursor-pointer"
-          >
-            <Printer className="w-3.5 h-3.5" />
-            <span>{'Print Report'}</span>
-          </button>
-
-          {canExportReport && (
-            <button
-              onClick={handleExportCSV}
-              title="Export current report tab to CSV"
-              className="flex items-center gap-1.5 px-3 py-1.5 text-slate-700 bg-slate-100 hover:bg-slate-200 active:scale-95 rounded-lg border border-slate-200 font-semibold transition-all cursor-pointer"
-            >
-              <Download className="w-3.5 h-3.5 text-slate-600" />
-              <span>{'Export CSV'}</span>
-            </button>
-          )}
-        </div>
-      </div>
+              {bi('Print Report', 'রিপোর্ট প্রিন্ট')}
+            </ActionButton>
+            {canExportReport && (
+              <ActionButton
+                variant="outline"
+                size="sm"
+                onClick={handleExportCSV}
+                title={bi('Export current report tab to CSV', 'বর্তমান রিপোর্ট ট্যাব CSV হিসেবে রপ্তানি করুন')}
+                icon={<Download className="w-3.5 h-3.5" />}
+              >
+                {bi('Export CSV', 'CSV রপ্তানি')}
+              </ActionButton>
+            )}
+          </>
+        }
+      />
 
       {/* P&L Key Summary Cards */}
       <div className="grid grid-cols-2 min-[1200px]:grid-cols-4 gap-3">
-        <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs">
-          <span className="text-xs text-slate-500 block">{'Total Revenue'}</span>
-          <span className="text-xl md:text-2xl font-bold font-mono-num text-slate-900 mt-1 block">
-            {formatCurrency(totalSalesRevenue, lang)}
-          </span>
-          <span className="text-[11px] text-slate-500 mt-0.5 block">
-            {toBnNumber(filteredSales.length, lang)} {'orders'}
-          </span>
-        </div>
-
-        <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs">
-          <span className="text-xs text-slate-500 block">{'Cost of Goods Sold'}</span>
-          <span className="text-xl md:text-2xl font-bold font-mono-num text-slate-700 mt-1 block">
-            {formatCurrency(totalCOGS, lang)}
-          </span>
-          <span className="text-[11px] text-slate-500 mt-0.5 block">
-            {'Cost of sold items'}
-          </span>
-        </div>
-
-        <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs">
-          <span className="text-xs text-slate-500 block">{'Total Expenses'}</span>
-          <span className="text-xl md:text-2xl font-bold font-mono-num text-rose-700 mt-1 block">
-            {formatCurrency(totalExpensesAmount, lang)}
-          </span>
-          <span className="text-[11px] text-slate-500 mt-0.5 block">
-            {toBnNumber(filteredExpenses.length, lang)} {'expense entries'}
-          </span>
-        </div>
-
-        <div className="bg-white rounded-xl border border-emerald-200 bg-emerald-50/40 p-4 shadow-xs">
-          <span className="text-xs text-emerald-800 font-semibold block">
-            {'Net Profit'}
-          </span>
-          <span className={`text-xl md:text-2xl font-bold font-mono-num mt-1 block ${netProfit >= 0 ? 'text-emerald-700' : 'text-rose-700'}`}>
-            {formatCurrency(netProfit, lang)}
-          </span>
-          <span className="text-[11px] text-emerald-600 mt-0.5 block">
-            {'Gross Margin - Operating Costs'}
-          </span>
-        </div>
+        <KpiCard
+          tone="primary"
+          moduleId="sales"
+          label={bi('Total Revenue', 'মোট বিক্রয় আয়')}
+          value={formatCurrency(totalSalesRevenue, lang)}
+          subtext={`${toBnNumber(filteredSales.length, lang)} ${bi('orders', 'টি অর্ডার')}`}
+        />
+        <KpiCard
+          tone="navy"
+          moduleId="purchases"
+          label={bi('Cost of Goods Sold', 'বিক্রীত পণ্যের ক্রয়মূল্য')}
+          value={formatCurrency(totalCOGS, lang)}
+          subtext={bi('Cost of sold items', 'বিক্রীত পণ্যের খরচ')}
+        />
+        <KpiCard
+          tone="danger"
+          moduleId="accounts"
+          label={bi('Total Expenses', 'মোট খরচ')}
+          value={formatCurrency(totalExpensesAmount, lang)}
+          subtext={`${toBnNumber(filteredExpenses.length, lang)} ${bi('expense entries', 'টি খরচের এন্ট্রি')}`}
+        />
+        <KpiCard
+          tone={netProfit >= 0 ? 'success' : 'danger'}
+          moduleId="reports"
+          label={bi('Net Profit', 'নিট মুনাফা')}
+          value={formatCurrency(netProfit, lang)}
+          subtext={bi('Gross Margin - Operating Costs', 'মোট মুনাফা - পরিচালন ব্যয়')}
+        />
       </div>
 
       {/* Sub Tab Navigation */}
-      <div className="flex flex-wrap items-center gap-1.5 border-b border-slate-200 pb-2 text-xs font-semibold">
+      <div className="flex flex-wrap items-center gap-1.5 border-b border-[#DCE6F5] dark:border-[#243B70] pb-2 text-xs font-semibold">
         <button
           onClick={() => setReportTab('pnl')}
-          className={`px-3 py-1.5 min-h-[38px] rounded-lg border transition-colors cursor-pointer ${
+          className={`px-3 py-1.5 min-h-[38px] rounded-[9px] border transition-colors cursor-pointer ${
             reportTab === 'pnl'
-              ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
-              : 'bg-white text-slate-700 border-slate-200 hover:bg-emerald-50 hover:border-emerald-300 hover:text-emerald-700'
+              ? 'bg-[#1D4ED8] text-white border-[#1D4ED8] shadow-xs'
+              : 'bg-white dark:bg-[#101B3F] text-[#475569] dark:text-slate-200 border-[#DCE6F5] dark:border-[#243B70] hover:bg-[#EFF6FF] hover:border-[#BFDBFE] hover:text-[#1D4ED8]'
           }`}
         >
-          {'P&L Statement'}
+          {bi('P&L Statement', 'লাভ-ক্ষতি বিবরণী')}
         </button>
         <button
           onClick={() => setReportTab('products')}
-          className={`px-3 py-1.5 min-h-[38px] rounded-lg border transition-colors cursor-pointer ${
+          className={`px-3 py-1.5 min-h-[38px] rounded-[9px] border transition-colors cursor-pointer ${
             reportTab === 'products'
-              ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
-              : 'bg-white text-slate-700 border-slate-200 hover:bg-emerald-50 hover:border-emerald-300 hover:text-emerald-700'
+              ? 'bg-[#1D4ED8] text-white border-[#1D4ED8] shadow-xs'
+              : 'bg-white dark:bg-[#101B3F] text-[#475569] dark:text-slate-200 border-[#DCE6F5] dark:border-[#243B70] hover:bg-[#EFF6FF] hover:border-[#BFDBFE] hover:text-[#1D4ED8]'
           }`}
         >
-          {'Product-wise Sales'}
+          {bi('Product-wise Sales', 'পণ্যভিত্তিক বিক্রয়')}
         </button>
         <button
           onClick={() => setReportTab('variants')}
-          className={`px-3 py-1.5 min-h-[38px] rounded-lg border transition-colors cursor-pointer ${
+          className={`px-3 py-1.5 min-h-[38px] rounded-[9px] border transition-colors cursor-pointer ${
             reportTab === 'variants'
-              ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs font-bold'
-              : 'bg-white text-slate-700 border-slate-200 hover:bg-emerald-50 hover:border-emerald-300 hover:text-emerald-700'
+              ? 'bg-[#1D4ED8] text-white border-[#1D4ED8] shadow-xs font-bold'
+              : 'bg-white dark:bg-[#101B3F] text-[#475569] dark:text-slate-200 border-[#DCE6F5] dark:border-[#243B70] hover:bg-[#EFF6FF] hover:border-[#BFDBFE] hover:text-[#1D4ED8]'
           }`}
         >
-          {'Size & Color Variants'}
+          {bi('Size & Color Variants', 'সাইজ ও রঙ ভ্যারিয়েন্ট')}
         </button>
         <button
           onClick={() => setReportTab('expenses')}
-          className={`px-3 py-1.5 min-h-[38px] rounded-lg border transition-colors cursor-pointer ${
+          className={`px-3 py-1.5 min-h-[38px] rounded-[9px] border transition-colors cursor-pointer ${
             reportTab === 'expenses'
-              ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
-              : 'bg-white text-slate-700 border-slate-200 hover:bg-emerald-50 hover:border-emerald-300 hover:text-emerald-700'
+              ? 'bg-[#1D4ED8] text-white border-[#1D4ED8] shadow-xs'
+              : 'bg-white dark:bg-[#101B3F] text-[#475569] dark:text-slate-200 border-[#DCE6F5] dark:border-[#243B70] hover:bg-[#EFF6FF] hover:border-[#BFDBFE] hover:text-[#1D4ED8]'
           }`}
         >
-          {'Expense Breakdown'}
+          {bi('Expense Breakdown', 'খরচের বিশ্লেষণ')}
         </button>
         <button
           onClick={() => setReportTab('dues')}
-          className={`px-3 py-1.5 min-h-[38px] rounded-lg border transition-colors cursor-pointer ${
+          className={`px-3 py-1.5 min-h-[38px] rounded-[9px] border transition-colors cursor-pointer ${
             reportTab === 'dues'
-              ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
-              : 'bg-white text-slate-700 border-slate-200 hover:bg-emerald-50 hover:border-emerald-300 hover:text-emerald-700'
+              ? 'bg-[#1D4ED8] text-white border-[#1D4ED8] shadow-xs'
+              : 'bg-white dark:bg-[#101B3F] text-[#475569] dark:text-slate-200 border-[#DCE6F5] dark:border-[#243B70] hover:bg-[#EFF6FF] hover:border-[#BFDBFE] hover:text-[#1D4ED8]'
           }`}
         >
-          {'Due & Balance Sheet'}
+          {bi('Due & Balance Sheet', 'বাকি ও ব্যালেন্স শিট')}
         </button>
         <button
           onClick={() => setReportTab('below_floor')}
-          className={`px-3 py-1.5 min-h-[38px] rounded-lg border transition-colors inline-flex items-center gap-1.5 cursor-pointer ${
+          className={`px-3 py-1.5 min-h-[38px] rounded-[9px] border transition-colors inline-flex items-center gap-1.5 cursor-pointer ${
             reportTab === 'below_floor'
               ? 'bg-rose-600 text-white border-rose-600 shadow-xs font-bold'
-              : 'bg-white text-rose-700 border-rose-200 hover:bg-rose-50'
+              : 'bg-white dark:bg-[#101B3F] text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-700/50 hover:bg-rose-50'
           }`}
         >
           <ShieldAlert className="w-3.5 h-3.5" />
-          <span>{'Below-Floor Sales'}</span>
+          <span>{bi('Below-Floor Sales', 'সর্বনিম্ন মূল্যের নিচে বিক্রয়')}</span>
           {belowFloorApprovals.length > 0 && (
             <span className="px-1.5 py-0.2 rounded-full bg-rose-100 text-rose-900 text-[10px] font-bold">
-              {belowFloorApprovals.length}
+              {formatNum(belowFloorApprovals.length)}
             </span>
           )}
         </button>
@@ -789,17 +865,21 @@ export const ReportsView: React.FC = () => {
             )}
             <h3 className="text-base font-bold text-slate-900">{biz.shopName}</h3>
             {biz.tagline && <p className="text-[11px] text-slate-500">{biz.tagline}</p>}
-            {biz.branchName && <p className="text-[11px] font-semibold text-emerald-700">Branch: {biz.branchName}</p>}
+            {biz.branchName && (
+              <p className="text-[11px] font-semibold text-emerald-700">
+                {bi('Branch:', 'শাখা:')} {biz.branchName}
+              </p>
+            )}
             {(biz.address || biz.mobile || biz.vatRegistrationNo) && (
               <p className="text-[11px] text-slate-500">
-                {[biz.address, biz.mobile ? `Tel: ${biz.mobile}` : '', biz.vatRegistrationNo ? `BIN: ${biz.vatRegistrationNo}` : '']
+                {[biz.address, biz.mobile ? `${bi('Tel:', 'ফোন:')} ${biz.mobile}` : '', biz.vatRegistrationNo ? `${bi('BIN:', 'বিন:')} ${biz.vatRegistrationNo}` : '']
                   .filter(Boolean)
                   .join(' · ')}
               </p>
             )}
-            <p className="text-slate-600 font-semibold mt-1">{'Income Statement'}</p>
+            <p className="text-slate-600 font-semibold mt-1">{bi('Income Statement', 'আয়-ব্যয় বিবরণী')}</p>
             <p className="text-[11px] text-slate-400 font-mono mt-0.5">
-              {'Period:'} {dateRange.toUpperCase()} · {formatDate(now.toISOString(), lang)}
+              {bi('Period:', 'সময়কাল:')} {getDateRangeLabel(dateRange)} · {formatDate(new Date().toISOString(), lang)}
             </p>
           </div>
 
@@ -807,7 +887,7 @@ export const ReportsView: React.FC = () => {
             {/* Revenue */}
             <div className="pt-2">
               <div className="flex justify-between font-bold text-slate-900 text-sm py-1">
-                <span>1. Total Sales Revenue:</span>
+                <span>{bi('1. Total Sales Revenue:', '১. মোট বিক্রয় আয়:')}</span>
                 <span className="font-mono-num">{formatCurrency(totalSalesRevenue, lang)}</span>
               </div>
             </div>
@@ -815,26 +895,26 @@ export const ReportsView: React.FC = () => {
             {/* Cost of Goods Sold */}
             <div className="pt-2">
               <div className="flex justify-between text-slate-700 py-1">
-                <span>2. Less: Cost of Goods Sold (COGS):</span>
+                <span>{bi('2. Less: Cost of Goods Sold (COGS):', '২. বাদ: বিক্রীত পণ্যের ক্রয়মূল্য:')}</span>
                 <span className="font-mono-num font-semibold text-rose-700">-{formatCurrency(totalCOGS, lang)}</span>
               </div>
               <div className="flex justify-between font-bold text-slate-900 py-1.5 bg-slate-50 px-2 rounded">
-                <span>Gross Profit:</span>
+                <span>{bi('Gross Profit:', 'মোট মুনাফা:')}</span>
                 <span className="font-mono-num text-emerald-800 text-sm">{formatCurrency(grossProfit, lang)}</span>
               </div>
             </div>
 
             {/* Operating Expenses */}
             <div className="pt-2 space-y-1">
-              <span className="font-semibold text-slate-800 block">3. Operating Expenses:</span>
+              <span className="font-semibold text-slate-800 block">{bi('3. Operating Expenses:', '৩. পরিচালন ব্যয়:')}</span>
               {categoryExpenseMap.map(([cat, amt]) => (
                 <div key={cat} className="flex justify-between text-slate-600 pl-4 py-0.5">
-                  <span>{cat}</span>
+                  <span>{translateExpenseCategoryLabel(cat, lang)}</span>
                   <span className="font-mono-num">-{formatCurrency(amt, lang)}</span>
                 </div>
               ))}
               <div className="flex justify-between font-bold text-slate-800 pt-1 border-t border-slate-200">
-                <span>Total Operating Expenses:</span>
+                <span>{bi('Total Operating Expenses:', 'মোট পরিচালন ব্যয়:')}</span>
                 <span className="font-mono-num text-rose-700">-{formatCurrency(totalExpensesAmount, lang)}</span>
               </div>
             </div>
@@ -842,7 +922,7 @@ export const ReportsView: React.FC = () => {
             {/* Net Profit */}
             <div className="pt-3">
               <div className="flex justify-between font-bold text-base text-slate-900 bg-emerald-50/80 p-3 rounded-xl border border-emerald-200">
-                <span>Net Profit:</span>
+                <span>{bi('Net Profit:', 'নিট মুনাফা:')}</span>
                 <span className={`font-mono-num ${netProfit >= 0 ? 'text-emerald-700' : 'text-rose-700'}`}>
                   {formatCurrency(netProfit, lang)}
                 </span>
@@ -860,20 +940,20 @@ export const ReportsView: React.FC = () => {
                 <div className="min-w-0">
                   <div className="font-bold text-slate-900 truncate">{p.name}</div>
                   <div className="text-[11px] text-slate-500 font-mono-num mt-0.5">
-                    Sold: <strong className="text-slate-800">{toBnNumber(p.qty, lang)}</strong> pcs
+                    {bi('Sold:', 'বিক্রীত:')} <strong className="text-slate-800">{toBnNumber(p.qty, lang)}</strong> {bi('pcs', 'টি')}
                   </div>
                 </div>
                 <div className="text-right shrink-0">
                   <div className="font-mono-num font-bold text-slate-900">{formatCurrency(p.revenue, lang)}</div>
                   <div className="text-[11px] font-mono-num font-bold text-emerald-700">
-                    Net: {formatCurrency(p.profit, lang)}
+                    {bi('Net:', 'নিট:')} {formatCurrency(p.profit, lang)}
                   </div>
                 </div>
               </div>
             ))}
             {productSalesMap.length === 0 && (
               <div className="py-12 text-center text-slate-400 text-xs">
-                {'No sales records in selected range.'}
+                {bi('No sales records in selected range.', 'নির্বাচিত সময়কালে কোনো বিক্রয়ের রেকর্ড নেই।')}
               </div>
             )}
           </div>
@@ -881,10 +961,10 @@ export const ReportsView: React.FC = () => {
             <table className="w-full text-left text-xs">
               <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
                 <tr>
-                  <th className="px-4 py-3 font-semibold">{'Product'}</th>
-                  <th className="px-4 py-3 font-semibold text-center">{'Sold Qty'}</th>
-                  <th className="px-4 py-3 font-semibold text-right">{'Revenue'}</th>
-                  <th className="px-4 py-3 font-semibold text-right">{'Net Margin'}</th>
+                  <th className="px-4 py-3 font-semibold">{bi('Product', 'পণ্য')}</th>
+                  <th className="px-4 py-3 font-semibold text-center">{bi('Sold Qty', 'বিক্রীত পরিমাণ')}</th>
+                  <th className="px-4 py-3 font-semibold text-right">{bi('Revenue', 'মোট আয়')}</th>
+                  <th className="px-4 py-3 font-semibold text-right">{bi('Net Margin', 'নিট মুনাফা')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -899,7 +979,7 @@ export const ReportsView: React.FC = () => {
                 {productSalesMap.length === 0 && (
                   <tr>
                     <td colSpan={4} className="py-12 text-center text-slate-400 text-xs">
-                      {'No sales records in selected range.'}
+                      {bi('No sales records in selected range.', 'নির্বাচিত সময়কালে কোনো বিক্রয়ের রেকর্ড নেই।')}
                     </td>
                   </tr>
                 )}
@@ -916,10 +996,10 @@ export const ReportsView: React.FC = () => {
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div>
                 <h3 className="text-sm font-bold text-slate-900">
-                  Month-wise Expense Reports &amp; Category Breakdown
+                  {bi('Month-wise Expense Reports & Category Breakdown', 'মাসভিত্তিক খরচের রিপোর্ট ও খাতভিত্তিক বিশ্লেষণ')}
                 </h3>
                 <p className="text-[11px] text-slate-500">
-                  Filter by Expense Month (YYYY-MM), Category, Payment Date, Staff Name &amp; Paid/Unpaid Status
+                  {bi('Filter by Expense Month (YYYY-MM), Category, Payment Date, Staff Name & Paid/Unpaid Status', 'খরচের মাস (YYYY-MM), খাত, পরিশোধের তারিখ, কর্মীর নাম ও পরিশোধিত/অপরিশোধিত অবস্থা দিয়ে ফিল্টার করুন')}
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
@@ -930,7 +1010,7 @@ export const ReportsView: React.FC = () => {
                     onChange={(e) => setExpUseTopDateRange(e.target.checked)}
                     className="rounded border-slate-300"
                   />
-                  <span>Restrict by top Date Range ({dateRange})</span>
+                  <span>{bi('Restrict by top Date Range', 'উপরের সময়কাল দিয়ে সীমিত করুন')} ({getDateRangeLabel(dateRange)})</span>
                 </label>
                 {(expCategoryFilter !== 'all' ||
                   expMonthFilter ||
@@ -951,7 +1031,7 @@ export const ReportsView: React.FC = () => {
                     className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-50 text-rose-700 border border-rose-200 font-semibold cursor-pointer"
                   >
                     <RotateCcw className="w-3 h-3" />
-                    <span>Reset</span>
+                    <span>{bi('Reset', 'রিসেট')}</span>
                   </button>
                 )}
               </div>
@@ -959,22 +1039,22 @@ export const ReportsView: React.FC = () => {
 
             <div className="grid grid-cols-1 sm:grid-cols-2 min-[1200px]:grid-cols-5 gap-2">
               <select
-                aria-label="Report Expense Category Filter"
+                aria-label={bi('Report Expense Category Filter', 'রিপোর্ট খরচের খাত ফিল্টার')}
                 value={expCategoryFilter}
                 onChange={(e) => setExpCategoryFilter(e.target.value)}
                 className="px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white"
               >
-                <option value="all">All Categories</option>
+                <option value="all">{bi('All Categories', 'সকল খাত')}</option>
                 {expenseReportCategories.map(cat => (
                   <option key={cat} value={cat}>
-                    {cat}
+                    {translateExpenseCategoryLabel(cat, lang)}
                   </option>
                 ))}
               </select>
 
               <input
                 type="month"
-                aria-label="Report Expense Month Filter"
+                aria-label={bi('Report Expense Month Filter', 'রিপোর্ট খরচের মাস ফিল্টার')}
                 value={expMonthFilter}
                 onChange={(e) => setExpMonthFilter(e.target.value)}
                 placeholder="YYYY-MM"
@@ -983,19 +1063,19 @@ export const ReportsView: React.FC = () => {
 
               <input
                 type="date"
-                aria-label="Report Payment Date Filter"
+                aria-label={bi('Report Payment Date Filter', 'রিপোর্ট পরিশোধের তারিখ ফিল্টার')}
                 value={expPaymentDateFilter}
                 onChange={(e) => setExpPaymentDateFilter(e.target.value)}
                 className="px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white font-mono"
               />
 
               <select
-                aria-label="Report Staff Name Filter"
+                aria-label={bi('Report Staff Name Filter', 'রিপোর্ট কর্মীর নাম ফিল্টার')}
                 value={expStaffFilter}
                 onChange={(e) => setExpStaffFilter(e.target.value)}
                 className="px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white"
               >
-                <option value="all">All Staff</option>
+                <option value="all">{bi('All Staff', 'সকল কর্মী')}</option>
                 {expenseReportStaffList.map(staff => (
                   <option key={staff} value={staff}>
                     {staff}
@@ -1004,33 +1084,33 @@ export const ReportsView: React.FC = () => {
               </select>
 
               <select
-                aria-label="Report Payment Status Filter"
+                aria-label={bi('Report Payment Status Filter', 'রিপোর্ট পরিশোধের অবস্থা ফিল্টার')}
                 value={expStatusFilter}
                 onChange={(e) => setExpStatusFilter(e.target.value as 'all' | 'paid' | 'unpaid')}
                 className="px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white"
               >
-                <option value="all">All Status (Paid &amp; Unpaid)</option>
-                <option value="paid">Paid Only</option>
-                <option value="unpaid">Unpaid Only</option>
+                <option value="all">{bi('All Status (Paid & Unpaid)', 'সব অবস্থা (পরিশোধিত ও অপরিশোধিত)')}</option>
+                <option value="paid">{bi('Paid Only', 'শুধু পরিশোধিত')}</option>
+                <option value="unpaid">{bi('Unpaid Only', 'শুধু অপরিশোধিত')}</option>
               </select>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1">
               <div className="p-2.5 rounded-lg bg-emerald-50 border border-emerald-200 flex items-center justify-between">
-                <span className="font-semibold text-emerald-800">Paid Expenses</span>
+                <span className="font-semibold text-emerald-800">{bi('Paid Expenses', 'পরিশোধিত খরচ')}</span>
                 <span className="font-mono-num font-bold text-emerald-900">
                   {formatCurrency(detailedReportPaidTotal, lang)}
                 </span>
               </div>
               <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-200 flex items-center justify-between">
-                <span className="font-semibold text-amber-800">Unpaid / Pending Bills</span>
+                <span className="font-semibold text-amber-800">{bi('Unpaid / Pending Bills', 'অপরিশোধিত / বকেয়া বিল')}</span>
                 <span className="font-mono-num font-bold text-amber-900">
                   {formatCurrency(detailedReportUnpaidTotal, lang)}
                 </span>
               </div>
               <div className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 flex items-center justify-between">
                 <span className="font-semibold text-rose-800">
-                  Total ({detailedReportExpenses.length} entries)
+                  {bi('Total', 'মোট')} ({formatNum(detailedReportExpenses.length)} {bi('entries', 'টি এন্ট্রি')})
                 </span>
                 <span className="font-mono-num font-bold text-rose-900">
                   {formatCurrency(detailedReportTotal, lang)}
@@ -1043,10 +1123,10 @@ export const ReportsView: React.FC = () => {
           <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
             <div className="px-4 py-3 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
               <span className="text-xs font-bold text-slate-900">
-                Month-wise Expense Report
+                {bi('Month-wise Expense Report', 'মাসভিত্তিক খরচের রিপোর্ট')}
               </span>
               <span className="text-[11px] text-slate-500">
-                Click any month row to filter by that billing month
+                {bi('Click any month row to filter by that billing month', 'নির্দিষ্ট বিলিং মাসে ফিল্টার করতে মাসের সারিতে ক্লিক করুন')}
               </span>
             </div>
             <div className="md:hidden divide-y divide-slate-100">
@@ -1062,7 +1142,9 @@ export const ReportsView: React.FC = () => {
                   <div className="flex items-center justify-between gap-2">
                     <div>
                       <div className="font-bold text-slate-900">{row.label}</div>
-                      <div className="text-[10px] font-mono text-slate-500">{row.month} · {toBnNumber(row.count, lang)} entries</div>
+                      <div className="text-[10px] font-mono text-slate-500">
+                        {row.month} · {toBnNumber(row.count, lang)} {bi('entries', 'টি এন্ট্রি')}
+                      </div>
                     </div>
                     <div className="font-mono-num font-bold text-rose-700 text-sm">
                       {formatCurrency(row.total, lang)}
@@ -1070,15 +1152,15 @@ export const ReportsView: React.FC = () => {
                   </div>
                   <div className="grid grid-cols-3 gap-2 p-2 rounded-lg bg-slate-50 border border-slate-100 text-[10px]">
                     <div>
-                      <span className="text-slate-500 block">Salary</span>
+                      <span className="text-slate-500 block">{bi('Salary', 'বেতন')}</span>
                       <span className="font-mono-num font-semibold text-slate-800">{formatCurrency(row.salaryTotal, lang)}</span>
                     </div>
                     <div>
-                      <span className="text-slate-500 block">Paid</span>
+                      <span className="text-slate-500 block">{bi('Paid', 'পরিশোধিত')}</span>
                       <span className="font-mono-num font-semibold text-emerald-700">{formatCurrency(row.paidTotal, lang)}</span>
                     </div>
                     <div className="text-right">
-                      <span className="text-slate-500 block">Unpaid</span>
+                      <span className="text-slate-500 block">{bi('Unpaid', 'অপরিশোধিত')}</span>
                       <span className="font-mono-num font-semibold text-amber-700">{formatCurrency(row.unpaidTotal, lang)}</span>
                     </div>
                   </div>
@@ -1086,7 +1168,7 @@ export const ReportsView: React.FC = () => {
               ))}
               {monthlyExpenseReport.length === 0 && (
                 <div className="py-10 text-center text-slate-400 text-xs">
-                  {'No expenses match the selected filters.'}
+                  {bi('No expenses match the selected filters.', 'নির্বাচিত ফিল্টারে কোনো খরচ পাওয়া যায়নি।')}
                 </div>
               )}
             </div>
@@ -1094,14 +1176,14 @@ export const ReportsView: React.FC = () => {
               <table className="w-full text-left text-xs">
                 <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
                   <tr>
-                    <th className="px-4 py-3 font-semibold">{'Expense Month'}</th>
-                    <th className="px-4 py-3 font-semibold text-center">{'Entries'}</th>
-                    <th className="px-4 py-3 font-semibold text-right">{'Staff Salary'}</th>
-                    <th className="px-4 py-3 font-semibold text-right">{'Rent & Utilities'}</th>
-                    <th className="px-4 py-3 font-semibold text-right">{'Other'}</th>
-                    <th className="px-4 py-3 font-semibold text-right">{'Paid'}</th>
-                    <th className="px-4 py-3 font-semibold text-right">{'Unpaid'}</th>
-                    <th className="px-4 py-3 font-semibold text-right">{'Month Total'}</th>
+                    <th className="px-4 py-3 font-semibold">{bi('Expense Month', 'খরচের মাস')}</th>
+                    <th className="px-4 py-3 font-semibold text-center">{bi('Entries', 'এন্ট্রি')}</th>
+                    <th className="px-4 py-3 font-semibold text-right">{bi('Staff Salary', 'কর্মী বেতন')}</th>
+                    <th className="px-4 py-3 font-semibold text-right">{bi('Rent & Utilities', 'ভাড়া ও ইউটিলিটি')}</th>
+                    <th className="px-4 py-3 font-semibold text-right">{bi('Other', 'অন্যান্য')}</th>
+                    <th className="px-4 py-3 font-semibold text-right">{bi('Paid', 'পরিশোধিত')}</th>
+                    <th className="px-4 py-3 font-semibold text-right">{bi('Unpaid', 'অপরিশোধিত')}</th>
+                    <th className="px-4 py-3 font-semibold text-right">{bi('Month Total', 'মাসের মোট')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -1145,7 +1227,7 @@ export const ReportsView: React.FC = () => {
                   {monthlyExpenseReport.length === 0 && (
                     <tr>
                       <td colSpan={8} className="py-10 text-center text-slate-400 text-xs">
-                        {'No expenses match the selected filters.'}
+                        {bi('No expenses match the selected filters.', 'নির্বাচিত ফিল্টারে কোনো খরচ পাওয়া যায়নি।')}
                       </td>
                     </tr>
                   )}
@@ -1157,7 +1239,7 @@ export const ReportsView: React.FC = () => {
           {/* Category Breakdown Table */}
           <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
             <div className="px-4 py-3 border-b border-slate-200 bg-slate-50 font-bold text-xs text-slate-900">
-              Category-wise Breakdown {expMonthFilter ? `— ${formatExpenseMonthLabel(expMonthFilter)} (${expMonthFilter})` : ''}
+              {bi('Category-wise Breakdown', 'খাতভিত্তিক বিশ্লেষণ')} {expMonthFilter ? `— ${formatExpenseMonthLabel(expMonthFilter, false, lang)} (${expMonthFilter})` : ''}
             </div>
             <div className="md:hidden divide-y divide-slate-100">
               {detailedReportCategoryMap.map(([cat, stats], idx) => {
@@ -1165,19 +1247,19 @@ export const ReportsView: React.FC = () => {
                 return (
                   <div key={`mob-cat-${idx}`} className="p-3.5 space-y-1.5 text-xs">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-bold text-slate-900">{cat}</span>
+                      <span className="font-bold text-slate-900">{translateExpenseCategoryLabel(cat, lang)}</span>
                       <span className="font-mono-num font-bold text-rose-700">{formatCurrency(stats.total, lang)} ({toBnNumber(pct, lang)}%)</span>
                     </div>
                     <div className="flex items-center justify-between text-[11px] text-slate-600">
-                      <span className="text-emerald-700 font-semibold">Paid: {formatCurrency(stats.paid, lang)}</span>
-                      <span className="text-amber-700 font-semibold">Unpaid: {formatCurrency(stats.unpaid, lang)}</span>
+                      <span className="text-emerald-700 font-semibold">{bi('Paid:', 'পরিশোধ:')} {formatCurrency(stats.paid, lang)}</span>
+                      <span className="text-amber-700 font-semibold">{bi('Unpaid:', 'অপরিশোধিত:')} {formatCurrency(stats.unpaid, lang)}</span>
                     </div>
                   </div>
                 );
               })}
               {detailedReportCategoryMap.length === 0 && (
                 <div className="py-10 text-center text-slate-400 text-xs">
-                  {'No expenses in selected filters.'}
+                  {bi('No expenses in selected filters.', 'নির্বাচিত ফিল্টারে কোনো খরচ নেই।')}
                 </div>
               )}
             </div>
@@ -1185,11 +1267,11 @@ export const ReportsView: React.FC = () => {
               <table className="w-full text-left text-xs">
                 <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
                   <tr>
-                    <th className="px-4 py-3 font-semibold">{'Category'}</th>
-                    <th className="px-4 py-3 font-semibold text-right">{'Paid'}</th>
-                    <th className="px-4 py-3 font-semibold text-right">{'Unpaid'}</th>
-                    <th className="px-4 py-3 font-semibold text-right">{'Total Spent'}</th>
-                    <th className="px-4 py-3 font-semibold text-right">{'Percentage'}</th>
+                    <th className="px-4 py-3 font-semibold">{bi('Category', 'খাত')}</th>
+                    <th className="px-4 py-3 font-semibold text-right">{bi('Paid', 'পরিশোধিত')}</th>
+                    <th className="px-4 py-3 font-semibold text-right">{bi('Unpaid', 'অপরিশোধিত')}</th>
+                    <th className="px-4 py-3 font-semibold text-right">{bi('Total Spent', 'মোট খরচ')}</th>
+                    <th className="px-4 py-3 font-semibold text-right">{bi('Percentage', 'শতকরা হার')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -1197,7 +1279,7 @@ export const ReportsView: React.FC = () => {
                     const pct = detailedReportTotal > 0 ? Math.round((stats.total / detailedReportTotal) * 100) : 0;
                     return (
                       <tr key={idx} className="hover:bg-slate-50/80 transition-colors">
-                        <td className="px-4 py-3 font-semibold text-slate-900">{cat}</td>
+                        <td className="px-4 py-3 font-semibold text-slate-900">{translateExpenseCategoryLabel(cat, lang)}</td>
                         <td className="px-4 py-3 text-right font-mono-num text-emerald-700 font-semibold">
                           {formatCurrency(stats.paid, lang)}
                         </td>
@@ -1216,7 +1298,7 @@ export const ReportsView: React.FC = () => {
                   {detailedReportCategoryMap.length === 0 && (
                     <tr>
                       <td colSpan={5} className="py-10 text-center text-slate-400 text-xs">
-                        {'No expenses in selected filters.'}
+                        {bi('No expenses in selected filters.', 'নির্বাচিত ফিল্টারে কোনো খরচ নেই।')}
                       </td>
                     </tr>
                   )}
@@ -1228,7 +1310,7 @@ export const ReportsView: React.FC = () => {
           {/* Filtered Detailed Expense Ledger */}
           <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
             <div className="px-4 py-3 border-b border-slate-200 bg-slate-50 font-bold text-xs text-slate-900">
-              Detailed Expense Entries ({detailedReportExpenses.length})
+              {bi('Detailed Expense Entries', 'বিস্তারিত খরচের এন্ট্রিসমূহ')} ({formatNum(detailedReportExpenses.length)})
             </div>
             <div className="md:hidden divide-y divide-slate-100">
               {detailedReportExpenses.map(exp => {
@@ -1240,9 +1322,9 @@ export const ReportsView: React.FC = () => {
                   <div key={`mob-exp-${exp.id}`} className="p-3.5 space-y-1.5 text-xs">
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
-                        <div className="font-bold text-slate-900 truncate">{exp.category}</div>
+                        <div className="font-bold text-slate-900 truncate">{translateExpenseCategoryLabel(exp.category, lang)}</div>
                         <div className="text-[11px] text-slate-500">
-                          {formatExpenseMonthLabel(effMonth, true)} ({effMonth}) · {effDate ? formatDate(effDate, lang) : 'Pending'}
+                          {formatExpenseMonthLabel(effMonth, true, lang)} ({effMonth}) · {effDate ? formatDate(effDate, lang) : bi('Pending', 'বকেয়া')}
                         </div>
                         {(staff || exp.paidTo) && (
                           <div className="text-[11px] text-slate-600 truncate">{staff || exp.paidTo}</div>
@@ -1257,7 +1339,7 @@ export const ReportsView: React.FC = () => {
                               : 'bg-amber-50 text-amber-800 border border-amber-300'
                           }`}
                         >
-                          {effStatus === 'paid' ? 'Paid' : 'Unpaid'}
+                          {statusLabel(effStatus)}
                         </span>
                       </div>
                     </div>
@@ -1266,7 +1348,7 @@ export const ReportsView: React.FC = () => {
               })}
               {detailedReportExpenses.length === 0 && (
                 <div className="py-10 text-center text-slate-400 text-xs">
-                  No detailed expense entries match the selected filters.
+                  {bi('No detailed expense entries match the selected filters.', 'নির্বাচিত ফিল্টারে বিস্তারিত কোনো খরচের এন্ট্রি পাওয়া যায়নি।')}
                 </div>
               )}
             </div>
@@ -1274,12 +1356,12 @@ export const ReportsView: React.FC = () => {
               <table className="w-full text-left text-xs">
                 <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
                   <tr>
-                    <th className="px-4 py-2.5 font-semibold">Expense Month</th>
-                    <th className="px-4 py-2.5 font-semibold">Payment Date</th>
-                    <th className="px-4 py-2.5 font-semibold">Category</th>
-                    <th className="px-4 py-2.5 font-semibold">Staff / Paid To</th>
-                    <th className="px-4 py-2.5 font-semibold">Status</th>
-                    <th className="px-4 py-2.5 font-semibold text-right">Amount</th>
+                    <th className="px-4 py-2.5 font-semibold">{bi('Expense Month', 'খরচের মাস')}</th>
+                    <th className="px-4 py-2.5 font-semibold">{bi('Payment Date', 'পরিশোধের তারিখ')}</th>
+                    <th className="px-4 py-2.5 font-semibold">{bi('Category', 'খাত')}</th>
+                    <th className="px-4 py-2.5 font-semibold">{bi('Staff / Paid To', 'কর্মী / প্রাপক')}</th>
+                    <th className="px-4 py-2.5 font-semibold">{bi('Status', 'অবস্থা')}</th>
+                    <th className="px-4 py-2.5 font-semibold text-right">{bi('Amount', 'পরিমাণ')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -1291,24 +1373,24 @@ export const ReportsView: React.FC = () => {
                     return (
                       <tr key={exp.id} className="hover:bg-slate-50/80">
                         <td className="px-4 py-2.5 whitespace-nowrap">
-                          <span className="font-semibold text-slate-900">{formatExpenseMonthLabel(effMonth, true)}</span>{' '}
+                          <span className="font-semibold text-slate-900">{formatExpenseMonthLabel(effMonth, true, lang)}</span>{' '}
                           <span className="text-[10px] font-mono text-slate-500">({effMonth})</span>
                         </td>
                         <td className="px-4 py-2.5 text-slate-600 whitespace-nowrap">
-                          {effDate ? formatDate(effDate, lang) : 'Pending'}
+                          {effDate ? formatDate(effDate, lang) : bi('Pending', 'বকেয়া')}
                         </td>
-                        <td className="px-4 py-2.5 font-semibold text-slate-900">{exp.category}</td>
+                        <td className="px-4 py-2.5 font-semibold text-slate-900">{translateExpenseCategoryLabel(exp.category, lang)}</td>
                         <td className="px-4 py-2.5 text-slate-700">{staff || exp.paidTo || '—'}</td>
                         <td className="px-4 py-2.5 whitespace-nowrap">
                           {effStatus === 'paid' ? (
                             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 font-semibold text-[11px]">
                               <CheckCircle2 className="w-3 h-3" />
-                              <span>Paid</span>
+                              <span>{statusLabel('paid')}</span>
                             </span>
                           ) : (
                             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-300 font-semibold text-[11px]">
                               <Clock className="w-3 h-3" />
-                              <span>Unpaid</span>
+                              <span>{statusLabel('unpaid')}</span>
                             </span>
                           )}
                         </td>
@@ -1321,7 +1403,7 @@ export const ReportsView: React.FC = () => {
                   {detailedReportExpenses.length === 0 && (
                     <tr>
                       <td colSpan={6} className="py-10 text-center text-slate-400 text-xs">
-                        No detailed expense entries match the selected filters.
+                        {bi('No detailed expense entries match the selected filters.', 'নির্বাচিত ফিল্টারে বিস্তারিত কোনো খরচের এন্ট্রি পাওয়া যায়নি।')}
                       </td>
                     </tr>
                   )}
@@ -1336,7 +1418,7 @@ export const ReportsView: React.FC = () => {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs space-y-3">
             <div className="flex justify-between items-center pb-2 border-b">
-              <span className="font-bold text-slate-900 text-xs">{'Customer Due'}</span>
+              <span className="font-bold text-slate-900 text-xs">{bi('Customer Due', 'গ্রাহকের বাকি')}</span>
               <span className="font-bold font-mono-num text-amber-800 text-sm">{formatCurrency(totalCustomerDue, lang)}</span>
             </div>
             <div className="divide-y max-h-60 overflow-y-auto text-xs">
@@ -1348,7 +1430,7 @@ export const ReportsView: React.FC = () => {
               ))}
               {customers.filter(c => c.currentDue > 0).length === 0 && (
                 <div className="py-8 text-center text-slate-400 text-xs">
-                  {'No outstanding customer dues.'}
+                  {bi('No outstanding customer dues.', 'গ্রাহকদের কোনো বকেয়া নেই।')}
                 </div>
               )}
             </div>
@@ -1356,7 +1438,7 @@ export const ReportsView: React.FC = () => {
 
           <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs space-y-3">
             <div className="flex justify-between items-center pb-2 border-b">
-              <span className="font-bold text-slate-900 text-xs">{'Supplier Due'}</span>
+              <span className="font-bold text-slate-900 text-xs">{bi('Supplier Due', 'সরবরাহকারীর পাওনা')}</span>
               <span className="font-bold font-mono-num text-rose-800 text-sm">{formatCurrency(totalSupplierDue, lang)}</span>
             </div>
             <div className="divide-y max-h-60 overflow-y-auto text-xs">
@@ -1368,7 +1450,7 @@ export const ReportsView: React.FC = () => {
               ))}
               {suppliers.filter(s => s.currentDue > 0).length === 0 && (
                 <div className="py-8 text-center text-slate-400 text-xs">
-                  {'No outstanding supplier dues.'}
+                  {bi('No outstanding supplier dues.', 'সরবরাহকারীদের কোনো বকেয়া পাওনা নেই।')}
                 </div>
               )}
             </div>
@@ -1383,8 +1465,8 @@ export const ReportsView: React.FC = () => {
             {/* Size Breakdown */}
             <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs space-y-3">
               <h3 className="text-xs font-bold text-slate-900 border-b pb-2 flex items-center justify-between">
-                <span>Top Selling Clothing Sizes</span>
-                <span className="text-[11px] text-slate-500 font-normal">By volume (pcs)</span>
+                <span>{bi('Top Selling Clothing Sizes', 'সর্বাধিক বিক্রীত সাইজসমূহ')}</span>
+                <span className="text-[11px] text-slate-500 font-normal">{bi('By volume (pcs)', 'পরিমাণ অনুযায়ী (টি)')}</span>
               </h3>
 
               <div className="space-y-2">
@@ -1396,9 +1478,9 @@ export const ReportsView: React.FC = () => {
                     return (
                       <div key={size} className="space-y-1 text-xs">
                         <div className="flex justify-between items-center font-mono">
-                          <span className="font-bold text-slate-900">Size: {size}</span>
+                          <span className="font-bold text-slate-900">{bi('Size:', 'সাইজ:')} {size}</span>
                           <span className="font-semibold text-slate-700">
-                            {stat.qty} pcs ({pct}%) · {formatCurrency(stat.revenue, lang)}
+                            {formatNum(stat.qty)} {bi('pcs', 'টি')} ({formatNum(pct)}%) · {formatCurrency(stat.revenue, lang)}
                           </span>
                         </div>
                         <div className="w-full bg-slate-100 rounded-full h-2 overflow-hidden">
@@ -1412,7 +1494,7 @@ export const ReportsView: React.FC = () => {
                   })
                 ) : (
                   <div className="text-slate-400 text-xs py-6 text-center">
-                    No variant sales recorded yet in selected period.
+                    {bi('No variant sales recorded yet in selected period.', 'নির্বাচিত সময়ে কোনো ভ্যারিয়েন্ট বিক্রয় রেকর্ড হয়নি।')}
                   </div>
                 )}
               </div>
@@ -1421,8 +1503,8 @@ export const ReportsView: React.FC = () => {
             {/* Color Breakdown */}
             <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs space-y-3">
               <h3 className="text-xs font-bold text-slate-900 border-b pb-2 flex items-center justify-between">
-                <span>Top Selling Apparel Colors</span>
-                <span className="text-[11px] text-slate-500 font-normal">By volume (pcs)</span>
+                <span>{bi('Top Selling Apparel Colors', 'সর্বাধিক বিক্রীত রঙসমূহ')}</span>
+                <span className="text-[11px] text-slate-500 font-normal">{bi('By volume (pcs)', 'পরিমাণ অনুযায়ী (টি)')}</span>
               </h3>
 
               <div className="space-y-2">
@@ -1436,7 +1518,7 @@ export const ReportsView: React.FC = () => {
                         <div className="flex justify-between items-center">
                           <span className="font-bold text-slate-900">{color}</span>
                           <span className="font-semibold text-slate-700 font-mono">
-                            {stat.qty} pcs ({pct}%) · {formatCurrency(stat.revenue, lang)}
+                            {formatNum(stat.qty)} {bi('pcs', 'টি')} ({formatNum(pct)}%) · {formatCurrency(stat.revenue, lang)}
                           </span>
                         </div>
                         <div className="w-full bg-slate-100 rounded-full h-2 overflow-hidden">
@@ -1450,7 +1532,7 @@ export const ReportsView: React.FC = () => {
                   })
                 ) : (
                   <div className="text-slate-400 text-xs py-6 text-center">
-                    No variant sales recorded yet in selected period.
+                    {bi('No variant sales recorded yet in selected period.', 'নির্বাচিত সময়ে কোনো ভ্যারিয়েন্ট বিক্রয় রেকর্ড হয়নি।')}
                   </div>
                 )}
               </div>
@@ -1460,7 +1542,7 @@ export const ReportsView: React.FC = () => {
           {/* Top Selling Variants Table */}
           <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-xs">
             <div className="p-3 border-b border-slate-200 bg-slate-50 font-bold text-xs text-slate-900">
-              Detailed Variant Sales &amp; Profit Report
+              {bi('Detailed Variant Sales & Profit Report', 'বিস্তারিত ভ্যারিয়েন্ট বিক্রয় ও মুনাফা রিপোর্ট')}
             </div>
             <div className="md:hidden divide-y divide-slate-100">
               {variantSalesList.map((v, i) => (
@@ -1468,17 +1550,17 @@ export const ReportsView: React.FC = () => {
                   <div className="min-w-0">
                     <div className="font-bold text-slate-900 truncate">{v.name}</div>
                     <div className="text-[11px] font-mono text-purple-700 truncate">{v.variantDetails}</div>
-                    <div className="text-[10px] font-mono text-slate-500">{v.sku} · {v.qty} pcs</div>
+                    <div className="text-[10px] font-mono text-slate-500">{v.sku} · {formatNum(v.qty)} {bi('pcs', 'টি')}</div>
                   </div>
                   <div className="text-right shrink-0">
                     <div className="font-mono-num font-bold text-slate-900">{formatCurrency(v.revenue, lang)}</div>
-                    <div className="text-[11px] font-mono-num font-bold text-emerald-700">Net: {formatCurrency(v.profit, lang)}</div>
+                    <div className="text-[11px] font-mono-num font-bold text-emerald-700">{bi('Net:', 'নিট:')} {formatCurrency(v.profit, lang)}</div>
                   </div>
                 </div>
               ))}
               {variantSalesList.length === 0 && (
                 <div className="py-8 text-center text-xs text-slate-400">
-                  No apparel variant sales found for this period.
+                  {bi('No apparel variant sales found for this period.', 'এই সময়কালে কোনো পোশাক ভ্যারিয়েন্ট বিক্রয় পাওয়া যায়নি।')}
                 </div>
               )}
             </div>
@@ -1486,12 +1568,12 @@ export const ReportsView: React.FC = () => {
               <table className="w-full text-left text-xs border-collapse">
                 <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
                   <tr>
-                    <th className="py-2.5 px-3">Product Name</th>
-                    <th className="py-2.5 px-3">Variant (Color / Size)</th>
+                    <th className="py-2.5 px-3">{bi('Product Name', 'পণ্যের নাম')}</th>
+                    <th className="py-2.5 px-3">{bi('Variant (Color / Size)', 'ভ্যারিয়েন্ট (রঙ / সাইজ)')}</th>
                     <th className="py-2.5 px-3">SKU</th>
-                    <th className="py-2.5 px-3 text-center">Units Sold</th>
-                    <th className="py-2.5 px-3 text-right">Revenue</th>
-                    <th className="py-2.5 px-3 text-right">Net Profit</th>
+                    <th className="py-2.5 px-3 text-center">{bi('Units Sold', 'বিক্রীত ইউনিট')}</th>
+                    <th className="py-2.5 px-3 text-right">{bi('Revenue', 'মোট আয়')}</th>
+                    <th className="py-2.5 px-3 text-right">{bi('Net Profit', 'নিট মুনাফা')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -1500,7 +1582,7 @@ export const ReportsView: React.FC = () => {
                       <td className="py-2 px-3 font-semibold text-slate-900">{v.name}</td>
                       <td className="py-2 px-3 font-mono text-purple-700">{v.variantDetails}</td>
                       <td className="py-2 px-3 font-mono text-slate-500">{v.sku}</td>
-                      <td className="py-2 px-3 text-center font-bold font-mono">{v.qty} pcs</td>
+                      <td className="py-2 px-3 text-center font-bold font-mono">{formatNum(v.qty)} {bi('pcs', 'টি')}</td>
                       <td className="py-2 px-3 text-right font-mono-num font-bold text-slate-900">
                         {formatCurrency(v.revenue, lang)}
                       </td>
@@ -1512,7 +1594,7 @@ export const ReportsView: React.FC = () => {
                   {variantSalesList.length === 0 && (
                     <tr>
                       <td colSpan={6} className="py-8 text-center text-xs text-slate-400">
-                        No apparel variant sales found for this period.
+                        {bi('No apparel variant sales found for this period.', 'এই সময়কালে কোনো পোশাক ভ্যারিয়েন্ট বিক্রয় পাওয়া যায়নি।')}
                       </td>
                     </tr>
                   )}
@@ -1530,10 +1612,13 @@ export const ReportsView: React.FC = () => {
             <div>
               <h3 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
                 <ShieldAlert className="w-4 h-4 text-rose-600" />
-                <span>Below Minimum Safe Price Sales Audit</span>
+                <span>{bi('Below Minimum Safe Price Sales Audit', 'সর্বনিম্ন নিরাপদ মূল্যের নিচে বিক্রয় অডিট')}</span>
               </h3>
               <p className="text-[11px] text-slate-500 mt-0.5">
-                Immutable log of POS sales authorized below product minimum safe price with Admin approval, reason, and variance.
+                {bi(
+                  'Immutable log of POS sales authorized below product minimum safe price with Admin approval, reason, and variance.',
+                  'অ্যাডমিন অনুমোদন, কারণ ও মূল্যের পার্থক্যসহ সর্বনিম্ন নিরাপদ মূল্যের নিচে অনুমোদিত POS বিক্রয়ের অপরিবর্তনীয় লগ।'
+                )}
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -1543,12 +1628,12 @@ export const ReportsView: React.FC = () => {
                   type="text"
                   value={belowFloorSearch}
                   onChange={e => setBelowFloorSearch(e.target.value)}
-                  placeholder="Search invoice, product, approver..."
+                  placeholder={bi('Search invoice, product, approver...', 'চালান, পণ্য, অনুমোদনকারী খুঁজুন...')}
                   className="pl-8 pr-3 py-1.5 border border-slate-200 rounded-lg bg-slate-50/70"
                 />
               </div>
               <div className="px-3 py-1.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-900 font-semibold">
-                Total Floor Variance:{' '}
+                {bi('Total Floor Variance:', 'মোট মূল্যের পার্থক্য:')}{' '}
                 <span className="font-mono-num font-bold text-rose-700">
                   {formatCurrency(belowFloorTotalLoss, lang)}
                 </span>
@@ -1565,7 +1650,7 @@ export const ReportsView: React.FC = () => {
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
                         <div className="font-mono font-bold text-[#0B2A6B]">{rec.invoiceNumber}</div>
-                        <div className="font-bold text-slate-900 truncate">{rec.productName} (×{rec.quantity})</div>
+                        <div className="font-bold text-slate-900 truncate">{rec.productName} (×{formatNum(rec.quantity)})</div>
                         <div className="text-[11px] text-slate-500">{formatDate(rec.approvedAt || rec.createdAt, lang)}</div>
                       </div>
                       <div className="text-right shrink-0">
@@ -1576,10 +1661,10 @@ export const ReportsView: React.FC = () => {
                       </div>
                     </div>
                     <div className="text-[11px] text-slate-700 bg-rose-50/60 border border-rose-100 rounded-lg p-2">
-                      <div><span className="font-semibold">Reason:</span> {rec.reasonForApproval}</div>
+                      <div><span className="font-semibold">{bi('Reason:', 'কারণ:')}</span> {rec.reasonForApproval}</div>
                       <div className="text-slate-500 mt-0.5">
-                        Approved by <strong className="text-slate-700">{rec.approvedByName}</strong> ({rec.approvedByRole})
-                        {rec.requestedByName ? ` · Req: ${rec.requestedByName}` : ''}
+                        {bi('Approved by', 'অনুমোদনকারী')} <strong className="text-slate-700">{rec.approvedByName}</strong> ({rec.approvedByRole})
+                        {rec.requestedByName ? ` · ${bi('Req:', 'অনুরোধকারী:')} ${rec.requestedByName}` : ''}
                       </div>
                     </div>
                   </div>
@@ -1587,7 +1672,7 @@ export const ReportsView: React.FC = () => {
               })}
               {filteredBelowFloorApprovals.length === 0 && (
                 <div className="py-12 text-center text-slate-400 text-xs">
-                  No below-floor sales approvals recorded in selected range.
+                  {bi('No below-floor sales approvals recorded in selected range.', 'নির্বাচিত সময়কালে সর্বনিম্ন মূল্যের নিচে কোনো বিক্রয় অনুমোদন রেকর্ড নেই।')}
                 </div>
               )}
             </div>
@@ -1595,16 +1680,16 @@ export const ReportsView: React.FC = () => {
               <table className="w-full text-left text-xs min-w-[960px]">
                 <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
                   <tr>
-                    <th className="px-3.5 py-3 font-semibold">Invoice No</th>
-                    <th className="px-3.5 py-3 font-semibold">Product Name</th>
-                    <th className="px-3.5 py-3 font-semibold text-center">Qty</th>
-                    <th className="px-3.5 py-3 font-semibold text-right">Min Safe Price</th>
-                    <th className="px-3.5 py-3 font-semibold text-right">Actual Price</th>
-                    <th className="px-3.5 py-3 font-semibold text-right">Variance / Loss</th>
-                    <th className="px-3.5 py-3 font-semibold">Reason for Approval</th>
-                    <th className="px-3.5 py-3 font-semibold">Approved By</th>
-                    <th className="px-3.5 py-3 font-semibold">Requested By</th>
-                    <th className="px-3.5 py-3 font-semibold">Approved At</th>
+                    <th className="px-3.5 py-3 font-semibold">{bi('Invoice No', 'চালান নং')}</th>
+                    <th className="px-3.5 py-3 font-semibold">{bi('Product Name', 'পণ্যের নাম')}</th>
+                    <th className="px-3.5 py-3 font-semibold text-center">{bi('Qty', 'পরিমাণ')}</th>
+                    <th className="px-3.5 py-3 font-semibold text-right">{bi('Min Safe Price', 'সর্বনিম্ন নিরাপদ মূল্য')}</th>
+                    <th className="px-3.5 py-3 font-semibold text-right">{bi('Actual Price', 'প্রকৃত মূল্য')}</th>
+                    <th className="px-3.5 py-3 font-semibold text-right">{bi('Variance / Loss', 'পার্থক্য / ক্ষতি')}</th>
+                    <th className="px-3.5 py-3 font-semibold">{bi('Reason for Approval', 'অনুমোদনের কারণ')}</th>
+                    <th className="px-3.5 py-3 font-semibold">{bi('Approved By', 'অনুমোদনকারী')}</th>
+                    <th className="px-3.5 py-3 font-semibold">{bi('Requested By', 'অনুরোধকারী')}</th>
+                    <th className="px-3.5 py-3 font-semibold">{bi('Approved At', 'অনুমোদনের সময়')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -1619,7 +1704,7 @@ export const ReportsView: React.FC = () => {
                           {rec.productName}
                         </td>
                         <td className="px-3.5 py-3 text-center font-mono-num font-bold text-slate-800">
-                          {rec.quantity}
+                          {formatNum(rec.quantity)}
                         </td>
                         <td className="px-3.5 py-3 text-right font-mono-num text-slate-600">
                           {formatCurrency(rec.originalMinSafePrice, lang)}
@@ -1651,7 +1736,7 @@ export const ReportsView: React.FC = () => {
                   {filteredBelowFloorApprovals.length === 0 && (
                     <tr>
                       <td colSpan={10} className="py-12 text-center text-slate-400 text-xs">
-                        No below-floor sales approvals recorded in selected range.
+                        {bi('No below-floor sales approvals recorded in selected range.', 'নির্বাচিত সময়কালে সর্বনিম্ন মূল্যের নিচে কোনো বিক্রয় অনুমোদন রেকর্ড নেই।')}
                       </td>
                     </tr>
                   )}

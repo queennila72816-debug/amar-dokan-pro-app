@@ -93,11 +93,17 @@ export function buildUnifiedDueReceivables(params: {
   const customerMap = new Map<string, Customer>();
   params.customers.forEach(c => customerMap.set(c.id, c));
 
-  // Track saleIds linked to installment agreements so they are never double-counted
+  // Track saleIds linked to installment agreements so they are never double-counted,
+  // and track voided/returned sales so cancelled agreements are excluded cleanly.
   const installmentLinkedSaleIds = new Set<string>();
   params.installmentAgreements.forEach(agr => {
     if (agr.saleId) installmentLinkedSaleIds.add(agr.saleId);
   });
+  const invalidSaleIds = new Set<string>(
+    params.sales
+      .filter(s => s.status === 'voided' || s.status === 'returned')
+      .map(s => s.id)
+  );
 
   const records: DueReceivableRecord[] = [];
 
@@ -150,6 +156,7 @@ export function buildUnifiedDueReceivables(params: {
 
   // 2. Installment Agreements
   params.installmentAgreements.forEach(agr => {
+    if (agr.saleId && invalidSaleIds.has(agr.saleId)) return;
     const remaining = Math.max(0, Number(agr.remainingDue || 0));
     const paid = Math.max(0, Number(agr.totalPaidAmount || 0));
     const original = Math.max(0, Number(agr.totalPurchaseAmount || 0));
@@ -350,8 +357,15 @@ export function computeDashboardDueSummary(params: {
     }
   });
 
+  const invalidSaleIds = new Set<string>(
+    params.sales
+      .filter(s => s.status === 'voided' || s.status === 'returned')
+      .map(s => s.id)
+  );
+
   // 2. Installment agreements inspected per unpaid schedule row
   params.installmentAgreements.forEach(agr => {
+    if (agr.saleId && invalidSaleIds.has(agr.saleId)) return;
     const remaining = Math.max(0, Number(agr.remainingDue || 0));
     if (remaining <= 0.009 || agr.status === 'paid') return;
 

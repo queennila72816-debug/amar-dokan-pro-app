@@ -70,8 +70,8 @@ import {
 } from '../../utils/customPosterProjectEngine';
 import { CustomPosterEditor } from './CustomPosterEditor';
 import { validateImageFile } from '../../services/catalogImageService';
-import { formatCurrency } from '../../utils/formatters';
 import { supabase } from '../../lib/supabase';
+import { useTranslation } from '../../i18n';
 
 interface ComboPosterStudioModalProps {
   offer: ComboOffer;
@@ -150,7 +150,7 @@ export const ComboPosterStudioModal: React.FC<ComboPosterStudioModalProps> = ({
   onSaveOfferPosterData,
   onOpenSettings,
 }) => {
-  const lang = settings.language || 'en';
+  const { bi, formatMoney, formatNum, formatDateTime } = useTranslation();
   const [config, setConfig] = useState<ComboPosterConfig>(() =>
     buildDefaultPosterConfig(offer, products, offer.posterConfig)
   );
@@ -303,7 +303,7 @@ export const ComboPosterStudioModal: React.FC<ComboPosterStudioModalProps> = ({
         if (!cancelled) {
           setFeedback({
             tone: 'error',
-            text: err?.message || 'Failed to render combo poster preview.',
+            text: err?.message || bi('Failed to render combo poster preview.', 'কম্বো পোস্টার প্রিভিউ রেন্ডার করতে ব্যর্থ হয়েছে।'),
           });
         }
       } finally {
@@ -315,7 +315,7 @@ export const ComboPosterStudioModal: React.FC<ComboPosterStudioModalProps> = ({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [offer, products, settings, activeBranch, config, resolvedModel.imageUrl]);
+  }, [offer, products, settings, activeBranch, config, resolvedModel.imageUrl, bi]);
 
   // Blit active Mode 1 canvas into visible preview canvas
   useEffect(() => {
@@ -378,11 +378,11 @@ export const ComboPosterStudioModal: React.FC<ComboPosterStudioModalProps> = ({
       setFeedback({
         tone: 'success',
         text: forceRegenerateFromMode1
-          ? 'Style Zone poster converted into fully editable Custom Design Studio layers.'
-          : 'Custom Design Studio ready — drag, resize, rotate, edit text, crop, or remove backgrounds.',
+          ? bi('Style Zone poster converted into fully editable Custom Design Studio layers.', 'স্টাইল জোন পোস্টারটি সম্পূর্ণ এডিটযোগ্য কাস্টম ডিজাইন স্টুডিও লেয়ারে রূপান্তরিত হয়েছে।')
+          : bi('Custom Design Studio ready — drag, resize, rotate, edit text, crop, or remove backgrounds.', 'কাস্টম ডিজাইন স্টুডিও প্রস্তুত — টেনে সরান, আকার পরিবর্তন করুন, ঘোরান, টেক্সট এডিট বা ক্রপ করুন।'),
       });
     },
-    [offer, products, settings, activeBranch, resolvedModel.imageUrl]
+    [offer, products, settings, activeBranch, resolvedModel.imageUrl, bi]
   );
 
   const handleModeSwitch = (target: 'ai_creative' | 'custom_studio') => {
@@ -423,7 +423,7 @@ export const ComboPosterStudioModal: React.FC<ComboPosterStudioModalProps> = ({
     setStudioMode('custom_studio');
     setFeedback({
       tone: 'success',
-      text: `Loaded custom reusable template "${userTpl.name}".`,
+      text: bi(`Loaded custom reusable template "${userTpl.name}".`, `কাস্টম টেমপ্লেট "${userTpl.name}" লোড হয়েছে।`),
     });
   };
 
@@ -431,7 +431,7 @@ export const ComboPosterStudioModal: React.FC<ComboPosterStudioModalProps> = ({
     if (!file) return;
     const validation = validateImageFile(file);
     if (!validation.valid) {
-      setFeedback({ tone: 'error', text: validation.error || 'Invalid image file.' });
+      setFeedback({ tone: 'error', text: validation.error || bi('Invalid image file.', 'অবৈধ ছবি ফাইল।') });
       return;
     }
     try {
@@ -445,10 +445,10 @@ export const ComboPosterStudioModal: React.FC<ComboPosterStudioModalProps> = ({
       }));
       setFeedback({
         tone: 'success',
-        text: 'Poster product image updated (original inventory image stays untouched).',
+        text: bi('Poster product image updated (original inventory image stays untouched).', 'পোস্টার পণ্যের ছবি আপডেট হয়েছে (মূল ইনভেন্টরি ছবি অপরিবর্তিত থাকবে)।'),
       });
     } catch (err: any) {
-      setFeedback({ tone: 'error', text: err?.message || 'Image upload failed.' });
+      setFeedback({ tone: 'error', text: err?.message || bi('Image upload failed.', 'ছবি আপলোড ব্যর্থ হয়েছে।') });
     }
   };
 
@@ -456,7 +456,7 @@ export const ComboPosterStudioModal: React.FC<ComboPosterStudioModalProps> = ({
     if (!file) return;
     const validation = validateImageFile(file);
     if (!validation.valid) {
-      setFeedback({ tone: 'error', text: validation.error || 'Invalid model image file.' });
+      setFeedback({ tone: 'error', text: validation.error || bi('Invalid model image file.', 'অবৈধ মডেল ছবি ফাইল।') });
       return;
     }
     try {
@@ -468,10 +468,10 @@ export const ComboPosterStudioModal: React.FC<ComboPosterStudioModalProps> = ({
       }));
       setFeedback({
         tone: 'success',
-        text: 'Custom model image uploaded cleanly for this combo poster.',
+        text: bi('Custom model image uploaded cleanly for this combo poster.', 'এই কম্বো পোস্টারের জন্য কাস্টম মডেল ছবি আপলোড হয়েছে।'),
       });
     } catch (err: any) {
-      setFeedback({ tone: 'error', text: err?.message || 'Model image upload failed.' });
+      setFeedback({ tone: 'error', text: err?.message || bi('Model image upload failed.', 'মডেল ছবি আপলোড ব্যর্থ হয়েছে।') });
     }
   };
 
@@ -512,7 +512,10 @@ export const ComboPosterStudioModal: React.FC<ComboPosterStudioModalProps> = ({
           tone: res.status === 501 || payload?.code === 'GEMINI_API_KEY_NOT_CONFIGURED' ? 'warning' : 'error',
           text:
             payload?.error ||
-            'AI Outfit Generation requires a server GEMINI_API_KEY. Use the built-in 6 Fashion Models or upload your own model image anytime.',
+            bi(
+              'AI Outfit Generation requires a server GEMINI_API_KEY. Use the built-in 6 Fashion Models or upload your own model image anytime.',
+              'AI আউটফিট তৈরির জন্য সার্ভার GEMINI_API_KEY প্রয়োজন। বিল্ট-ইন ৬টি ফ্যাশন মডেল ব্যবহার করুন বা নিজস্ব মডেল ছবি আপলোড করুন।'
+            ),
         });
         return;
       }
@@ -524,13 +527,13 @@ export const ComboPosterStudioModal: React.FC<ComboPosterStudioModalProps> = ({
         }));
         setFeedback({
           tone: 'success',
-          text: 'Gemini AI Outfit Model rendered using your combo products!',
+          text: bi('Gemini AI Outfit Model rendered using your combo products!', 'আপনার কম্বো পণ্য ব্যবহার করে Gemini AI আউটফিট মডেল তৈরি হয়েছে!'),
         });
       }
     } catch (err: any) {
       setFeedback({
         tone: 'error',
-        text: err?.message || 'Unable to reach AI Outfit Rendering endpoint.',
+        text: err?.message || bi('Unable to reach AI Outfit Rendering endpoint.', 'AI আউটফিট রেন্ডারিং সার্ভারে সংযোগ করা যায়নি।'),
       });
     } finally {
       setAiGenerating(false);
@@ -550,20 +553,23 @@ export const ComboPosterStudioModal: React.FC<ComboPosterStudioModalProps> = ({
       if (config.customDesign.layers.length === 0) {
         setFeedback({
           tone: 'warning',
-          text: 'Custom canvas has no objects yet. Add items or click "Import AI Poster".',
+          text: bi('Custom canvas has no objects yet. Add items or click "Import AI Poster".', 'কাস্টম ক্যানভাসে এখনো কোনো অবজেক্ট নেই। আইটেম যোগ করুন বা "AI পোস্টার ইমপোর্ট" ক্লিক করুন।'),
         });
         return false;
       }
       return true;
     }
     if (!rendered || rendered.canvases.length === 0) {
-      setFeedback({ tone: 'warning', text: 'Poster preview is still rendering. Please wait a second.' });
+      setFeedback({ tone: 'warning', text: bi('Poster preview is still rendering. Please wait a second.', 'পোস্টার প্রিভিউ এখনো রেন্ডার হচ্ছে। একটু অপেক্ষা করুন।') });
       return false;
     }
     if (missingImageItems.length > 0) {
       setFeedback({
         tone: 'warning',
-        text: `${missingImageItems.length} product image(s) missing (${missingImageItems.map(i => i.productName).join(', ')}). Upload missing product images before final export.`,
+        text: bi(
+          `${missingImageItems.length} product image(s) missing (${missingImageItems.map(i => i.productName).join(', ')}). Upload missing product images before final export.`,
+          `${formatNum(missingImageItems.length)}টি পণ্যের ছবি অনুপস্থিত (${missingImageItems.map(i => i.productName).join(', ')})। চূড়ান্ত এক্সপোর্টের আগে ছবি আপলোড করুন।`
+        ),
       });
       return false;
     }
@@ -591,11 +597,11 @@ export const ComboPosterStudioModal: React.FC<ComboPosterStudioModalProps> = ({
         tone: 'success',
         text:
           studioMode === 'custom_studio'
-            ? 'Editable Custom Design Studio project saved! Reopen anytime to keep editing.'
-            : 'Combo Poster saved cleanly (existing Master Image & inventory remain untouched).',
+            ? bi('Editable Custom Design Studio project saved! Reopen anytime to keep editing.', 'এডিটযোগ্য কাস্টম ডিজাইন স্টুডিও প্রজেক্ট সংরক্ষিত হয়েছে! যেকোনো সময় পুনরায় খুলতে পারবেন।')
+            : bi('Combo Poster saved cleanly (existing Master Image & inventory remain untouched).', 'কম্বো পোস্টার সংরক্ষিত হয়েছে (মূল মাস্টার ছবি ও ইনভেন্টরি অপরিবর্তিত)।'),
       });
     } catch (err: any) {
-      setFeedback({ tone: 'error', text: err?.message || 'Failed to save poster configuration.' });
+      setFeedback({ tone: 'error', text: err?.message || bi('Failed to save poster configuration.', 'পোস্টার কনফিগারেশন সংরক্ষণ করতে ব্যর্থ হয়েছে।') });
     } finally {
       setSavingAction(null);
     }
@@ -626,7 +632,7 @@ export const ComboPosterStudioModal: React.FC<ComboPosterStudioModalProps> = ({
       setMasterConfirmPending(null);
       setFeedback({ tone: 'success', text: label });
     } catch (err: any) {
-      setFeedback({ tone: 'error', text: err?.message || 'Failed to update Combo Master Image.' });
+      setFeedback({ tone: 'error', text: err?.message || bi('Failed to update Combo Master Image.', 'কম্বো মাস্টার ছবি আপডেট করতে ব্যর্থ হয়েছে।') });
     } finally {
       setSavingAction(null);
     }
@@ -648,7 +654,7 @@ export const ComboPosterStudioModal: React.FC<ComboPosterStudioModalProps> = ({
     if (!file) return;
     const validation = validateImageFile(file);
     if (!validation.valid) {
-      setFeedback({ tone: 'error', text: validation.error || 'Invalid image file.' });
+      setFeedback({ tone: 'error', text: validation.error || bi('Invalid image file.', 'অবৈধ ছবি ফাইল।') });
       return;
     }
     try {
@@ -656,10 +662,10 @@ export const ComboPosterStudioModal: React.FC<ComboPosterStudioModalProps> = ({
       requestMasterImageAction(
         dataUrl,
         'custom',
-        'Custom image applied as Combo Master Image.'
+        bi('Custom image applied as Combo Master Image.', 'কাস্টম ছবি কম্বো মাস্টার ছবি হিসেবে সেট করা হয়েছে।')
       );
     } catch (err: any) {
-      setFeedback({ tone: 'error', text: err?.message || 'Could not process master image file.' });
+      setFeedback({ tone: 'error', text: err?.message || bi('Could not process master image file.', 'মাস্টার ছবি ফাইল প্রক্রিয়া করা যায়নি।') });
     }
   };
 
@@ -672,7 +678,7 @@ export const ComboPosterStudioModal: React.FC<ComboPosterStudioModalProps> = ({
       'png',
       buildPosterFilename(offer.name, config.dimensionPreset)
     );
-    setFeedback({ tone: 'success', text: 'High-resolution PNG poster downloaded.' });
+    setFeedback({ tone: 'success', text: bi('High-resolution PNG poster downloaded.', 'উচ্চ রেজোলিউশনের PNG পোস্টার ডাউনলোড হয়েছে।') });
   };
 
   const handleDownloadJpg = async () => {
@@ -684,7 +690,7 @@ export const ComboPosterStudioModal: React.FC<ComboPosterStudioModalProps> = ({
       'jpeg',
       buildPosterFilename(offer.name, config.dimensionPreset)
     );
-    setFeedback({ tone: 'success', text: 'High-resolution JPG poster downloaded.' });
+    setFeedback({ tone: 'success', text: bi('High-resolution JPG poster downloaded.', 'উচ্চ রেজোলিউশনের JPG পোস্টার ডাউনলোড হয়েছে।') });
   };
 
   const handleDownloadPdf = async () => {
@@ -702,8 +708,11 @@ export const ComboPosterStudioModal: React.FC<ComboPosterStudioModalProps> = ({
       tone: 'success',
       text:
         exported.canvases.length > 1
-          ? `Multi-page PDF (${exported.canvases.length} pages) downloaded with all ${resolvedItems.length} products.`
-          : 'Print-ready PDF poster downloaded.',
+          ? bi(
+              `Multi-page PDF (${exported.canvases.length} pages) downloaded with all ${resolvedItems.length} products.`,
+              `মাল্টি-পেজ PDF (${formatNum(exported.canvases.length)} পৃষ্ঠা) সব ${formatNum(resolvedItems.length)}টি পণ্যসহ ডাউনলোড হয়েছে।`
+            )
+          : bi('Print-ready PDF poster downloaded.', 'প্রিন্ট-প্রস্তুত PDF পোস্টার ডাউনলোড হয়েছে।'),
     });
   };
 
@@ -716,10 +725,10 @@ export const ComboPosterStudioModal: React.FC<ComboPosterStudioModalProps> = ({
       config.dimensionPreset,
       exported.widthPx,
       exported.heightPx,
-      `${offer.name} — Combo Poster`
+      `${offer.name} — ${bi('Combo Poster', 'কম্বো পোস্টার')}`
     );
     if (!res.opened && !res.cancelled) {
-      setFeedback({ tone: 'error', text: res.error || 'Failed to open print dialog.' });
+      setFeedback({ tone: 'error', text: res.error || bi('Failed to open print dialog.', 'প্রিন্ট ডায়ালগ খুলতে ব্যর্থ হয়েছে।') });
     }
   };
 
@@ -739,7 +748,7 @@ export const ComboPosterStudioModal: React.FC<ComboPosterStudioModalProps> = ({
     setUserTemplates(nextList);
     setFeedback({
       tone: 'success',
-      text: `Saved "${name}" to your Reusable Template Library!`,
+      text: bi(`Saved "${name}" to your Reusable Template Library!`, `"${name}" আপনার পুনরায় ব্যবহারযোগ্য টেমপ্লেট লাইব্রেরিতে সংরক্ষিত হয়েছে!`),
     });
   };
 
@@ -766,12 +775,12 @@ export const ComboPosterStudioModal: React.FC<ComboPosterStudioModalProps> = ({
             </div>
             <div className="min-w-0">
               <h2 className="text-sm font-extrabold text-slate-900 truncate">
-                PROTIVA Combo Poster Studio — {offer.name}
+                {bi('PROTIVA Combo Poster Studio', 'PROTIVA কম্বো পোস্টার স্টুডিও')} — {offer.name}
               </h2>
               <p className="text-[11px] text-slate-500">
-                {resolvedItems.length} item(s) · {dims.widthPx}×{dims.heightPx}px ·{' '}
+                {bi(`${resolvedItems.length} item(s)`, `${formatNum(resolvedItems.length)}টি পণ্য`)} · {formatNum(dims.widthPx)}×{formatNum(dims.heightPx)}px ·{' '}
                 <strong className="text-slate-800 font-mono-num">
-                  {formatCurrency(offer.finalComboPrice, lang)}
+                  {formatMoney(offer.finalComboPrice)}
                 </strong>
               </p>
             </div>
@@ -789,7 +798,7 @@ export const ComboPosterStudioModal: React.FC<ComboPosterStudioModalProps> = ({
               }`}
             >
               <Wand2 className="w-3.5 h-3.5 text-[#FFD21F]" />
-              <span>1. AI Creative Design</span>
+              <span>{bi('1. AI Creative Design', '১. AI ক্রিয়েটিভ ডিজাইন')}</span>
             </button>
             <button
               type="button"
@@ -801,7 +810,7 @@ export const ComboPosterStudioModal: React.FC<ComboPosterStudioModalProps> = ({
               }`}
             >
               <PenTool className="w-3.5 h-3.5 text-[#FFD21F]" />
-              <span>2. Custom Design Studio</span>
+              <span>{bi('2. Custom Design Studio', '২. কাস্টম ডিজাইন স্টুডিও')}</span>
             </button>
           </div>
 
@@ -818,7 +827,7 @@ export const ComboPosterStudioModal: React.FC<ComboPosterStudioModalProps> = ({
               ) : (
                 <Save className="w-3.5 h-3.5" />
               )}
-              <span>Save Project</span>
+              <span>{bi('Save Project', 'প্রজেক্ট সংরক্ষণ')}</span>
             </button>
 
             <button
@@ -854,13 +863,13 @@ export const ComboPosterStudioModal: React.FC<ComboPosterStudioModalProps> = ({
               className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#101B3F] hover:bg-[#19295c] text-white text-xs font-bold whitespace-nowrap cursor-pointer"
             >
               <Printer className="w-3.5 h-3.5" />
-              <span>Print</span>
+              <span>{bi('Print', 'প্রিন্ট')}</span>
             </button>
 
             <button
               type="button"
               onClick={onClose}
-              aria-label="Close Poster Studio"
+              aria-label={bi('Close Poster Studio', 'পোস্টার স্টুডিও বন্ধ করুন')}
               className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-200/70 cursor-pointer"
             >
               <X className="w-4 h-4" />
@@ -872,8 +881,8 @@ export const ComboPosterStudioModal: React.FC<ComboPosterStudioModalProps> = ({
         {availableDraft && (
           <div className="px-4 py-2 bg-cyan-50 border-b border-cyan-200 text-xs flex flex-wrap items-center justify-between gap-2 shrink-0 text-cyan-950">
             <span>
-              Unsaved auto-saved draft found from{' '}
-              <strong>{new Date(availableDraft.savedAt).toLocaleString()}</strong>.
+              {bi('Unsaved auto-saved draft found from', 'অসংরক্ষিত অটো-সেভড খসড়া পাওয়া গেছে:')}{' '}
+              <strong>{formatDateTime(availableDraft.savedAt)}</strong>
             </span>
             <div className="flex items-center gap-2">
               <button
@@ -884,11 +893,11 @@ export const ComboPosterStudioModal: React.FC<ComboPosterStudioModalProps> = ({
                     setStudioMode('custom_studio');
                   }
                   setAvailableDraft(null);
-                  setFeedback({ tone: 'success', text: 'Restored auto-saved studio draft.' });
+                  setFeedback({ tone: 'success', text: bi('Restored auto-saved studio draft.', 'অটো-সেভড স্টুডিও খসড়া পুনরুদ্ধার করা হয়েছে।') });
                 }}
                 className="px-2.5 py-1 rounded-lg bg-cyan-700 text-white font-bold cursor-pointer"
               >
-                Restore Draft
+                {bi('Restore Draft', 'খসড়া ফিরিয়ে আনুন')}
               </button>
               <button
                 type="button"
@@ -898,7 +907,7 @@ export const ComboPosterStudioModal: React.FC<ComboPosterStudioModalProps> = ({
                 }}
                 className="px-2 py-1 rounded-lg text-cyan-800 hover:bg-cyan-100 font-semibold cursor-pointer"
               >
-                Dismiss
+                {bi('Dismiss', 'বাদ দিন')}
               </button>
             </div>
           </div>
@@ -973,10 +982,10 @@ export const ComboPosterStudioModal: React.FC<ComboPosterStudioModalProps> = ({
               <div className="p-3 rounded-xl bg-slate-900 text-white flex items-center justify-between gap-3">
                 <div className="min-w-0">
                   <div className="font-extrabold text-xs text-[#FFD21F]">
-                    Want full drag-and-drop editing?
+                    {bi('Want full drag-and-drop editing?', 'সম্পূর্ণ ড্র্যাগ-এন্ড-ড্রপ এডিটিং চান?')}
                   </div>
                   <div className="text-[11px] text-slate-300">
-                    Convert this poster into editable layers, crop photos, change fonts, or move any object.
+                    {bi('Convert this poster into editable layers, crop photos, change fonts, or move any object.', 'এই পোস্টারটি এডিটযোগ্য লেয়ারে রূপান্তর করুন, ছবি ক্রপ করুন, ফন্ট বদলান বা যেকোনো অংশ সরান।')}
                   </div>
                 </div>
                 <button
@@ -984,7 +993,7 @@ export const ComboPosterStudioModal: React.FC<ComboPosterStudioModalProps> = ({
                   onClick={() => openInCustomStudio(true)}
                   className="px-3 py-2 rounded-lg bg-[#FFD21F] hover:bg-amber-300 text-slate-950 font-extrabold text-[11px] shrink-0 whitespace-nowrap cursor-pointer"
                 >
-                  Open in Studio
+                  {bi('Open in Studio', 'স্টুডিওতে খুলুন')}
                 </button>
               </div>
 
@@ -994,7 +1003,7 @@ export const ComboPosterStudioModal: React.FC<ComboPosterStudioModalProps> = ({
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-bold text-amber-900 flex items-center gap-1.5">
                       <AlertTriangle className="w-3.5 h-3.5 text-amber-600" />
-                      Business Settings Notice
+                      {bi('Business Settings Notice', 'ব্যবসার সেটিংস বিজ্ঞপ্তি')}
                     </span>
                     {onOpenSettings && (
                       <button
@@ -1005,19 +1014,19 @@ export const ComboPosterStudioModal: React.FC<ComboPosterStudioModalProps> = ({
                         }}
                         className="text-[11px] font-bold text-teal-700 hover:underline inline-flex items-center gap-1 cursor-pointer"
                       >
-                        <span>Open Settings</span>
+                        <span>{bi('Open Settings', 'সেটিংস খুলুন')}</span>
                         <ExternalLink className="w-3 h-3" />
                       </button>
                     )}
                   </div>
                   {bizIssues.missingFields.length > 0 && (
                     <p className="text-[11px] text-amber-800">
-                      Incomplete store details: <strong>{bizIssues.missingFields.join(', ')}</strong>.
+                      {bi('Incomplete store details:', 'অসম্পূর্ণ দোকানের তথ্য:')} <strong>{bizIssues.missingFields.join(', ')}</strong>.
                     </p>
                   )}
                   {!bizIssues.hasMarketplaceUrl && (
                     <p className="text-[11px] text-amber-800">
-                      Marketplace URL not configured yet — add one below or in Settings for a scannable QR code.
+                      {bi('Marketplace URL not configured yet — add one below or in Settings for a scannable QR code.', 'মার্কেটপ্লেস URL এখনো সেট করা হয়নি — স্ক্যানযোগ্য QR কোডের জন্য নিচে বা সেটিংসে যোগ করুন।')}
                     </p>
                   )}
                 </div>
@@ -1028,10 +1037,10 @@ export const ComboPosterStudioModal: React.FC<ComboPosterStudioModalProps> = ({
                 <div className="flex items-center justify-between">
                   <h3 className="font-bold text-slate-900 flex items-center gap-1.5">
                     <UserCheck className="w-4 h-4 text-[#D91E2A]" />
-                    <span>Fashion Model Showcase</span>
+                    <span>{bi('Fashion Model Showcase', 'ফ্যাশন মডেল শোকেস')}</span>
                   </h3>
                   <span className="text-[10px] font-bold text-slate-500">
-                    Active: {resolvedModel.label}
+                    {bi('Active:', 'সক্রিয়:')} {resolvedModel.label}
                   </span>
                 </div>
 
@@ -1054,7 +1063,7 @@ export const ComboPosterStudioModal: React.FC<ComboPosterStudioModalProps> = ({
                         : 'border-slate-200 bg-slate-50 text-slate-700'
                     }`}
                   >
-                    Auto
+                    {bi('Auto', 'অটো')}
                   </button>
 
                   {POSTER_MODEL_PRESETS.map(m => {
@@ -1106,14 +1115,14 @@ export const ComboPosterStudioModal: React.FC<ComboPosterStudioModalProps> = ({
                         : 'border-slate-200 bg-slate-50 text-slate-600'
                     }`}
                   >
-                    No Model
+                    {bi('No Model', 'মডেল ছাড়া')}
                   </button>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2 pt-1">
                   <label className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer">
                     <Upload className="w-3.5 h-3.5" />
-                    <span>Upload Your Model Photo</span>
+                    <span>{bi('Upload Your Model Photo', 'নিজস্ব মডেল ছবি আপলোড')}</span>
                     <input
                       type="file"
                       accept="image/png,image/jpeg,image/webp"
@@ -1134,7 +1143,7 @@ export const ComboPosterStudioModal: React.FC<ComboPosterStudioModalProps> = ({
                       }
                       className="rounded text-[#D91E2A]"
                     />
-                    <span>Clean White Bg Cutout</span>
+                    <span>{bi('Clean White Bg Cutout', 'সাদা ব্যাকগ্রাউন্ড কাটআউট')}</span>
                   </label>
                 </div>
 
@@ -1143,7 +1152,7 @@ export const ComboPosterStudioModal: React.FC<ComboPosterStudioModalProps> = ({
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-bold text-slate-800 flex items-center gap-1">
                       <Sparkles className="w-3.5 h-3.5 text-amber-500" />
-                      <span>AI Outfit Synthesis (Gemini)</span>
+                      <span>{bi('AI Outfit Synthesis (Gemini)', 'AI আউটফিট সিন্থেসিস (Gemini)')}</span>
                     </span>
                     <button
                       type="button"
@@ -1156,12 +1165,12 @@ export const ComboPosterStudioModal: React.FC<ComboPosterStudioModalProps> = ({
                       ) : (
                         <Wand2 className="w-3 h-3" />
                       )}
-                      <span>{aiGenerating ? 'Generating...' : 'Generate AI Model'}</span>
+                      <span>{aiGenerating ? bi('Generating...', 'তৈরি হচ্ছে...') : bi('Generate AI Model', 'AI মডেল তৈরি')}</span>
                     </button>
                   </div>
                   {aiStatus.checked && !aiStatus.configured && (
                     <p className="text-[10px] text-amber-800">
-                      Requires <code>GEMINI_API_KEY</code> in server environment secrets. Style Zone generator, 6 built-in models, and Custom Design Studio work without any API key.
+                      {bi('Requires GEMINI_API_KEY in server environment secrets. Style Zone generator, 6 built-in models, and Custom Design Studio work without any API key.', 'সার্ভার এনভায়রনমেন্টে GEMINI_API_KEY প্রয়োজন। স্টাইল জোন জেনারেটর, ৬টি বিল্ট-ইন মডেল এবং কাস্টম স্টুডিও কোনো API কী ছাড়াই কাজ করে।')}
                     </p>
                   )}
                 </div>
@@ -1172,16 +1181,16 @@ export const ComboPosterStudioModal: React.FC<ComboPosterStudioModalProps> = ({
                 <div className="flex items-center justify-between">
                   <h3 className="font-bold text-slate-900 flex items-center gap-1.5">
                     <ImageIcon className="w-4 h-4 text-teal-600" />
-                    <span>Combo Product Images ({resolvedItems.length})</span>
+                    <span>{bi(`Combo Product Images (${resolvedItems.length})`, `কম্বো পণ্যের ছবি (${formatNum(resolvedItems.length)})`)}</span>
                   </h3>
                   {missingImageItems.length === 0 ? (
                     <span className="text-[11px] font-bold text-emerald-700 flex items-center gap-1">
                       <Check className="w-3.5 h-3.5" />
-                      All Ready
+                      {bi('All Ready', 'সব প্রস্তুত')}
                     </span>
                   ) : (
                     <span className="text-[11px] font-bold text-rose-600">
-                      {missingImageItems.length} Missing
+                      {bi(`${missingImageItems.length} Missing`, `${formatNum(missingImageItems.length)}টি অনুপস্থিত`)}
                     </span>
                   )}
                 </div>
@@ -1201,12 +1210,12 @@ export const ComboPosterStudioModal: React.FC<ComboPosterStudioModalProps> = ({
                           {item.imageUrl ? (
                             <img src={item.imageUrl} alt={item.productName} className="w-full h-full object-contain" />
                           ) : (
-                            <span className="text-[9px] font-bold text-rose-500">MISSING</span>
+                            <span className="text-[9px] font-bold text-rose-500">{bi('MISSING', 'অনুপস্থিত')}</span>
                           )}
                         </div>
                         <div className="min-w-0">
                           <div className="font-bold text-slate-900 truncate">
-                            {item.quantity}× {item.productName}
+                            {formatNum(item.quantity)}× {item.productName}
                           </div>
                           <div className="text-[10px] text-slate-500 truncate">
                             {item.variantDetails || item.category}
@@ -1217,7 +1226,7 @@ export const ComboPosterStudioModal: React.FC<ComboPosterStudioModalProps> = ({
                       <div className="flex items-center gap-1 shrink-0">
                         <label className="px-2 py-1 rounded-lg bg-white hover:bg-slate-100 border border-slate-300 text-[10px] font-bold text-slate-700 cursor-pointer whitespace-nowrap inline-flex items-center gap-1">
                           <Upload className="w-3 h-3" />
-                          <span>{item.hasMissingImage ? 'Upload' : 'Swap'}</span>
+                          <span>{item.hasMissingImage ? bi('Upload', 'আপলোড') : bi('Swap', 'বদলান')}</span>
                           <input
                             type="file"
                             accept="image/png,image/jpeg,image/webp"
@@ -1249,7 +1258,7 @@ export const ComboPosterStudioModal: React.FC<ComboPosterStudioModalProps> = ({
                 <div className="flex items-center justify-between">
                   <span className="font-bold text-slate-900 flex items-center gap-1.5">
                     <Palette className="w-4 h-4 text-[#D91E2A]" />
-                    <span>Template Library ({POSTER_TEMPLATES.length})</span>
+                    <span>{bi(`Template Library (${POSTER_TEMPLATES.length})`, `টেমপ্লেট লাইব্রেরি (${formatNum(POSTER_TEMPLATES.length)})`)}</span>
                   </span>
                 </div>
                 <div className="grid grid-cols-2 gap-2 max-h-60 overflow-y-auto pr-1">
@@ -1299,7 +1308,7 @@ export const ComboPosterStudioModal: React.FC<ComboPosterStudioModalProps> = ({
                 {userTemplates.length > 0 && (
                   <div className="space-y-1.5 pt-2">
                     <div className="font-bold text-slate-800 text-[11px]">
-                      Saved Custom Studio Templates ({userTemplates.length})
+                      {bi(`Saved Custom Studio Templates (${userTemplates.length})`, `সংরক্ষিত কাস্টম স্টুডিও টেমপ্লেট (${formatNum(userTemplates.length)})`)}
                     </div>
                     <div className="grid grid-cols-2 gap-2">
                       {userTemplates.map(ut => (
@@ -1321,7 +1330,7 @@ export const ComboPosterStudioModal: React.FC<ComboPosterStudioModalProps> = ({
                               onClick={() => applyCustomUserTemplate(ut)}
                               className="px-2 py-1 rounded bg-[#101B3F] text-white text-[10px] font-bold cursor-pointer"
                             >
-                              Use Template
+                              {bi('Use Template', 'টেমপ্লেট ব্যবহার করুন')}
                             </button>
                             <button
                               type="button"
@@ -1344,9 +1353,9 @@ export const ComboPosterStudioModal: React.FC<ComboPosterStudioModalProps> = ({
 
               {/* DIMENSIONS & PRINT FORMAT */}
               <div className="space-y-2 pt-2 border-t border-slate-200">
-                <label className="block font-bold text-slate-800">Poster Size &amp; Print Format</label>
+                <label className="block font-bold text-slate-800">{bi('Poster Size & Print Format', 'পোস্টার সাইজ ও প্রিন্ট ফরম্যাট')}</label>
                 <select
-                  aria-label="Poster Dimension Preset"
+                  aria-label={bi('Poster Dimension Preset', 'পোস্টার ডাইমেনশন প্রিসেট')}
                   value={config.dimensionPreset}
                   onChange={e =>
                     setConfig(prev => ({
@@ -1396,10 +1405,10 @@ export const ComboPosterStudioModal: React.FC<ComboPosterStudioModalProps> = ({
 
               {/* STYLE ZONE COPY, COLORS & SHOP OVERRIDES */}
               <div className="space-y-2.5 pt-2 border-t border-slate-200">
-                <h3 className="font-bold text-slate-900">Poster Copy, Slogan &amp; Branding</h3>
+                <h3 className="font-bold text-slate-900">{bi('Poster Copy, Slogan & Branding', 'পোস্টার লেখা, স্লোগান ও ব্র্যান্ডিং')}</h3>
                 <div>
                   <label className="block text-[10px] font-semibold text-slate-500 mb-1">
-                    Fashion Slogan
+                    {bi('Fashion Slogan', 'ফ্যাশন স্লোগান')}
                   </label>
                   <input
                     type="text"
@@ -1410,7 +1419,7 @@ export const ComboPosterStudioModal: React.FC<ComboPosterStudioModalProps> = ({
                 </div>
                 <div>
                   <label className="block text-[10px] font-semibold text-slate-500 mb-1">
-                    Combo Offer Headline
+                    {bi('Combo Offer Headline', 'কম্বো অফার শিরোনাম')}
                   </label>
                   <input
                     type="text"
@@ -1422,7 +1431,7 @@ export const ComboPosterStudioModal: React.FC<ComboPosterStudioModalProps> = ({
                 <div className="grid grid-cols-2 gap-2">
                   <div>
                     <label className="block text-[10px] font-semibold text-slate-500 mb-1">
-                      CTA Button Text
+                      {bi('CTA Button Text', 'অ্যাকশন বাটন টেক্সট')}
                     </label>
                     <input
                       type="text"
@@ -1433,7 +1442,7 @@ export const ComboPosterStudioModal: React.FC<ComboPosterStudioModalProps> = ({
                   </div>
                   <div>
                     <label className="block text-[10px] font-semibold text-slate-500 mb-1">
-                      Promo Pill
+                      {bi('Promo Pill', 'প্রোমো ব্যাজ')}
                     </label>
                     <input
                       type="text"
@@ -1446,7 +1455,7 @@ export const ComboPosterStudioModal: React.FC<ComboPosterStudioModalProps> = ({
 
                 <div>
                   <label className="block text-[10px] font-semibold text-slate-500 mb-1">
-                    Trust &amp; Quality Line
+                    {bi('Trust & Quality Line', 'মান ও বিশ্বস্ততার বার্তা')}
                   </label>
                   <input
                     type="text"
@@ -1458,10 +1467,10 @@ export const ComboPosterStudioModal: React.FC<ComboPosterStudioModalProps> = ({
 
                 <div className="grid grid-cols-4 gap-2">
                   {[
-                    { key: 'backgroundColor' as const, label: 'Bg Start' },
-                    { key: 'secondaryColor' as const, label: 'Brand Red' },
-                    { key: 'accentColor' as const, label: 'Highlight' },
-                    { key: 'textColor' as const, label: 'Text' },
+                    { key: 'backgroundColor' as const, label: bi('Bg Start', 'ব্যাকগ্রাউন্ড') },
+                    { key: 'secondaryColor' as const, label: bi('Brand', 'ব্র্যান্ড রঙ') },
+                    { key: 'accentColor' as const, label: bi('Highlight', 'হাইলাইট') },
+                    { key: 'textColor' as const, label: bi('Text', 'টেক্সট') },
                   ].map(c => (
                     <div key={c.key}>
                       <label className="block text-[10px] text-slate-500 mb-1">{c.label}</label>
@@ -1485,7 +1494,7 @@ export const ComboPosterStudioModal: React.FC<ComboPosterStudioModalProps> = ({
                   <div className="flex items-center justify-between">
                     <span className="font-bold text-slate-800 flex items-center gap-1">
                       <QrCode className="w-3.5 h-3.5 text-teal-600" />
-                      <span>Scannable QR Code</span>
+                      <span>{bi('Scannable QR Code', 'স্ক্যানযোগ্য QR কোড')}</span>
                     </span>
                     <input
                       type="checkbox"
@@ -1513,10 +1522,10 @@ export const ComboPosterStudioModal: React.FC<ComboPosterStudioModalProps> = ({
                 <div className="flex items-center justify-between">
                   <h3 className="font-bold text-slate-900 flex items-center gap-1.5">
                     <Layers className="w-4 h-4 text-[#D6AD60]" />
-                    <span>Combo Master Image Options</span>
+                    <span>{bi('Combo Master Image Options', 'কম্বো মাস্টার ছবি বিকল্প')}</span>
                   </h3>
                   <span className="text-[10px] font-bold text-slate-500">
-                    {offer.image ? 'Active' : 'Not Set'}
+                    {offer.image ? bi('Active', 'সক্রিয়') : bi('Not Set', 'সেট করা নেই')}
                   </span>
                 </div>
 
@@ -1527,11 +1536,11 @@ export const ComboPosterStudioModal: React.FC<ComboPosterStudioModalProps> = ({
                     onClick={() => {
                       if (!ensureReadyForFinalOutput() || !rendered) return;
                       const compact = buildCompactPosterDataUrl(rendered.canvases[0], 720);
-                      requestMasterImageAction(compact, 'poster', 'Poster applied as Combo Master Image.');
+                      requestMasterImageAction(compact, 'poster', bi('Poster applied as Combo Master Image.', 'পোস্টার কম্বো মাস্টার ছবি হিসেবে সেট করা হয়েছে।'));
                     }}
                     className="w-full py-2 px-3 rounded-lg bg-[#101B3F] hover:bg-[#19295c] text-white text-[11px] font-bold text-left flex items-center justify-between cursor-pointer disabled:opacity-50"
                   >
-                    <span>1. Set Poster as Combo Master Image</span>
+                    <span>{bi('1. Set Poster as Combo Master Image', '১. পোস্টারকে কম্বো মাস্টার ছবি করুন')}</span>
                     <Check className="w-3.5 h-3.5" />
                   </button>
                   <button
@@ -1542,25 +1551,25 @@ export const ComboPosterStudioModal: React.FC<ComboPosterStudioModalProps> = ({
                       requestMasterImageAction(
                         compositionPreviewUrl,
                         'product_composition',
-                        'Product-Only Composition applied as Combo Master Image.'
+                        bi('Product-Only Composition applied as Combo Master Image.', 'শুধু-পণ্য কম্পোজিশন কম্বো মাস্টার ছবি হিসেবে সেট হয়েছে।')
                       );
                     }}
                     className="w-full py-2 px-3 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-[11px] font-bold text-left flex items-center justify-between cursor-pointer disabled:opacity-50"
                   >
-                    <span>2. Use Product-Only Composition as Master</span>
+                    <span>{bi('2. Use Product-Only Composition as Master', '২. শুধু-পণ্য কম্পোজিশন মাস্টার হিসেবে ব্যবহার করুন')}</span>
                     <ImageIcon className="w-3.5 h-3.5" />
                   </button>
                   <button
                     type="button"
                     onClick={() =>
-                      setFeedback({ tone: 'success', text: 'Kept current Combo Master Image unchanged.' })
+                      setFeedback({ tone: 'success', text: bi('Kept current Combo Master Image unchanged.', 'বর্তমান কম্বো মাস্টার ছবি অপরিবর্তিত রাখা হয়েছে।') })
                     }
                     className="w-full py-2 px-3 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-[11px] font-bold text-left cursor-pointer"
                   >
-                    3. Keep Current Master Image
+                    {bi('3. Keep Current Master Image', '৩. বর্তমান মাস্টার ছবি রাখুন')}
                   </button>
                   <label className="w-full py-2 px-3 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-[11px] font-bold flex items-center justify-between cursor-pointer">
-                    <span>4. Upload Custom Master Image</span>
+                    <span>{bi('4. Upload Custom Master Image', '৪. কাস্টম মাস্টার ছবি আপলোড করুন')}</span>
                     <Upload className="w-3.5 h-3.5" />
                     <input
                       type="file"
@@ -1576,10 +1585,10 @@ export const ComboPosterStudioModal: React.FC<ComboPosterStudioModalProps> = ({
                     <button
                       type="button"
                       disabled={savingAction === 'master_image'}
-                      onClick={() => commitMasterImageUpdate('', 'custom', 'Combo Master Image removed.')}
+                      onClick={() => commitMasterImageUpdate('', 'custom', bi('Combo Master Image removed.', 'কম্বো মাস্টার ছবি সরানো হয়েছে।'))}
                       className="w-full py-2 px-3 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-[11px] font-bold text-left flex items-center justify-between cursor-pointer"
                     >
-                      <span>5. Remove Master Image</span>
+                      <span>{bi('5. Remove Master Image', '৫. মাস্টার ছবি সরান')}</span>
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
                   )}
@@ -1600,7 +1609,7 @@ export const ComboPosterStudioModal: React.FC<ComboPosterStudioModalProps> = ({
                         : 'text-slate-600 hover:text-slate-900'
                     }`}
                   >
-                    Style Zone AI Poster Preview
+                    {bi('Style Zone AI Poster Preview', 'স্টাইল জোন AI পোস্টার প্রিভিউ')}
                   </button>
                   <button
                     type="button"
@@ -1611,14 +1620,14 @@ export const ComboPosterStudioModal: React.FC<ComboPosterStudioModalProps> = ({
                         : 'text-slate-600 hover:text-slate-900'
                     }`}
                   >
-                    Product-Only Master Composition
+                    {bi('Product-Only Master Composition', 'শুধু-পণ্য মাস্টার কম্পোজিশন')}
                   </button>
                 </div>
 
                 {previewTab === 'poster' && rendered && rendered.canvases.length > 1 && (
                   <div className="flex items-center gap-1.5 text-xs">
                     <span className="text-slate-500 font-semibold">
-                      Page {activePageIdx + 1}/{rendered.canvases.length}
+                      {bi(`Page ${activePageIdx + 1}/${rendered.canvases.length}`, `পৃষ্ঠা ${formatNum(activePageIdx + 1)}/${formatNum(rendered.canvases.length)}`)}
                     </span>
                     {rendered.canvases.map((_, idx) => (
                       <button
@@ -1631,7 +1640,7 @@ export const ComboPosterStudioModal: React.FC<ComboPosterStudioModalProps> = ({
                             : 'bg-slate-200 text-slate-700'
                         }`}
                       >
-                        {idx + 1}
+                        {formatNum(idx + 1)}
                       </button>
                     ))}
                   </div>
@@ -1640,11 +1649,11 @@ export const ComboPosterStudioModal: React.FC<ComboPosterStudioModalProps> = ({
                 <div className="text-[11px] text-slate-500 font-mono-num flex items-center gap-2">
                   {rendering && (
                     <span className="inline-flex items-center gap-1 text-teal-700 font-semibold">
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" /> Rendering...
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" /> {bi('Rendering...', 'রেন্ডার হচ্ছে...')}
                     </span>
                   )}
                   <span>
-                    {dims.widthPx} × {dims.heightPx}px
+                    {formatNum(dims.widthPx)} × {formatNum(dims.heightPx)}px
                   </span>
                 </div>
               </div>
@@ -1660,15 +1669,15 @@ export const ComboPosterStudioModal: React.FC<ComboPosterStudioModalProps> = ({
                 ) : (
                   <div className="max-w-lg w-full bg-white p-5 rounded-2xl border border-slate-200 shadow-lg text-center space-y-3">
                     <div className="text-xs font-bold text-slate-800">
-                      Clean Product-Only Composition (Master Image Preview)
+                      {bi('Clean Product-Only Composition (Master Image Preview)', 'পরিচ্ছন্ন শুধু-পণ্য কম্পোজিশন (মাস্টার ছবি প্রিভিউ)')}
                     </div>
                     <p className="text-[11px] text-slate-500">
-                      Shows all combo products on a clean studio backdrop with zero promo badges or price clutter.
+                      {bi('Shows all combo products on a clean studio backdrop with zero promo badges or price clutter.', 'কোনো প্রোমো ব্যাজ বা মূল্যের ভিড় ছাড়াই পরিচ্ছন্ন স্টুডিও ব্যাকড্রপে কম্বোর সব পণ্য দেখায়।')}
                     </p>
                     {compositionPreviewUrl && (
                       <img
                         src={compositionPreviewUrl}
-                        alt="Product Only Composition"
+                        alt={bi('Product Only Composition', 'শুধু-পণ্য কম্পোজিশন')}
                         className="w-full max-h-[55vh] object-contain rounded-xl border border-slate-200 mx-auto"
                       />
                     )}
@@ -1689,10 +1698,10 @@ export const ComboPosterStudioModal: React.FC<ComboPosterStudioModalProps> = ({
                 </div>
                 <div>
                   <h4 className="text-sm font-bold text-slate-900">
-                    Replace Existing Combo Master Image?
+                    {bi('Replace Existing Combo Master Image?', 'বিদ্যমান কম্বো মাস্টার ছবি পরিবর্তন করবেন?')}
                   </h4>
                   <p className="text-xs text-slate-600 mt-1">
-                    This combo offer already has a Master Image. Confirm if you want to replace it—you can also keep the existing Master Image instead.
+                    {bi('This combo offer already has a Master Image. Confirm if you want to replace it—you can also keep the existing Master Image instead.', 'এই কম্বো অফারে ইতিমধ্যে একটি মাস্টার ছবি রয়েছে। পরিবর্তন করতে চাইলে নিশ্চিত করুন—অথবা আগের ছবিটি রাখতে পারেন।')}
                   </p>
                 </div>
               </div>
@@ -1702,7 +1711,7 @@ export const ComboPosterStudioModal: React.FC<ComboPosterStudioModalProps> = ({
                   onClick={() => setMasterConfirmPending(null)}
                   className="px-3.5 py-2 rounded-lg text-xs font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer"
                 >
-                  Keep Current Image
+                  {bi('Keep Current Image', 'বর্তমান ছবি রাখুন')}
                 </button>
                 <button
                   type="button"
@@ -1716,7 +1725,7 @@ export const ComboPosterStudioModal: React.FC<ComboPosterStudioModalProps> = ({
                   }
                   className="px-4 py-2 rounded-lg text-xs font-bold bg-[#101B3F] text-white hover:bg-[#19295c] cursor-pointer"
                 >
-                  {savingAction === 'master_image' ? 'Updating...' : 'Replace Master Image'}
+                  {savingAction === 'master_image' ? bi('Updating...', 'আপডেট হচ্ছে...') : bi('Replace Master Image', 'মাস্টার ছবি পরিবর্তন করুন')}
                 </button>
               </div>
             </div>

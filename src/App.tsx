@@ -1,11 +1,13 @@
-import React, { Suspense, useState, useEffect, useRef } from 'react';
+import React, { Suspense, useState, useEffect, useRef, useCallback, useTransition } from 'react';
 import { AppProvider, useApp } from './context/AppContext';
 import { ThemeProvider } from './context/ThemeContext';
 import { ActionFeedbackProvider } from './context/ActionFeedbackContext';
+import { LanguageProvider, useTranslation } from './i18n';
 import { GlobalFeedbackToast } from './components/common/GlobalFeedbackToast';
 import { Header } from './components/layout/Header';
 import { Sidebar } from './components/layout/Sidebar';
 import { MobileBottomNav } from './components/layout/MobileBottomNav';
+import { AppFooter } from './components/layout/AppFooter';
 import { resolveMobileLayoutClasses } from './components/layout/MobileLayout';
 import { resolveTabletLayoutClasses } from './components/layout/TabletLayout';
 import { resolveDesktopLayoutClasses } from './components/layout/DesktopLayout';
@@ -14,32 +16,12 @@ import { DashboardView } from './components/dashboard/DashboardView';
 import { SellerDashboardView } from './components/dashboard/SellerDashboardView';
 import { AuthModal } from './components/auth/AuthModal';
 import { OfflineSyncModal } from './components/sync/OfflineSyncModal';
-
-const POSView = React.lazy(() => import('./components/pos/POSView').then(m => ({ default: m.POSView })));
-const SalesHistoryView = React.lazy(() => import('./components/sales/SalesHistoryView').then(m => ({ default: m.SalesHistoryView })));
-const ProductsView = React.lazy(() => import('./components/products/ProductsView').then(m => ({ default: m.ProductsView })));
-const InventoryView = React.lazy(() => import('./components/inventory/InventoryView').then(m => ({ default: m.InventoryView })));
-const PurchasesView = React.lazy(() => import('./components/purchases/PurchasesView').then(m => ({ default: m.PurchasesView })));
-const CustomersView = React.lazy(() => import('./components/customers/CustomersView').then(m => ({ default: m.CustomersView })));
-const SuppliersView = React.lazy(() => import('./components/suppliers/SuppliersView').then(m => ({ default: m.SuppliersView })));
-const AccountsView = React.lazy(() => import('./components/accounts/AccountsView').then(m => ({ default: m.AccountsView })));
-const ReportsView = React.lazy(() => import('./components/reports/ReportsView').then(m => ({ default: m.ReportsView })));
-const EmployeesView = React.lazy(() => import('./components/employees/EmployeesView').then(m => ({ default: m.EmployeesView })));
-const BranchesView = React.lazy(() => import('./components/branches/BranchesView').then(m => ({ default: m.BranchesView })));
-const SettingsView = React.lazy(() => import('./components/settings/SettingsView').then(m => ({ default: m.SettingsView })));
-const SellerManagementView = React.lazy(() => import('./components/sellers/SellerManagementView').then(m => ({ default: m.SellerManagementView })));
-const BusinessSetupWizard = React.lazy(() => import('./components/setup/BusinessSetupWizard').then(m => ({ default: m.BusinessSetupWizard })));
-const SmartPricingCalculatorView = React.lazy(() => import('./components/pricing/SmartPricingCalculatorView').then(m => ({ default: m.SmartPricingCalculatorView })));
-const BarcodeLabelStudio = React.lazy(() => import('./components/barcodes/BarcodeLabelStudio').then(m => ({ default: m.BarcodeLabelStudio })));
-const ScannerView = React.lazy(() => import('./components/scanner/ScannerView').then(m => ({ default: m.ScannerView })));
-const ProductCatalogView = React.lazy(() => import('./components/catalog/ProductCatalogView').then(m => ({ default: m.ProductCatalogView })));
-const ExchangeReturnView = React.lazy(() => import('./components/returns/ExchangeReturnView').then(m => ({ default: m.ExchangeReturnView })));
-const SmartReorderView = React.lazy(() => import('./components/inventory/SmartReorderView').then(m => ({ default: m.SmartReorderView })));
-const ComboOffersView = React.lazy(() => import('./components/combos/ComboOffersView').then(m => ({ default: m.ComboOffersView })));
-const UserStaffManagementView = React.lazy(() => import('./components/users/UserStaffManagementView').then(m => ({ default: m.UserStaffManagementView })));
-const SuperAdminDashboardView = React.lazy(() => import('./components/platform/SuperAdminDashboardView').then(m => ({ default: m.SuperAdminDashboardView })));
-const BillingSubscriptionView = React.lazy(() => import('./components/billing/BillingSubscriptionView').then(m => ({ default: m.BillingSubscriptionView })));
-const InstallmentsView = React.lazy(() => import('./components/installments/InstallmentsView').then(m => ({ default: m.InstallmentsView })));
+import {
+  getLazyRouteComponent,
+  getResolvedRouteComponent,
+  prefetchRoute,
+  scheduleIdleRoutePrefetch,
+} from './utils/routePrefetch';
 import { isSupabaseConfigured, supabase } from './lib/supabase';
 import { APP_IDENTITY } from './config/appIdentity';
 import { isSalesmanOrCashierRole, LegacyAppModule, normalizeRoleKey } from './utils/rbacDefaults';
@@ -82,12 +64,45 @@ const TAB_TO_MODULE_MAP: Record<string, LegacyAppModule> = {
   billing: 'billing',
 };
 
-const RouteModuleFallback: React.FC = () => (
-  <div className="adp-card p-8 flex flex-col items-center justify-center min-h-[260px] gap-2.5 text-slate-600 dark:text-slate-300">
-    <Loader2 className="w-6 h-6 animate-spin text-emerald-600" />
-    <span className="text-xs font-semibold">Loading module...</span>
-  </div>
-);
+const RouteModuleFallback: React.FC = () => {
+  return (
+    <div className="space-y-4 animate-pulse" aria-busy="true" aria-label="Loading module">
+      <div className="adp-card p-5 flex items-center justify-between gap-4">
+        <div className="flex items-center gap-3">
+          <div className="w-10 h-10 rounded-[12px] bg-slate-200 dark:bg-[#1F3158]" />
+          <div className="space-y-2">
+            <div className="h-4 w-44 rounded bg-slate-200 dark:bg-[#1F3158]" />
+            <div className="h-3 w-64 rounded bg-slate-100 dark:bg-[#162544]" />
+          </div>
+        </div>
+        <div className="h-9 w-28 rounded-[10px] bg-slate-200 dark:bg-[#1F3158]" />
+      </div>
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+        {[0, 1, 2, 3].map(idx => (
+          <div key={idx} className="adp-card p-4 space-y-2">
+            <div className="h-3 w-20 rounded bg-slate-200 dark:bg-[#1F3158]" />
+            <div className="h-6 w-28 rounded bg-slate-200 dark:bg-[#1F3158]" />
+          </div>
+        ))}
+      </div>
+      <div className="adp-card p-5 space-y-3">
+        <div className="h-9 w-full rounded-[10px] bg-slate-100 dark:bg-[#162544]" />
+        <div className="h-12 w-full rounded-[10px] bg-slate-100 dark:bg-[#162544]" />
+        <div className="h-12 w-full rounded-[10px] bg-slate-100 dark:bg-[#162544]" />
+      </div>
+    </div>
+  );
+};
+
+function renderRouteElement(routeId: string, props?: Record<string, any>): React.ReactNode {
+  const ResolvedComponent = getResolvedRouteComponent(routeId);
+  if (ResolvedComponent) {
+    return <ResolvedComponent {...(props || {})} />;
+  }
+  const LazyComponent = getLazyRouteComponent(routeId);
+  if (!LazyComponent) return null;
+  return <LazyComponent {...(props || {})} />;
+}
 
 const MainLayout: React.FC = () => {
   const {
@@ -113,6 +128,7 @@ const MainLayout: React.FC = () => {
     syncBannerNotice,
     dismissSyncBannerNotice,
   } = useApp();
+  const { bi } = useTranslation();
 
   const [activeTab, setActiveTab] = useState<string>(() => {
     if (typeof window !== 'undefined') {
@@ -165,14 +181,24 @@ const MainLayout: React.FC = () => {
   const [isAddCustomerOpen, setIsAddCustomerOpen] = useState(false);
   const [isNewPurchaseOpen, setIsNewPurchaseOpen] = useState(false);
   const [isAddExpenseOpen, setIsAddExpenseOpen] = useState(false);
+  const [isRoutePending, startRouteTransition] = useTransition();
 
-  const handleTabChange = (nextTab: string) => {
-    setActiveTab(nextTab);
+  const handleTabChange = useCallback((nextTab: string) => {
+    void prefetchRoute(nextTab);
     if (nextTab !== 'products') setIsAddProductOpen(false);
     if (nextTab !== 'customers') setIsAddCustomerOpen(false);
     if (nextTab !== 'purchases') setIsNewPurchaseOpen(false);
     if (nextTab !== 'accounts') setIsAddExpenseOpen(false);
-  };
+    startRouteTransition(() => {
+      setActiveTab(nextTab);
+    });
+  }, []);
+
+  // Idle-prefetch primary accessible routes right after workspace finishes loading
+  useEffect(() => {
+    if (isLoading || !isBusinessConfigured) return;
+    return scheduleIdleRoutePrefetch(canAccess);
+  }, [isLoading, isBusinessConfigured, canAccess]);
 
   // Listen for Supabase password recovery events.
   useEffect(() => {
@@ -196,6 +222,8 @@ const MainLayout: React.FC = () => {
     }
   }, []);
 
+  const loadedCloudPrefsUserRef = useRef<string | null>(null);
+
   // Initialize free browser SpeechSynthesis unlockers & sync scoped voice settings
   useEffect(() => {
     let active = true;
@@ -210,14 +238,15 @@ const MainLayout: React.FC = () => {
       saveVoiceSettings(localPrefs.voiceAssistant, voiceScope);
     }
 
-    if (user?.id && isSupabaseConfigured) {
+    if (user?.id && isSupabaseConfigured && loadedCloudPrefsUserRef.current !== user.id) {
+      loadedCloudPrefsUserRef.current = user.id;
       loadUserPreferencesFromSupabase(user.id)
         .then(res => {
           if (!active || !res.prefs?.voiceAssistant) return;
-          // Only hydrate from cloud if local explicit voice settings were not already saved for this scope
-          const storageKey = `PROTIVA_VOICE_ASSISTANT_V1_${voiceScope}`;
-          if (typeof localStorage !== 'undefined' && !localStorage.getItem(storageKey)) {
-            saveVoiceSettings(res.prefs.voiceAssistant, voiceScope);
+          const currentVoiceScope = `${user.id}_${activeBusinessId || 'default'}`;
+          const currentStorageKey = `PROTIVA_VOICE_ASSISTANT_V1_${currentVoiceScope}`;
+          if (typeof localStorage !== 'undefined' && !localStorage.getItem(currentStorageKey)) {
+            saveVoiceSettings(res.prefs.voiceAssistant, currentVoiceScope);
           }
         })
         .catch(() => {});
@@ -263,7 +292,12 @@ const MainLayout: React.FC = () => {
 
         <div className="flex items-center gap-2 text-xs text-slate-300 font-medium">
           <Loader2 className="w-4 h-4 animate-spin text-[#FF9D32]" />
-          <span>Loading your {APP_IDENTITY.name} workspace...</span>
+          <span>
+            {bi(
+              `Loading your ${APP_IDENTITY.name} workspace...`,
+              `আপনার ${APP_IDENTITY.name} ওয়ার্কস্পেস লোড হচ্ছে...`
+            )}
+          </span>
         </div>
       </div>
     );
@@ -295,7 +329,9 @@ const MainLayout: React.FC = () => {
         <div className="w-16 h-16 rounded-[14px] bg-rose-500/15 text-[#F06464] border border-rose-500/30 flex items-center justify-center mb-4">
           <AlertTriangle className="w-8 h-8" />
         </div>
-        <h2 className="text-xl font-bold mb-2">Unable to Load Business Workspace</h2>
+        <h2 className="text-xl font-bold mb-2">
+          {bi('Unable to Load Business Workspace', 'ব্যবসায়িক ওয়ার্কস্পেস লোড করা যায়নি')}
+        </h2>
         <p className="text-sm text-slate-300 max-w-md mb-6">{initError}</p>
         <div className="flex items-center gap-3">
           <button
@@ -303,7 +339,7 @@ const MainLayout: React.FC = () => {
             onClick={() => retryInitialization()}
             className="px-5 py-2.5 bg-[#FF9D32] hover:brightness-105 text-[#101B3F] text-xs font-bold rounded-[10px] transition-all cursor-pointer"
           >
-            Retry Connection
+            {bi('Retry Connection', 'পুনরায় সংযোগ দিন')}
           </button>
           <button
             type="button"
@@ -311,7 +347,7 @@ const MainLayout: React.FC = () => {
             className="flex items-center gap-2 px-4 py-2.5 bg-[#101B3F] hover:bg-[#243B70] text-white text-xs font-semibold rounded-[10px] border border-white/15 transition-colors cursor-pointer"
           >
             <LogOut className="w-3.5 h-3.5" />
-            <span>Sign Out</span>
+            <span>{bi('Sign Out', 'সাইন আউট')}</span>
           </button>
         </div>
       </div>
@@ -322,14 +358,14 @@ const MainLayout: React.FC = () => {
   if (createNewBusinessModalOpen && (isAuthenticatedAdmin || isPlatformAdmin)) {
     return (
       <Suspense fallback={<RouteModuleFallback />}>
-        <BusinessSetupWizard
-          mode="additional"
-          onCompleted={() => {
+        {renderRouteElement('setup', {
+          mode: 'additional',
+          onCompleted: () => {
             setCreateNewBusinessModalOpen(false);
-            setActiveTab('dashboard');
-          }}
-          onCancel={() => setCreateNewBusinessModalOpen(false)}
-        />
+            handleTabChange('dashboard');
+          },
+          onCancel: () => setCreateNewBusinessModalOpen(false),
+        })}
       </Suspense>
     );
   }
@@ -346,23 +382,28 @@ const MainLayout: React.FC = () => {
               className="w-full h-full object-contain"
             />
           </div>
-          <h2 className="text-xl font-bold mb-2">Store Setup Pending</h2>
+          <h2 className="text-xl font-bold mb-2">
+            {bi('Store Setup Pending', 'দোকানের সেটআপ বাকি রয়েছে')}
+          </h2>
           <p className="text-sm text-slate-300 max-w-md">
-            Please ask your store administrator or owner to log in and complete the first-time business setup.
+            {bi(
+              'Please ask your store administrator or owner to log in and complete the first-time business setup.',
+              'অনুগ্রহ করে দোকানের অ্যাডমিন বা মালিককে লগইন করে প্রথমবারের মতো ব্যবসার সেটআপ সম্পন্ন করতে বলুন।'
+            )}
           </p>
           <button
             onClick={() => signOut()}
             className="mt-6 flex items-center gap-2 px-4 py-2 bg-[#101B3F] hover:bg-[#243B70] text-white text-xs font-semibold rounded-[10px] border border-white/15 transition-colors cursor-pointer"
           >
             <LogOut className="w-3.5 h-3.5" />
-            <span>Sign Out</span>
+            <span>{bi('Sign Out', 'সাইন আউট')}</span>
           </button>
         </div>
       );
     }
     return (
       <Suspense fallback={<RouteModuleFallback />}>
-        <BusinessSetupWizard onCompleted={() => setActiveTab('dashboard')} />
+        {renderRouteElement('setup', { onCompleted: () => handleTabChange('dashboard') })}
       </Suspense>
     );
   }
@@ -375,9 +416,14 @@ const MainLayout: React.FC = () => {
           <div className="w-12 h-12 rounded-[12px] bg-[#F06464]/15 text-[#F06464] flex items-center justify-center mx-auto mb-3">
             <ShieldAlert className="w-6 h-6" />
           </div>
-          <h3 className="text-base font-bold text-[#172033] dark:text-white">Access Denied</h3>
+          <h3 className="text-base font-bold text-[#172033] dark:text-white">
+            {bi('Access Denied', 'প্রবেশাধিকার নেই')}
+          </h3>
           <p className="text-xs text-[#64748B] dark:text-slate-400 mt-1">
-            Your assigned role does not have permission to view this module. Contact the Store Owner to request access.
+            {bi(
+              'Your assigned role does not have permission to view this module. Contact the Store Owner to request access.',
+              'আপনার নির্ধারিত ভূমিকায় এই মডিউল দেখার অনুমতি নেই। অ্যাক্সেসের জন্য দোকানের মালিকের সাথে যোগাযোগ করুন।'
+            )}
           </p>
         </div>
       );
@@ -391,114 +437,102 @@ const MainLayout: React.FC = () => {
         return <DashboardView onNavigate={handleTabChange} />;
 
       case 'pos':
-        return <POSView />;
+        return renderRouteElement('pos');
 
       case 'sales':
-        return <SalesHistoryView />;
+        return renderRouteElement('sales');
 
       case 'installments':
-        return <InstallmentsView />;
+        return renderRouteElement('installments');
 
       case 'products':
-        return (
-          <ProductsView
-            isAddModalOpen={isAddProductOpen}
-            onCloseAddModal={() => setIsAddProductOpen(false)}
-            onOpenCatalogForProduct={(productId: string) => {
-              setPendingCatalogProductId(productId);
-              handleTabChange('catalog');
-            }}
-          />
-        );
+        return renderRouteElement('products', {
+          isAddModalOpen: isAddProductOpen,
+          onCloseAddModal: () => setIsAddProductOpen(false),
+          onOpenCatalogForProduct: (productId: string) => {
+            setPendingCatalogProductId(productId);
+            handleTabChange('catalog');
+          },
+        });
 
       case 'inventory':
-        return <InventoryView />;
+        return renderRouteElement('inventory');
 
       case 'purchases':
-        return (
-          <PurchasesView
-            isAddModalOpen={isNewPurchaseOpen}
-            onCloseAddModal={() => setIsNewPurchaseOpen(false)}
-          />
-        );
+        return renderRouteElement('purchases', {
+          isAddModalOpen: isNewPurchaseOpen,
+          onCloseAddModal: () => setIsNewPurchaseOpen(false),
+        });
 
       case 'customers':
-        return (
-          <CustomersView
-            isAddModalOpen={isAddCustomerOpen}
-            onCloseAddModal={() => setIsAddCustomerOpen(false)}
-          />
-        );
+        return renderRouteElement('customers', {
+          isAddModalOpen: isAddCustomerOpen,
+          onCloseAddModal: () => setIsAddCustomerOpen(false),
+        });
 
       case 'suppliers':
-        return <SuppliersView />;
+        return renderRouteElement('suppliers');
 
       case 'accounts':
-        return (
-          <AccountsView
-            isExpenseModalOpen={isAddExpenseOpen}
-            onCloseExpenseModal={() => setIsAddExpenseOpen(false)}
-          />
-        );
+        return renderRouteElement('accounts', {
+          isExpenseModalOpen: isAddExpenseOpen,
+          onCloseExpenseModal: () => setIsAddExpenseOpen(false),
+        });
 
       case 'reports':
-        return <ReportsView />;
+        return renderRouteElement('reports');
 
       case 'users':
-        return <UserStaffManagementView />;
+        return renderRouteElement('users');
 
       case 'employees':
-        return <EmployeesView />;
+        return renderRouteElement('employees');
 
       case 'sellers':
-        return <SellerManagementView />;
+        return renderRouteElement('sellers');
 
       case 'branches':
-        return <BranchesView />;
+        return renderRouteElement('branches');
 
       case 'settings':
-        return <SettingsView />;
+        return renderRouteElement('settings');
 
       case 'pricing-calculator':
-        return <SmartPricingCalculatorView />;
+        return renderRouteElement('pricing-calculator');
 
       case 'returns':
-        return <ExchangeReturnView />;
+        return renderRouteElement('returns');
 
       case 'catalog':
-        return (
-          <ProductCatalogView
-            onSelectForPOS={(product, variant, colorId) => {
-              setPendingPosSelection({
-                productId: product.id,
-                variantId: variant?.id,
-                colorId: colorId || variant?.colorId,
-              });
-              handleTabChange('pos');
-            }}
-          />
-        );
+        return renderRouteElement('catalog', {
+          onSelectForPOS: (product: any, variant: any, colorId: any) => {
+            setPendingPosSelection({
+              productId: product.id,
+              variantId: variant?.id,
+              colorId: colorId || variant?.colorId,
+            });
+            handleTabChange('pos');
+          },
+        });
 
       case 'barcodes':
-        return <BarcodeLabelStudio />;
+        return renderRouteElement('barcodes');
 
       case 'scanner':
-        return <ScannerView onNavigateTab={handleTabChange} />;
+        return renderRouteElement('scanner', { onNavigateTab: handleTabChange });
 
       case 'reorder':
-        return <SmartReorderView />;
+        return renderRouteElement('reorder');
 
       case 'combos':
-        return (
-          <ComboOffersView
-            onOpenSettings={() => handleTabChange('settings')}
-            initialMarketplaceComboId={marketplaceComboParamId}
-            onConsumeMarketplaceComboId={() => setMarketplaceComboParamId(null)}
-          />
-        );
+        return renderRouteElement('combos', {
+          onOpenSettings: () => handleTabChange('settings'),
+          initialMarketplaceComboId: marketplaceComboParamId,
+          onConsumeMarketplaceComboId: () => setMarketplaceComboParamId(null),
+        });
 
       case 'billing':
-        return <BillingSubscriptionView />;
+        return renderRouteElement('billing');
 
       default:
         if (isSalesmanOrCashierRole(currentUserRole)) {
@@ -553,7 +587,7 @@ const MainLayout: React.FC = () => {
           <div className={adaptiveShell.containerClass}>
             {platformViewActive && isPlatformAdmin ? (
               <Suspense fallback={<RouteModuleFallback />}>
-                <SuperAdminDashboardView />
+                {renderRouteElement('platform')}
               </Suspense>
             ) : (
               <>
@@ -577,7 +611,7 @@ const MainLayout: React.FC = () => {
                     onClick={() => handleTabChange('billing')}
                     className="px-3 py-1.5 rounded-lg bg-[#101B3F] text-[#FF9D32] border border-[#FF9D32]/40 text-xs font-semibold hover:brightness-110 transition-all cursor-pointer shrink-0"
                   >
-                    Manage Plan &rarr;
+                    {bi('Manage Plan', 'প্ল্যান পরিচালনা')} &rarr;
                   </button>
                 </div>
               )}
@@ -587,12 +621,14 @@ const MainLayout: React.FC = () => {
                   <div className="flex items-start gap-2.5 min-w-0">
                     <AlertTriangle className="w-4 h-4 shrink-0 text-amber-700 mt-0.5" />
                     <div className="min-w-0">
-                      <p className="font-bold">Browser Compatibility Notice</p>
+                      <p className="font-bold">
+                        {bi('Browser Compatibility Notice', 'ব্রাউজার সামঞ্জস্য সতর্কতা')}
+                      </p>
                       <p className="mt-0.5">
                         {compatReport.recommendedAction}{' '}
                         {compatReport.missingFeatures.length > 0 && (
                           <span className="font-semibold">
-                            (Missing: {compatReport.missingFeatures.join(', ')})
+                            ({bi('Missing', 'অনুপস্থিত')}: {compatReport.missingFeatures.join(', ')})
                           </span>
                         )}
                       </p>
@@ -658,11 +694,20 @@ const MainLayout: React.FC = () => {
                   </button>
                 </div>
               )}
+              {isRoutePending && (
+                <div
+                  aria-hidden="true"
+                  className="mb-2 h-0.5 w-full overflow-hidden rounded-full bg-blue-100 dark:bg-[#1E3363]"
+                >
+                  <div className="h-full w-1/3 rounded-full bg-[#1D4ED8] animate-pulse" />
+                </div>
+              )}
               <Suspense fallback={<RouteModuleFallback />}>
                 {renderContent()}
               </Suspense>
               </>
             )}
+            <AppFooter variant="shell" />
           </div>
         </main>
       </div>
@@ -685,14 +730,16 @@ const MainLayout: React.FC = () => {
 export default function App() {
   return (
     <DeviceLayoutProvider>
-      <ThemeProvider>
-        <ActionFeedbackProvider>
-          <AppProvider>
-            <MainLayout />
-          </AppProvider>
-          <GlobalFeedbackToast />
-        </ActionFeedbackProvider>
-      </ThemeProvider>
+      <LanguageProvider>
+        <ThemeProvider>
+          <ActionFeedbackProvider>
+            <AppProvider>
+              <MainLayout />
+            </AppProvider>
+            <GlobalFeedbackToast />
+          </ActionFeedbackProvider>
+        </ThemeProvider>
+      </LanguageProvider>
     </DeviceLayoutProvider>
   );
 }

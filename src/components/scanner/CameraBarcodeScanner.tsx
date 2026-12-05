@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { BrowserMultiFormatReader, IScannerControls } from '@zxing/browser';
 import { BarcodeFormat, DecodeHintType } from '@zxing/library';
+import { useTranslation } from '../../i18n/LanguageContext';
 import {
   Camera,
   CameraOff,
@@ -52,6 +53,7 @@ export const CameraBarcodeScanner: React.FC<CameraBarcodeScannerProps> = ({
   showManualFallback = true,
   compact = false,
 }) => {
+  const { bi, formatNum } = useTranslation();
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const controlsRef = useRef<IScannerControls | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -160,7 +162,10 @@ export const CameraBarcodeScanner: React.FC<CameraBarcodeScannerProps> = ({
       ) {
         updateStatus('unsupported');
         setErrorMessage(
-          'Camera access is unavailable in this browser or non-HTTPS context. Use USB/Manual barcode entry below.'
+          bi(
+            'Camera access is unavailable in this browser or non-HTTPS context. Use USB/Manual barcode entry below.',
+            'এই ব্রাউজার বা নন-HTTPS সংযোগে ক্যামেরা ব্যবহার করা যাচ্ছে না। নিচের USB বা ম্যানুয়াল বারকোড এন্ট্রি ব্যবহার করুন।'
+          )
         );
         return;
       }
@@ -186,7 +191,7 @@ export const CameraBarcodeScanner: React.FC<CameraBarcodeScannerProps> = ({
 
         if (videoInputs.length === 0) {
           updateStatus('error');
-          setErrorMessage('No camera hardware detected on this device.');
+          setErrorMessage(bi('No camera hardware detected on this device.', 'এই ডিভাইসে কোনো ক্যামেরা পাওয়া যায়নি।'));
           return;
         }
 
@@ -268,21 +273,24 @@ export const CameraBarcodeScanner: React.FC<CameraBarcodeScannerProps> = ({
         ) {
           updateStatus('permission_denied');
           setErrorMessage(
-            'Camera permission was denied. Allow camera access in your browser site settings and tap Retry, or enter barcode manually.'
+            bi(
+              'Camera permission was denied. Allow camera access in your browser site settings and tap Retry, or enter barcode manually.',
+              'ক্যামেরার অনুমতি পাওয়া যায়নি। ব্রাউজার সেটিংস থেকে ক্যামেরার অনুমতি দিয়ে আবার চেষ্টা করুন অথবা ম্যানুয়ালি বারকোড লিখুন।'
+            )
           );
         } else if (errName === 'NotFoundError' || errName === 'DevicesNotFoundError') {
           updateStatus('error');
-          setErrorMessage('No camera device found on this device.');
+          setErrorMessage(bi('No camera device found on this device.', 'এই ডিভাইসে কোনো ক্যামেরা পাওয়া যায়নি।'));
         } else if (errName === 'NotReadableError' || errName === 'TrackStartError') {
           updateStatus('error');
-          setErrorMessage('Camera is currently in use by another app or tab.');
+          setErrorMessage(bi('Camera is currently in use by another app or tab.', 'ক্যামেরাটি বর্তমানে অন্য অ্যাপ বা ট্যাবে ব্যবহৃত হচ্ছে।'));
         } else {
           updateStatus('error');
-          setErrorMessage(msg || 'Unable to initialize camera scanner.');
+          setErrorMessage(msg || bi('Unable to initialize camera scanner.', 'ক্যামেরা স্ক্যানার চালু করা যায়নি।'));
         }
       }
     },
-    [active, cooldownMs, inspectTorchCapability, selectedDeviceId, stopCameraStream, updateStatus]
+    [active, bi, cooldownMs, inspectTorchCapability, selectedDeviceId, stopCameraStream, updateStatus]
   );
 
   useEffect(() => {
@@ -364,10 +372,10 @@ export const CameraBarcodeScanner: React.FC<CameraBarcodeScannerProps> = ({
             <Camera className="w-3.5 h-3.5 text-[#FF9D32]" />
             <span>
               {status === 'scanning'
-                ? 'Point camera at Barcode or QR'
+                ? bi('Point camera at Barcode or QR', 'বারকোড বা QR কোডের দিকে ক্যামেরা ধরুন')
                 : status === 'requesting_permission'
-                ? 'Requesting camera access...'
-                : 'Camera Inactive'}
+                ? bi('Requesting camera access...', 'ক্যামেরার অনুমতি নেওয়া হচ্ছে...')
+                : bi('Camera Inactive', 'ক্যামেরা নিষ্ক্রিয়')}
             </span>
           </div>
 
@@ -376,7 +384,7 @@ export const CameraBarcodeScanner: React.FC<CameraBarcodeScannerProps> = ({
               <button
                 type="button"
                 onClick={toggleTorch}
-                title={torchEnabled ? 'Turn Flashlight Off' : 'Turn Flashlight On'}
+                title={torchEnabled ? bi('Turn Flashlight Off', 'ফ্ল্যাশলাইট বন্ধ করুন') : bi('Turn Flashlight On', 'ফ্ল্যাশলাইট চালু করুন')}
                 className={`p-2 rounded-lg border text-xs font-semibold transition-colors cursor-pointer ${
                   torchEnabled
                     ? 'bg-[#FF9D32] text-[#101B3F] border-[#FF9D32]'
@@ -391,7 +399,7 @@ export const CameraBarcodeScanner: React.FC<CameraBarcodeScannerProps> = ({
               <button
                 type="button"
                 onClick={handleSwitchCamera}
-                title="Switch Camera"
+                title={bi('Switch Camera', 'ক্যামেরা পরিবর্তন করুন')}
                 className="p-2 rounded-lg bg-slate-950/75 hover:bg-slate-900 text-white border border-white/20 transition-colors cursor-pointer"
               >
                 <SwitchCamera className="w-4 h-4" />
@@ -405,7 +413,7 @@ export const CameraBarcodeScanner: React.FC<CameraBarcodeScannerProps> = ({
           <div className="absolute bottom-3 inset-x-3 flex justify-center pointer-events-none">
             <div className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-mono font-bold shadow-lg flex items-center gap-1.5">
               <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-              <span className="truncate max-w-[240px]">Scanned: {lastDetectedFlash}</span>
+              <span className="truncate max-w-[240px]">{bi('Scanned:', 'স্ক্যান হয়েছে:')} {lastDetectedFlash}</span>
             </div>
           </div>
         )}
@@ -416,9 +424,9 @@ export const CameraBarcodeScanner: React.FC<CameraBarcodeScannerProps> = ({
             {status === 'requesting_permission' && (
               <>
                 <RefreshCw className="w-8 h-8 text-[#FF9D32] animate-spin mb-2" />
-                <p className="text-sm font-bold">Opening Camera...</p>
+                <p className="text-sm font-bold">{bi('Opening Camera...', 'ক্যামেরা চালু হচ্ছে...')}</p>
                 <p className="text-xs text-slate-300 mt-1 max-w-xs">
-                  Please allow camera permission if your browser prompts you.
+                  {bi('Please allow camera permission if your browser prompts you.', 'ব্রাউজার অনুমতি চাইলে অনুগ্রহ করে ক্যামেরার অনুমতি দিন।')}
                 </p>
               </>
             )}
@@ -426,9 +434,12 @@ export const CameraBarcodeScanner: React.FC<CameraBarcodeScannerProps> = ({
             {status === 'idle' && (
               <>
                 <Camera className="w-9 h-9 text-[#FF9D32] mb-2" />
-                <p className="text-sm font-bold">Camera Scanner Ready</p>
+                <p className="text-sm font-bold">{bi('Camera Scanner Ready', 'ক্যামেরা স্ক্যানার প্রস্তুত')}</p>
                 <p className="text-xs text-slate-300 mt-1 max-w-xs">
-                  Supports EAN-13, EAN-8, UPC-A/E, Code 128, Code 39, ITF, and QR codes.
+                  {bi(
+                    'Supports EAN-13, EAN-8, UPC-A/E, Code 128, Code 39, ITF, and QR codes.',
+                    'EAN-13, EAN-8, UPC-A/E, Code 128, Code 39, ITF এবং QR কোড সমর্থিত।'
+                  )}
                 </p>
                 <button
                   type="button"
@@ -436,7 +447,7 @@ export const CameraBarcodeScanner: React.FC<CameraBarcodeScannerProps> = ({
                   className="mt-3 px-4 py-2 rounded-[10px] bg-[#087F8C] hover:bg-[#066974] text-white text-xs font-bold cursor-pointer flex items-center gap-1.5"
                 >
                   <Camera className="w-4 h-4" />
-                  <span>Start Camera Scan</span>
+                  <span>{bi('Start Camera Scan', 'ক্যামেরা স্ক্যান শুরু করুন')}</span>
                 </button>
               </>
             )}
@@ -452,10 +463,10 @@ export const CameraBarcodeScanner: React.FC<CameraBarcodeScannerProps> = ({
                 )}
                 <p className="text-sm font-bold">
                   {status === 'permission_denied'
-                    ? 'Camera Permission Required'
+                    ? bi('Camera Permission Required', 'ক্যামেরার অনুমতি প্রয়োজন')
                     : status === 'unsupported'
-                    ? 'Camera Unavailable'
-                    : 'Camera Error'}
+                    ? bi('Camera Unavailable', 'ক্যামেরা পাওয়া যাচ্ছে না')
+                    : bi('Camera Error', 'ক্যামেরা ত্রুটি')}
                 </p>
                 <p className="text-xs text-slate-300 mt-1 max-w-sm">{errorMessage}</p>
                 {status !== 'unsupported' && (
@@ -465,7 +476,7 @@ export const CameraBarcodeScanner: React.FC<CameraBarcodeScannerProps> = ({
                     className="mt-3 px-4 py-2 rounded-[10px] bg-[#FF9D32] text-[#101B3F] text-xs font-bold cursor-pointer flex items-center gap-1.5"
                   >
                     <RefreshCw className="w-3.5 h-3.5" />
-                    <span>Retry Camera</span>
+                    <span>{bi('Retry Camera', 'আবার চেষ্টা করুন')}</span>
                   </button>
                 )}
               </>
@@ -479,7 +490,7 @@ export const CameraBarcodeScanner: React.FC<CameraBarcodeScannerProps> = ({
         <div className="flex items-center gap-2 min-w-0">
           {devices.length > 1 && (
             <select
-              aria-label="Select camera device"
+              aria-label={bi('Select camera device', 'ক্যামেরা নির্বাচন করুন')}
               value={selectedDeviceId}
               onChange={e => {
                 setSelectedDeviceId(e.target.value);
@@ -489,13 +500,13 @@ export const CameraBarcodeScanner: React.FC<CameraBarcodeScannerProps> = ({
             >
               {devices.map((d, idx) => (
                 <option key={d.deviceId} value={d.deviceId}>
-                  {d.label || `Camera ${idx + 1}`}
+                  {d.label || bi(`Camera ${idx + 1}`, `ক্যামেরা ${formatNum(idx + 1)}`)}
                 </option>
               ))}
             </select>
           )}
           <span className="text-[11px] text-slate-500 dark:text-slate-400 hidden sm:inline">
-            1D Barcodes + QR Code
+            {bi('1D Barcodes + QR Code', '1D বারকোড + QR কোড')}
           </span>
         </div>
 
@@ -510,7 +521,7 @@ export const CameraBarcodeScanner: React.FC<CameraBarcodeScannerProps> = ({
               className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-[#1F3158] bg-slate-100 dark:bg-[#162344] text-slate-700 dark:text-slate-200 font-semibold text-xs hover:bg-slate-200 cursor-pointer flex items-center gap-1.5"
             >
               <CameraOff className="w-3.5 h-3.5" />
-              <span>Stop Camera</span>
+              <span>{bi('Stop Camera', 'ক্যামেরা বন্ধ করুন')}</span>
             </button>
           ) : (
             <button
@@ -519,7 +530,7 @@ export const CameraBarcodeScanner: React.FC<CameraBarcodeScannerProps> = ({
               className="px-3 py-1.5 rounded-lg bg-[#087F8C] hover:bg-[#066974] text-white font-semibold text-xs cursor-pointer flex items-center gap-1.5"
             >
               <Camera className="w-3.5 h-3.5" />
-              <span>Start Camera</span>
+              <span>{bi('Start Camera', 'ক্যামেরা চালু করুন')}</span>
             </button>
           )}
         </div>
@@ -534,7 +545,7 @@ export const CameraBarcodeScanner: React.FC<CameraBarcodeScannerProps> = ({
               type="text"
               value={manualCode}
               onChange={e => setManualCode(e.target.value)}
-              placeholder="Or type barcode / SKU / QR code manually..."
+              placeholder={bi('Or type barcode / SKU / QR code manually...', 'অথবা বারকোড / SKU / QR কোড লিখুন...')}
               className="w-full pl-9 pr-3 py-2 text-xs font-mono rounded-lg border border-slate-200 dark:border-[#1F3158] bg-white dark:bg-[#0E182E] text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#087F8C]/25 focus:border-[#087F8C]"
             />
           </div>
@@ -542,7 +553,7 @@ export const CameraBarcodeScanner: React.FC<CameraBarcodeScannerProps> = ({
             type="submit"
             className="px-3.5 py-2 rounded-lg bg-[#101B3F] hover:bg-[#1C2E63] text-white text-xs font-bold cursor-pointer shrink-0"
           >
-            Lookup
+            {bi('Lookup', 'খুঁজুন')}
           </button>
         </form>
       )}

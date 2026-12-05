@@ -31,6 +31,7 @@ import { belowFloorService } from '../../services/belowFloorService';
 import { isValidUuid } from '../../lib/supabase';
 import { isSalesmanOrCashierRole, normalizeRoleKey, roleKeyToLegacyUserRole } from '../../utils/rbacDefaults';
 import { Module2DIcon } from '../icons/Protiva2DIcons';
+import { PageHeader, AlertBanner } from '../ui';
 import {
   Settings,
   Save,
@@ -727,43 +728,27 @@ export const SettingsView: React.FC = () => {
 
   return (
     <div className="space-y-6 max-w-5xl mx-auto">
-      {/* Header & Colorful Section Filter Tabs */}
-      <div className="bg-white dark:bg-[#101B35] rounded-xl border border-slate-200 dark:border-[#1F3158] p-4 sm:p-5 space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-start gap-3">
-            <Module2DIcon moduleId="settings" size="header" />
-            <div>
-              <h2 className="text-lg font-bold text-slate-900 dark:text-white tracking-tight">
-                Settings &amp; Store Control Center
-              </h2>
-              <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
-                Manage appearance, language, user access roles, multi-store accounts, invoice headers, and cloud sync.
-              </p>
-            </div>
-          </div>
-
-          {feedback && (
-            <div
-              className={`flex items-center gap-2 text-xs font-semibold px-3 py-2 rounded-lg border shrink-0 ${
-                feedback.tone === 'success'
-                  ? 'text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-500/10 border-emerald-200 dark:border-emerald-500/30'
-                  : 'text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-500/10 border-rose-200 dark:border-rose-500/30'
-              }`}
-            >
-              {feedback.tone === 'success' ? (
-                <CheckCircle2 className="w-4 h-4 shrink-0" />
-              ) : (
-                <AlertTriangle className="w-4 h-4 shrink-0" />
-              )}
-              <span>{feedback.text}</span>
-            </div>
-          )}
-        </div>
-
-        {/* Colorful Settings Navigation Bar (Green Active + White Text) */}
+      <PageHeader
+        moduleId="settings"
+        breadcrumbs={[
+          { label: 'System' },
+          { label: 'Settings & Control Center' },
+        ]}
+        title="Settings & Store Control Center"
+        subtitle="Manage appearance, language, user access roles, multi-store accounts, invoice headers, and cloud sync."
+        actions={
+          feedback ? (
+            <AlertBanner
+              tone={feedback.tone === 'success' ? 'success' : 'danger'}
+              message={feedback.text}
+              className="py-2 px-3"
+            />
+          ) : undefined
+        }
+      >
         <div
           data-testid="settings-tabs-bar"
-          className="flex flex-wrap items-center gap-2 p-1.5 bg-slate-100/90 dark:bg-[#0B1428] rounded-xl border border-slate-200 dark:border-[#1F3158]"
+          className="flex flex-wrap items-center gap-2 p-1.5 bg-[#EFF6FF]/75 dark:bg-[#0B1428] rounded-[12px] border border-[#DCE6F5] dark:border-[#243B70]"
         >
           {settingsTabs.map(tab => {
             const isActive = activeSection === tab.id;
@@ -775,8 +760,8 @@ export const SettingsView: React.FC = () => {
                 aria-pressed={isActive}
                 className={`inline-flex items-center gap-2 px-3.5 py-2 min-h-[40px] text-xs font-bold rounded-[10px] border transition-all whitespace-nowrap cursor-pointer ${
                   isActive
-                    ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
-                    : 'bg-white dark:bg-[#101B35] text-slate-700 dark:text-slate-200 border-slate-200 dark:border-[#1F3158] hover:bg-emerald-50 dark:hover:bg-emerald-950/35 hover:border-emerald-300'
+                    ? 'bg-[#1D4ED8] text-white border-[#1D4ED8] shadow-xs'
+                    : 'bg-white dark:bg-[#101B3F] text-[#475569] dark:text-slate-200 border-[#DCE6F5] dark:border-[#243B70] hover:bg-[#EFF6FF] dark:hover:bg-[#172855] hover:border-[#BFDBFE]'
                 }`}
               >
                 <span className={`shrink-0 flex items-center justify-center ${isActive ? 'brightness-110' : ''}`}>
@@ -787,18 +772,18 @@ export const SettingsView: React.FC = () => {
             );
           })}
         </div>
-      </div>
+      </PageHeader>
 
       {/* SECTION 0: PREFERENCES, LOCALIZATION, APPEARANCE & ACCESS MANAGEMENT */}
       {showPreferencesSection && (
         <section
           data-testid="settings-preferences-section"
-          className="bg-white dark:bg-[#101B35] rounded-xl border border-slate-200 dark:border-[#1F3158] p-5 space-y-5 text-xs"
+          className="ptv-card p-5 space-y-5 text-xs"
         >
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-200 dark:border-[#1F3158]">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-[#DCE6F5] dark:border-[#243B70]">
             <div>
-              <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                <Sparkles className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+              <h3 className="text-sm font-bold text-[#0F172A] dark:text-white flex items-center gap-2">
+                <Sparkles className="w-4 h-4 text-[#1D4ED8] dark:text-[#22D3EE]" />
                 <span>Preferences, Language, Appearance &amp; Access Control</span>
               </h3>
               <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
