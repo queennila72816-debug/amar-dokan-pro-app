@@ -66,9 +66,12 @@ import {
   Sun,
   Moon,
   Sparkles,
+  Award,
+  Code2,
+  Copyright,
 } from 'lucide-react';
 
-type SettingsSectionTab = 'all' | 'preferences' | 'stores' | 'profile' | 'advanced' | 'voice' | 'sync';
+type SettingsSectionTab = 'all' | 'preferences' | 'stores' | 'profile' | 'advanced' | 'voice' | 'sync' | 'about';
 
 class VoiceSettingsErrorBoundary extends React.Component<
   { children: React.ReactNode },
@@ -677,6 +680,7 @@ export const SettingsView: React.FC = () => {
   const showAdvancedSection = activeSection === 'all' || activeSection === 'advanced';
   const showVoiceSection = activeSection === 'all' || activeSection === 'voice';
   const showSyncSection = activeSection === 'all' || activeSection === 'sync';
+  const showAboutSection = activeSection === 'all' || activeSection === 'about';
 
   const normalizedRole = normalizeRoleKey(currentUserRole);
 
@@ -723,6 +727,15 @@ export const SettingsView: React.FC = () => {
       id: 'sync',
       label: 'Cloud Sync & Backup',
       icon: <Module2DIcon moduleId="activity-center" size={18} />,
+    },
+    {
+      id: 'about',
+      label: 'About PROTIVA',
+      icon: (
+        <Info
+          className={`w-4 h-4 ${activeSection === 'about' ? 'text-white' : 'text-[#087F8C] dark:text-[#D6AD60]'}`}
+        />
+      ),
     },
   ];
 
@@ -2545,6 +2558,95 @@ export const SettingsView: React.FC = () => {
             </div>
           </div>
         </div>
+      )}
+
+      {/* SECTION D: ABOUT PROTIVA */}
+      {showAboutSection && (
+        <section
+          data-testid="settings-about-protiva-section"
+          aria-labelledby="about-protiva-heading"
+          className="bg-white dark:bg-[#101B35] rounded-xl border border-slate-200 dark:border-[#1F3158] p-5 space-y-4 text-xs shadow-xs"
+        >
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-200 dark:border-[#1F3158]">
+            <div>
+              <h3
+                id="about-protiva-heading"
+                className="text-sm font-bold text-[#101B3F] dark:text-white flex items-center gap-2"
+              >
+                <Info className="w-4 h-4 text-[#087F8C] dark:text-[#D6AD60]" />
+                <span>About PROTIVA</span>
+              </h3>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                Application identity, release version, and developer information.
+              </p>
+            </div>
+          </div>
+
+          <div className="rounded-xl bg-gradient-to-r from-[#101B3F] via-[#172855] to-[#101B3F] border border-[#243B70] p-4 sm:p-5 text-white">
+            <div className="flex flex-col sm:flex-row sm:items-center gap-4">
+              <div className="inline-flex items-center justify-center self-start sm:self-center bg-white rounded-xl px-3.5 py-2 shadow-sm border border-white/85 shrink-0">
+                <img
+                  src={APP_IDENTITY.logoPath}
+                  alt={`${APP_IDENTITY.name} — ${APP_IDENTITY.tagline}`}
+                  className="h-10 sm:h-12 w-auto object-contain select-none"
+                />
+              </div>
+
+              <div className="min-w-0 space-y-1">
+                <div className="text-base sm:text-lg font-extrabold tracking-tight text-white">
+                  {APP_IDENTITY.name}
+                </div>
+                <p className="text-xs sm:text-sm font-medium text-[#5EEAD4]">
+                  {APP_IDENTITY.tagline}
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-[#0B1428] border border-slate-200 dark:border-[#1F3158] flex items-start gap-3">
+              <div className="w-8 h-8 rounded-lg bg-[#087F8C]/12 dark:bg-[#087F8C]/20 text-[#087F8C] dark:text-[#5EEAD4] flex items-center justify-center shrink-0">
+                <Award className="w-4 h-4" />
+              </div>
+              <div className="min-w-0">
+                <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                  Application Version
+                </div>
+                <div className="text-xs font-bold text-[#101B3F] dark:text-white mt-0.5 font-mono-num">
+                  Version {APP_IDENTITY.version}
+                </div>
+              </div>
+            </div>
+
+            <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-[#0B1428] border border-slate-200 dark:border-[#1F3158] flex items-start gap-3">
+              <div className="w-8 h-8 rounded-lg bg-[#D6AD60]/18 text-[#9A6B16] dark:text-[#D6AD60] flex items-center justify-center shrink-0">
+                <Code2 className="w-4 h-4" />
+              </div>
+              <div className="min-w-0">
+                <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                  Developer
+                </div>
+                <div className="text-xs font-bold text-[#101B3F] dark:text-white mt-0.5">
+                  {APP_IDENTITY.developerCredit}
+                </div>
+              </div>
+            </div>
+
+            <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-[#0B1428] border border-slate-200 dark:border-[#1F3158] flex items-start gap-3">
+              <div className="w-8 h-8 rounded-lg bg-[#101B3F]/10 dark:bg-[#1D4ED8]/20 text-[#101B3F] dark:text-[#93C5FD] flex items-center justify-center shrink-0">
+                <Copyright className="w-4 h-4" />
+              </div>
+              <div className="min-w-0">
+                <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                  Copyright
+                </div>
+                <div className="text-xs font-semibold text-[#101B3F] dark:text-slate-200 mt-0.5">
+                  {APP_IDENTITY.copyright}
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
       )}
 
       {/* EDIT STORE MODAL */}

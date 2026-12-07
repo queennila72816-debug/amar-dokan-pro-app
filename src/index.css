@@ -532,8 +532,8 @@
 }
 
 @media (max-width: 767px) {
-  .adp-shell-footer-fixed.adp-shell-footer-above-nav {
-    bottom: calc(56px + env(safe-area-inset-bottom, 0px));
+  .adp-shell-footer-fixed {
+    display: none !important;
   }
 }
 
@@ -541,9 +541,6 @@
 @media (max-width: 900px) and (max-height: 460px) and (orientation: landscape) {
   .adp-mobile-bottom-nav {
     display: none !important;
-  }
-  .adp-shell-footer-fixed.adp-shell-footer-above-nav {
-    bottom: 0;
   }
   .adp-main-mobile-pad {
     padding-bottom: 0.75rem !important;

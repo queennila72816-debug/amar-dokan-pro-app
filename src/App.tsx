@@ -241,6 +241,12 @@ const MainLayout: React.FC = () => {
     const containerEl = contentContainerRef.current;
     if (!containerEl || typeof window === 'undefined') return;
 
+    if (deviceLayout.deviceType === 'mobile') {
+      setFooterBounds(null);
+      setFooterClearance(0);
+      return;
+    }
+
     const syncFooterGeometry = () => {
       const rect = containerEl.getBoundingClientRect();
       if (rect.width > 0) {
@@ -654,8 +660,10 @@ const MainLayout: React.FC = () => {
     }
   };
 
+  const isMobileViewport = deviceLayout.deviceType === 'mobile';
+
   const adaptiveShell =
-    deviceLayout.deviceType === 'mobile'
+    isMobileViewport
       ? resolveMobileLayoutClasses(Boolean(platformViewActive && isPlatformAdmin))
       : deviceLayout.deviceType === 'tablet'
       ? resolveTabletLayoutClasses(deviceLayout, Boolean(platformViewActive && isPlatformAdmin))
@@ -699,11 +707,15 @@ const MainLayout: React.FC = () => {
           <div
             ref={contentContainerRef}
             className={adaptiveShell.containerClass}
-            style={{
-              paddingBottom: `${
-                adaptiveShell.showBottomNav ? footerClearance + 56 : footerClearance
-              }px`,
-            }}
+            style={
+              isMobileViewport
+                ? undefined
+                : {
+                    paddingBottom: `${
+                      adaptiveShell.showBottomNav ? footerClearance + 56 : footerClearance
+                    }px`,
+                  }
+            }
           >
             {platformViewActive && isPlatformAdmin ? (
               <AppErrorBoundary key="platform" title="Unable to load Platform Console">
@@ -835,15 +847,17 @@ const MainLayout: React.FC = () => {
               </AppErrorBoundary>
               </>
             )}
-            <AppFooter
-              variant="shell"
-              hasBottomNav={adaptiveShell.showBottomNav}
-              fixedStyle={
-                footerBounds
-                  ? { left: `${footerBounds.left}px`, width: `${footerBounds.width}px` }
-                  : undefined
-              }
-            />
+            {!isMobileViewport && (
+              <AppFooter
+                variant="shell"
+                hasBottomNav={adaptiveShell.showBottomNav}
+                fixedStyle={
+                  footerBounds
+                    ? { left: `${footerBounds.left}px`, width: `${footerBounds.width}px` }
+                    : undefined
+                }
+              />
+            )}
           </div>
         </main>
       </div>
