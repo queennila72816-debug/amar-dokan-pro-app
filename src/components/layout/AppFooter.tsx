@@ -5,11 +5,15 @@ import { useTranslation } from '../../i18n';
 export interface AppFooterProps {
   variant?: 'shell' | 'auth';
   className?: string;
+  fixedStyle?: React.CSSProperties;
+  hasBottomNav?: boolean;
 }
 
 export const AppFooter: React.FC<AppFooterProps> = ({
   variant = 'shell',
   className = '',
+  fixedStyle,
+  hasBottomNav = false,
 }) => {
   const { t } = useTranslation();
 
@@ -40,7 +44,10 @@ export const AppFooter: React.FC<AppFooterProps> = ({
   return (
     <footer
       data-testid="app-footer"
-      className={`mt-6 pt-3.5 pb-1 border-t border-[#DCE6F5] dark:border-[#243B70] text-[11px] text-[#475569] dark:text-slate-400 flex flex-col sm:flex-row items-center justify-between gap-2 no-print ${className}`}
+      style={fixedStyle}
+      className={`adp-shell-footer-fixed ${
+        hasBottomNav ? 'adp-shell-footer-above-nav' : ''
+      } pt-3.5 pb-1 border-t border-[#DCE6F5] dark:border-[#243B70] text-[11px] text-[#475569] dark:text-slate-400 flex flex-col sm:flex-row items-center justify-between gap-2 no-print ${className}`}
     >
       <div className="flex items-center flex-wrap justify-center sm:justify-start gap-x-2 gap-y-0.5">
         <span className="font-extrabold text-[#101B3F] dark:text-white tracking-tight">

@@ -1,4 +1,4 @@
-import React, { Suspense, useState, useEffect, useRef, useCallback, useTransition } from 'react';
+import React, { Suspense, useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback, useTransition } from 'react';
 import { AppProvider, useApp } from './context/AppContext';
 import { ThemeProvider } from './context/ThemeContext';
 import { ActionFeedbackProvider } from './context/ActionFeedbackContext';
@@ -35,7 +35,75 @@ import {
   loadLocalUserPreferences,
   loadUserPreferencesFromSupabase,
 } from './utils/userPreferencesService';
-import { Loader2, LogOut, ShieldAlert, AlertTriangle, X, CheckCircle2, Info } from 'lucide-react';
+import { Loader2, LogOut, ShieldAlert, AlertTriangle, X, CheckCircle2, Info, RotateCcw } from 'lucide-react';
+
+interface ErrorBoundaryProps {
+  children: React.ReactNode;
+  title?: string;
+  onReset?: () => void;
+}
+
+interface ErrorBoundaryState {
+  hasError: boolean;
+  errorMessage: string;
+}
+
+class AppErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoundaryState> {
+  constructor(props: ErrorBoundaryProps) {
+    super(props);
+    this.state = { hasError: false, errorMessage: '' };
+  }
+
+  static getDerivedStateFromError(error: Error): ErrorBoundaryState {
+    return {
+      hasError: true,
+      errorMessage: error?.message || 'An unexpected rendering error occurred.',
+    };
+  }
+
+  componentDidCatch(error: Error, info: React.ErrorInfo): void {
+    console.error('[PROTIVA ErrorBoundary]', error, info?.componentStack);
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="min-h-[320px] flex flex-col items-center justify-center p-6 text-center bg-[var(--bg-app,#F3F7FD)] text-[var(--text-primary,#0F172A)]">
+          <div className="max-w-md w-full adp-card p-6 space-y-3 border border-rose-200 dark:border-rose-900/50">
+            <div className="w-12 h-12 rounded-[12px] bg-rose-500/15 text-rose-600 dark:text-rose-400 flex items-center justify-center mx-auto">
+              <AlertTriangle className="w-6 h-6" />
+            </div>
+            <h2 className="text-base font-bold">{this.props.title || 'Unable to display this view'}</h2>
+            <p className="text-xs text-[var(--text-secondary,#475569)] break-words">
+              {this.state.errorMessage}
+            </p>
+            <div className="flex items-center justify-center gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => {
+                  this.setState({ hasError: false, errorMessage: '' });
+                  this.props.onReset?.();
+                }}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-[10px] bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-bold cursor-pointer transition-colors"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>Retry View</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => window.location.reload()}
+                className="px-4 py-2 rounded-[10px] border border-[var(--border-color,#DCE6F5)] text-xs font-semibold cursor-pointer hover:bg-slate-100 dark:hover:bg-[#172855] transition-colors"
+              >
+                Reload App
+              </button>
+            </div>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
 
 const TAB_TO_MODULE_MAP: Record<string, LegacyAppModule> = {
   dashboard: 'dashboard',
@@ -94,14 +162,20 @@ const RouteModuleFallback: React.FC = () => {
   );
 };
 
+const RouteComponentHost: React.FC<{ routeId: string; componentProps?: Record<string, any> }> = ({
+  routeId,
+  componentProps,
+}) => {
+  const Component = useMemo(
+    () => getResolvedRouteComponent(routeId) || getLazyRouteComponent(routeId),
+    [routeId]
+  );
+  if (!Component) return null;
+  return <Component {...(componentProps || {})} />;
+};
+
 function renderRouteElement(routeId: string, props?: Record<string, any>): React.ReactNode {
-  const ResolvedComponent = getResolvedRouteComponent(routeId);
-  if (ResolvedComponent) {
-    return <ResolvedComponent {...(props || {})} />;
-  }
-  const LazyComponent = getLazyRouteComponent(routeId);
-  if (!LazyComponent) return null;
-  return <LazyComponent {...(props || {})} />;
+  return <RouteComponentHost routeId={routeId} componentProps={props} />;
 }
 
 const MainLayout: React.FC = () => {
@@ -148,6 +222,9 @@ const MainLayout: React.FC = () => {
   const [compatReport] = useState(() => evaluateBrowserCompatibility());
   const [compatBannerDismissed, setCompatBannerDismissed] = useState<boolean>(false);
   const mainScrollRef = useRef<HTMLElement>(null);
+  const contentContainerRef = useRef<HTMLDivElement>(null);
+  const [footerBounds, setFooterBounds] = useState<{ left: number; width: number } | null>(null);
+  const [footerClearance, setFooterClearance] = useState<number>(52);
   const deviceLayout = useDeviceLayout();
 
   useEffect(() => {
@@ -159,6 +236,41 @@ const MainLayout: React.FC = () => {
   useEffect(() => {
     mainScrollRef.current?.scrollTo({ top: 0, behavior: 'auto' });
   }, [activeTab]);
+
+  useLayoutEffect(() => {
+    const containerEl = contentContainerRef.current;
+    if (!containerEl || typeof window === 'undefined') return;
+
+    const syncFooterGeometry = () => {
+      const rect = containerEl.getBoundingClientRect();
+      if (rect.width > 0) {
+        setFooterBounds(prev =>
+          prev && Math.abs(prev.left - rect.left) < 0.5 && Math.abs(prev.width - rect.width) < 0.5
+            ? prev
+            : { left: rect.left, width: rect.width }
+        );
+      }
+      const footerEl = containerEl.querySelector<HTMLElement>('[data-testid="app-footer"]');
+      if (footerEl) {
+        const h = Math.ceil(footerEl.getBoundingClientRect().height);
+        if (h > 0) {
+          setFooterClearance(prev => (prev === h + 16 ? prev : h + 16));
+        }
+      }
+    };
+
+    syncFooterGeometry();
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(syncFooterGeometry) : null;
+    ro?.observe(containerEl);
+    if (containerEl.parentElement) ro?.observe(containerEl.parentElement);
+    const footerEl = containerEl.querySelector<HTMLElement>('[data-testid="app-footer"]');
+    if (footerEl) ro?.observe(footerEl);
+    window.addEventListener('resize', syncFooterGeometry);
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener('resize', syncFooterGeometry);
+    };
+  }, [deviceLayout.deviceType, deviceLayout.orientation, platformViewActive, isLoading, isBusinessConfigured]);
 
   // Password recovery state.
   const [isRecovery, setIsRecovery] = useState<boolean>(() => {
@@ -584,11 +696,21 @@ const MainLayout: React.FC = () => {
           ref={mainScrollRef}
           className={adaptiveShell.mainClass}
         >
-          <div className={adaptiveShell.containerClass}>
+          <div
+            ref={contentContainerRef}
+            className={adaptiveShell.containerClass}
+            style={{
+              paddingBottom: `${
+                adaptiveShell.showBottomNav ? footerClearance + 56 : footerClearance
+              }px`,
+            }}
+          >
             {platformViewActive && isPlatformAdmin ? (
-              <Suspense fallback={<RouteModuleFallback />}>
-                {renderRouteElement('platform')}
-              </Suspense>
+              <AppErrorBoundary key="platform" title="Unable to load Platform Console">
+                <Suspense fallback={<RouteModuleFallback />}>
+                  {renderRouteElement('platform')}
+                </Suspense>
+              </AppErrorBoundary>
             ) : (
               <>
               {businessStatusBanner && (
@@ -702,12 +824,26 @@ const MainLayout: React.FC = () => {
                   <div className="h-full w-1/3 rounded-full bg-[#1D4ED8] animate-pulse" />
                 </div>
               )}
-              <Suspense fallback={<RouteModuleFallback />}>
-                {renderContent()}
-              </Suspense>
+              <AppErrorBoundary
+                key={activeTab}
+                title="Unable to load module"
+                onReset={() => handleTabChange('dashboard')}
+              >
+                <Suspense fallback={<RouteModuleFallback />}>
+                  {renderContent()}
+                </Suspense>
+              </AppErrorBoundary>
               </>
             )}
-            <AppFooter variant="shell" />
+            <AppFooter
+              variant="shell"
+              hasBottomNav={adaptiveShell.showBottomNav}
+              fixedStyle={
+                footerBounds
+                  ? { left: `${footerBounds.left}px`, width: `${footerBounds.width}px` }
+                  : undefined
+              }
+            />
           </div>
         </main>
       </div>
@@ -729,17 +865,19 @@ const MainLayout: React.FC = () => {
 
 export default function App() {
   return (
-    <DeviceLayoutProvider>
-      <LanguageProvider>
-        <ThemeProvider>
-          <ActionFeedbackProvider>
-            <AppProvider>
-              <MainLayout />
-            </AppProvider>
-            <GlobalFeedbackToast />
-          </ActionFeedbackProvider>
-        </ThemeProvider>
-      </LanguageProvider>
-    </DeviceLayoutProvider>
+    <AppErrorBoundary title="PROTIVA encountered a display error">
+      <DeviceLayoutProvider>
+        <LanguageProvider>
+          <ThemeProvider>
+            <ActionFeedbackProvider>
+              <AppProvider>
+                <MainLayout />
+              </AppProvider>
+              <GlobalFeedbackToast />
+            </ActionFeedbackProvider>
+          </ThemeProvider>
+        </LanguageProvider>
+      </DeviceLayoutProvider>
+    </AppErrorBoundary>
   );
 }
