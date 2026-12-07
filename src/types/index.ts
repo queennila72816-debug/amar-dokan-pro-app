@@ -475,6 +475,7 @@ export interface Customer {
   nidBackUrl?: string;
   kycConsent?: boolean;
   kycConsentAt?: string;
+  branchId?: string;
 }
 
 export interface CustomerTransaction {
@@ -488,6 +489,7 @@ export interface CustomerTransaction {
   paymentMethod?: PaymentMethod;
   referenceId?: string;
   note?: string;
+  branchId?: string;
 }
 
 export interface Supplier {
@@ -502,6 +504,7 @@ export interface Supplier {
   totalPurchase: number;
   totalPaid: number;
   createdAt: string;
+  branchId?: string;
 }
 
 export interface SupplierTransaction {
@@ -515,6 +518,7 @@ export interface SupplierTransaction {
   paymentMethod?: PaymentMethod;
   referenceId?: string;
   note?: string;
+  branchId?: string;
 }
 
 export interface StockMovement {
@@ -562,6 +566,7 @@ export interface Account {
   accountType: 'cash' | 'bank' | 'mobile_bank';
   accountNumber?: string;
   balance: number;
+  branchId?: string;
 }
 
 export type ExpensePaymentStatus = 'paid' | 'unpaid';

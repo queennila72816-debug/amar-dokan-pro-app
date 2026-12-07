@@ -8,9 +8,7 @@ import { InvoiceModal } from '../pos/InvoiceModal';
 import { supabase, isSupabaseConfigured } from '../../lib/supabase';
 import { isSalesmanOrCashierRole } from '../../utils/rbacDefaults';
 import {
-  isWithinRange,
-  matchesBranchFilter,
-  resolveMainBranchId,
+  computeSellerDashboardMetrics,
 } from '../../utils/dashboardMetrics';
 import { Module2DIcon } from '../icons/Protiva2DIcons';
 import {
@@ -35,8 +33,18 @@ interface SellerDashboardViewProps {
 }
 
 export const SellerDashboardView: React.FC<SellerDashboardViewProps> = ({ onOpenPOS }) => {
-  const { sales, user, currentUserRole, currentEmployee, settings, branches, activeBranchId } = useApp();
-  const { bi, formatMoney, formatNum, formatDate: fmtDate, paymentLabel, statusLabel } = useTranslation();
+  const {
+    sales,
+    installmentAgreements,
+    user,
+    currentUserRole,
+    currentEmployee,
+    settings,
+    branches,
+    authorizedBranches,
+    activeBranchId,
+  } = useApp();
+  const { t, bi, formatMoney, formatNum, formatDate: fmtDate, paymentLabel, statusLabel } = useTranslation();
 
   const [selectedInvoice, setSelectedInvoice] = useState<Sale | null>(null);
   const [isPasswordModalOpen, setIsPasswordModalOpen] = useState(false);
@@ -48,69 +56,58 @@ export const SellerDashboardView: React.FC<SellerDashboardViewProps> = ({ onOpen
   const sellerDisplayName =
     currentEmployee?.name || user?.user_metadata?.full_name || user?.email?.split('@')[0] || (isSalesmanOrCashierRole(currentUserRole) ? bi('Staff', 'কর্মী') : bi('Seller', 'বিক্রেতা'));
 
-  const mainBranchId = useMemo(() => resolveMainBranchId(branches), [branches]);
-  const currentBranch = branches.find(b => b.id === activeBranchId) || branches[0];
-  const effectiveBranchId = currentBranch?.id || activeBranchId || undefined;
-  const biz = resolveBusinessProfile(settings, currentBranch);
-  const shopLogo = getShopLogo(settings);
-
-  const sellerSales = useMemo(() => {
-    return sales.filter(s => {
-      if (!matchesBranchFilter(s.branchId, effectiveBranchId, mainBranchId)) return false;
-      if (user?.id && s.sellerId === user.id) return true;
-      if (currentEmployee?.id && s.employeeId === currentEmployee.id) return true;
-      if (currentEmployee?.employeeCode && s.employeeCode === currentEmployee.employeeCode) return true;
-      if (s.employeeName === sellerDisplayName || s.servedBy === sellerDisplayName || s.sellerName === sellerDisplayName) return true;
-      if (user?.email && s.servedBy === user.email) return true;
-      return false;
-    });
-  }, [sales, effectiveBranchId, mainBranchId, user, currentEmployee, sellerDisplayName]);
-
-  const todaySales = useMemo(() => {
-    const now = new Date();
-    return sellerSales.filter(
-      s => s.status !== 'voided' && s.status !== 'returned' && isWithinRange(s.date, 'today', now)
-    );
-  }, [sellerSales]);
-
-  const todayTotalAmount = useMemo(
-    () => todaySales.reduce((acc, curr) => acc + Math.max(0, (curr.total || 0) - (curr.refundedAmount || 0)), 0),
-    [todaySales]
+  const authorizedBranchIds = useMemo(
+    () => authorizedBranches.map(b => b.id),
+    [authorizedBranches]
   );
 
-  const todayTransactionCount = todaySales.length;
-  const todayAvgTicket = todayTransactionCount > 0 ? Math.round(todayTotalAmount / todayTransactionCount) : 0;
+  const sellerSnapshot = useMemo(
+    () =>
+      computeSellerDashboardMetrics({
+        sales,
+        installmentAgreements,
+        branches,
+        activeBranchId,
+        authorizedBranchIds,
+        userId: user?.id,
+        userEmail: user?.email,
+        employeeId: currentEmployee?.id,
+        employeeCode: currentEmployee?.employeeCode,
+        sellerDisplayName,
+      }),
+    [
+      sales,
+      installmentAgreements,
+      branches,
+      activeBranchId,
+      authorizedBranchIds,
+      user?.id,
+      user?.email,
+      currentEmployee?.id,
+      currentEmployee?.employeeCode,
+      sellerDisplayName,
+    ]
+  );
 
-  const methodBreakdown = useMemo(() => {
-    const breakdown = { cash: 0, bkash: 0, nagad: 0, bank: 0, due: 0 };
+  const {
+    branchScope,
+    todayTotalAmount,
+    todayTransactionCount,
+    todayAvgTicket,
+    methodBreakdown,
+    recentTransactions,
+  } = sellerSnapshot;
 
-    todaySales.forEach(s => {
-      if (s.due > 0) breakdown.due += s.due;
-      if (s.payments && s.payments.length > 0) {
-        s.payments.forEach(p => {
-          if (p.method === 'cash') breakdown.cash += p.amount;
-          else if (p.method === 'bkash') breakdown.bkash += p.amount;
-          else if (p.method === 'nagad') breakdown.nagad += p.amount;
-          else if (p.method === 'bank' || p.method === 'card') breakdown.bank += p.amount;
-          else breakdown.cash += p.amount;
-        });
-      } else {
-        if (s.paymentMethod === 'cash') breakdown.cash += s.paid;
-        else if (s.paymentMethod === 'bkash') breakdown.bkash += s.paid;
-        else if (s.paymentMethod === 'nagad') breakdown.nagad += s.paid;
-        else if (s.paymentMethod === 'bank' || s.paymentMethod === 'card') breakdown.bank += s.paid;
-        else breakdown.cash += s.paid;
-      }
-    });
+  const agreementBySaleId = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const agr of installmentAgreements) {
+      if (agr.saleId) map.set(agr.saleId, Math.max(0, agr.remainingDue || 0));
+    }
+    return map;
+  }, [installmentAgreements]);
 
-    return breakdown;
-  }, [todaySales]);
-
-  const recentTransactions = useMemo(() => {
-    return [...sellerSales]
-      .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
-      .slice(0, 15);
-  }, [sellerSales]);
+  const biz = resolveBusinessProfile(settings, branchScope.activeBranch);
+  const shopLogo = getShopLogo(settings);
 
   const handleChangePassword = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -158,7 +155,7 @@ export const SellerDashboardView: React.FC<SellerDashboardViewProps> = ({ onOpen
           <div>
             <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[8px] bg-white/10 border border-[#FF9D32]/35 text-[11px] font-semibold text-[#FF9D32] mb-1.5 sm:mb-2">
               <Sparkles className="w-3.5 h-3.5" />
-              <span>{biz.shopName} · {biz.branchName || bi('Main Branch', 'প্রধান শাখা')}</span>
+              <span>{biz.shopName} · {branchScope.isAllBranches ? t('common.allBranches') : (biz.branchName || bi('Main Branch', 'প্রধান শাখা'))}</span>
             </div>
             <h1 className="text-lg sm:text-2xl font-bold tracking-tight text-white">
               {bi(`Welcome back, ${sellerDisplayName}!`, `স্বাগতম, ${sellerDisplayName}!`)}
@@ -316,7 +313,9 @@ export const SellerDashboardView: React.FC<SellerDashboardViewProps> = ({ onOpen
 
         {/* Mobile Card View */}
         <div className="md:hidden divide-y divide-[#E2E8F0] dark:divide-[#1F3158]">
-          {recentTransactions.map(sale => (
+          {recentTransactions.map(sale => {
+            const effectiveDue = agreementBySaleId.get(sale.id) ?? sale.due;
+            return (
             <div key={`mob-${sale.id}`} className="p-3.5 space-y-2 text-xs">
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
@@ -364,13 +363,14 @@ export const SellerDashboardView: React.FC<SellerDashboardViewProps> = ({ onOpen
                 </div>
                 <div className="text-right">
                   <span className="block text-[10px] text-[#64748B] dark:text-slate-400">{bi('Due', 'বাকি')}</span>
-                  <span className={`font-mono-num font-bold ${sale.due > 0 ? 'text-[#F06464]' : 'text-slate-400'}`}>
-                    {sale.due > 0 ? formatMoney(sale.due) : '—'}
+                  <span className={`font-mono-num font-bold ${effectiveDue > 0 ? 'text-[#F06464]' : 'text-slate-400'}`}>
+                    {effectiveDue > 0 ? formatMoney(effectiveDue) : '—'}
                   </span>
                 </div>
               </div>
             </div>
-          ))}
+            );
+          })}
           {recentTransactions.length === 0 && (
             <div className="py-10 text-center text-xs text-[#64748B] dark:text-slate-400 flex flex-col items-center gap-2 px-4">
               <Module2DIcon moduleId="invoice" size="empty" />
@@ -402,7 +402,9 @@ export const SellerDashboardView: React.FC<SellerDashboardViewProps> = ({ onOpen
               </tr>
             </thead>
             <tbody className="divide-y divide-[#E2E8F0] dark:divide-[#1F3158]">
-              {recentTransactions.map(sale => (
+              {recentTransactions.map(sale => {
+                const effectiveDue = agreementBySaleId.get(sale.id) ?? sale.due;
+                return (
                 <tr key={sale.id} className="hover:bg-[#F8FAFC] dark:hover:bg-[#162344]/60 transition-colors">
                   <td className="px-4 py-3 font-mono font-bold text-[#172033] dark:text-white">
                     {sale.invoiceNumber}
@@ -420,8 +422,8 @@ export const SellerDashboardView: React.FC<SellerDashboardViewProps> = ({ onOpen
                     {formatMoney(sale.paid)}
                   </td>
                   <td className="px-4 py-3 text-right font-mono-num font-bold">
-                    <span className={sale.due > 0 ? 'text-[#F06464]' : 'text-slate-400'}>
-                      {sale.due > 0 ? formatMoney(sale.due) : '—'}
+                    <span className={effectiveDue > 0 ? 'text-[#F06464]' : 'text-slate-400'}>
+                      {effectiveDue > 0 ? formatMoney(effectiveDue) : '—'}
                     </span>
                   </td>
                   <td className="px-4 py-3 capitalize text-[#64748B] dark:text-slate-300 font-medium">
@@ -452,7 +454,8 @@ export const SellerDashboardView: React.FC<SellerDashboardViewProps> = ({ onOpen
                     </button>
                   </td>
                 </tr>
-              ))}
+                );
+              })}
 
               {recentTransactions.length === 0 && (
                 <tr>

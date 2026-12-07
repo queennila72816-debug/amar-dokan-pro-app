@@ -1312,6 +1312,41 @@ export const staffRbacService = {
   },
 
   /**
+   * Fetches explicit branch assignments from public.staff_branch_access for the signed-in user.
+   */
+  async fetchUserBranchAccess(
+    businessId: string,
+    userId?: string | null
+  ): Promise<{ branchIds: string[]; defaultBranchId?: string }> {
+    const validBizId = sanitizeUuid(businessId);
+    const validUserId = sanitizeUuid(userId);
+    if (!isSupabaseConfigured || !validBizId || !validUserId) {
+      return { branchIds: [] };
+    }
+    try {
+      const { data, error } = await supabase
+        .from('staff_branch_access')
+        .select('branch_id, is_default, can_view')
+        .eq('business_id', validBizId)
+        .eq('user_id', validUserId)
+        .eq('can_view', true);
+      if (error || !Array.isArray(data)) {
+        return { branchIds: [] };
+      }
+      const branchIds: string[] = [];
+      let defaultBranchId: string | undefined;
+      for (const row of data as Array<{ branch_id?: string; is_default?: boolean }>) {
+        if (!row.branch_id) continue;
+        if (!branchIds.includes(row.branch_id)) branchIds.push(row.branch_id);
+        if (row.is_default && !defaultBranchId) defaultBranchId = row.branch_id;
+      }
+      return { branchIds, defaultBranchId };
+    } catch {
+      return { branchIds: [] };
+    }
+  },
+
+  /**
    * Activity & Login History Logging (immutable append-only)
    */
   async logActivity(

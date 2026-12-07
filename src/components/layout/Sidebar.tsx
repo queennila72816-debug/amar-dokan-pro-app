@@ -12,6 +12,10 @@ import { getModuleTheme } from '../../config/moduleTheme';
 import { Module2DIcon } from '../icons/Protiva2DIcons';
 import { AdaptiveShellClasses } from './MobileLayout';
 import { prefetchRoute } from '../../utils/routePrefetch';
+import {
+  computeBranchAlertCounts,
+  resolveBranchScope,
+} from '../../utils/dashboardMetrics';
 
 interface SidebarProps {
   activeTab: string;
@@ -32,11 +36,13 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
     settings,
     products,
     customers,
+    sales,
     installmentAgreements,
     canAccess,
     currentUserRole,
     activeRoleDefinition,
     branches,
+    authorizedBranches,
     activeBranchId,
     userBusinesses,
     activeBusinessId,
@@ -45,28 +51,44 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
   const { t, formatNum } = useTranslation();
   const [collapsed, setCollapsed] = useState(false);
 
-  const activeBranch = useMemo(
-    () => branches.find(b => b.id === activeBranchId) || branches[0],
-    [branches, activeBranchId]
+  const authorizedBranchIds = useMemo(
+    () => authorizedBranches.map(b => b.id),
+    [authorizedBranches]
   );
 
+  const branchScope = useMemo(
+    () => resolveBranchScope({ branches, activeBranchId, authorizedBranchIds }),
+    [branches, activeBranchId, authorizedBranchIds]
+  );
+  const activeBranch = branchScope.activeBranch;
+  const activeBranchDisplayName = branchScope.isAllBranches
+    ? t('common.allBranches')
+    : activeBranch?.name || '';
+
   const { lowStockCount, dueCustomerCount, overdueInstallmentCount } = useMemo(() => {
-    let low = 0;
-    for (let i = 0; i < products.length; i++) {
-      const p = products[i];
-      if (p.isActive !== false && p.currentStock <= p.minStockAlert) low += 1;
-    }
-    let due = 0;
-    for (let i = 0; i < customers.length; i++) {
-      if (customers[i].currentDue > 0) due += 1;
-    }
-    let overdue = 0;
-    for (let i = 0; i < installmentAgreements.length; i++) {
-      const a = installmentAgreements[i];
-      if (a.status !== 'paid' && a.overdueAmount > 0) overdue += 1;
-    }
-    return { lowStockCount: low, dueCustomerCount: due, overdueInstallmentCount: overdue };
-  }, [products, customers, installmentAgreements]);
+    const counts = computeBranchAlertCounts({
+      products,
+      customers,
+      sales,
+      installmentAgreements,
+      branches,
+      activeBranchId,
+      authorizedBranchIds,
+    });
+    return {
+      lowStockCount: counts.outOfStockCount + counts.lowStockCount,
+      dueCustomerCount: counts.dueCustomersCount,
+      overdueInstallmentCount: counts.overdueInstallmentCount,
+    };
+  }, [
+    products,
+    customers,
+    sales,
+    installmentAgreements,
+    branches,
+    activeBranchId,
+    authorizedBranchIds,
+  ]);
 
   const visibleItems = useMemo(
     () =>
@@ -246,7 +268,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
               </button>
               <div
                 className="w-9 h-9 mx-auto rounded-[10px] bg-[#243B70] flex items-center justify-center text-[#FF9D32] font-bold text-xs"
-                title={`${getBusinessDisplayName(settings)} (${activeBranch?.name || t('common.mainBranch')})`}
+                title={`${getBusinessDisplayName(settings)} (${activeBranchDisplayName || t('common.mainBranch')})`}
               >
                 {getBusinessDisplayName(settings).slice(0, 1).toUpperCase()}
               </div>
@@ -285,9 +307,9 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
                     {getBusinessDisplayName(settings)}
                   </div>
                 )}
-                {activeBranch && (
+                {activeBranchDisplayName && (
                   <div className="mt-1 text-[10.5px] text-[#CBD5E1] truncate">
-                    {t('sidebar.branchLabel', { name: activeBranch.name })}
+                    {t('sidebar.branchLabel', { name: activeBranchDisplayName })}
                   </div>
                 )}
               </div>

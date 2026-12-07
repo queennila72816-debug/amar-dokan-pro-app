@@ -4,17 +4,10 @@ import { useTranslation } from '../../i18n';
 import { resolveBusinessProfile } from '../../config/appIdentity';
 import { getShopLogo } from '../../utils/printEngine';
 import {
-  computeDashboardMetrics,
-  computeInstallmentDashboardStats,
+  computeUnifiedDashboardSnapshot,
   DailyAnalyticsPoint,
   DashboardTimeRange,
-  matchesBranchFilter,
-  resolveMainBranchId,
 } from '../../utils/dashboardMetrics';
-import {
-  computeDashboardDueSummary,
-  getLocalIsoDate,
-} from '../../utils/dueManagementUtils';
 import { Module2DIcon } from '../icons/Protiva2DIcons';
 import { prefetchRoute } from '../../utils/routePrefetch';
 import { Store, Building2 } from 'lucide-react';
@@ -56,15 +49,17 @@ export const DashboardView: React.FC<DashboardViewProps> = React.memo(({
     accounts,
     accountTransactions,
     branches,
+    authorizedBranches,
     activeBranchId,
     setActiveBranchId,
     currentUserRole,
     hasPermission,
+    saleReturns,
     installmentAgreements,
     installmentPayments,
   } = useApp();
 
-  const { bi, formatMoney, formatNum, formatDate: fmtDate, paymentLabel, statusLabel } = useTranslation();
+  const { t, bi, formatMoney, formatNum, formatDate: fmtDate, paymentLabel, statusLabel } = useTranslation();
 
   const [timeRange, setTimeRange] = useState<DashboardTimeRange>('today');
   const [chartDays, setChartDays] = useState<7 | 14 | 30>(14);
@@ -73,43 +68,14 @@ export const DashboardView: React.FC<DashboardViewProps> = React.memo(({
   const canViewProfit = hasPermission('profit_loss_reports', 'view');
   const isStaffMasked = !canViewProfit || currentUserRole === 'salesman' || currentUserRole === 'cashier';
 
-  const mainBranchId = useMemo(() => resolveMainBranchId(branches), [branches]);
-  const activeBranch = useMemo(
-    () => branches.find(b => b.id === activeBranchId) || branches[0],
-    [branches, activeBranchId]
-  );
-  const effectiveBranchId = activeBranch?.id || activeBranchId || undefined;
-
-  const biz = resolveBusinessProfile(settings, activeBranch);
-  const shopLogo = getShopLogo(settings);
-  const isEasyMode = settings.uiMode === 'easy';
-
-  const branchSales = useMemo(
-    () => sales.filter(s => matchesBranchFilter(s.branchId, effectiveBranchId, mainBranchId)),
-    [sales, effectiveBranchId, mainBranchId]
+  const authorizedBranchIds = useMemo(
+    () => authorizedBranches.map(b => b.id),
+    [authorizedBranches]
   );
 
-  const branchPurchases = useMemo(
-    () => purchases.filter(p => matchesBranchFilter(p.branchId, effectiveBranchId, mainBranchId)),
-    [purchases, effectiveBranchId, mainBranchId]
-  );
-
-  const branchExpenses = useMemo(
-    () => expenses.filter(e => matchesBranchFilter(e.branchId, effectiveBranchId, mainBranchId)),
-    [expenses, effectiveBranchId, mainBranchId]
-  );
-
-  const branchInstallmentAgreements = useMemo(
+  const snapshot = useMemo(
     () =>
-      installmentAgreements.filter(agr =>
-        matchesBranchFilter(agr.branchId, effectiveBranchId, mainBranchId)
-      ),
-    [installmentAgreements, effectiveBranchId, mainBranchId]
-  );
-
-  const metrics = useMemo(
-    () =>
-      computeDashboardMetrics({
+      computeUnifiedDashboardSnapshot({
         sales,
         purchases,
         expenses,
@@ -117,8 +83,13 @@ export const DashboardView: React.FC<DashboardViewProps> = React.memo(({
         customers,
         suppliers,
         accounts,
+        accountTransactions,
         branches,
-        branchId: effectiveBranchId,
+        saleReturns,
+        installmentAgreements,
+        installmentPayments,
+        activeBranchId,
+        authorizedBranchIds,
         range: timeRange,
         chartDays,
       }),
@@ -130,36 +101,38 @@ export const DashboardView: React.FC<DashboardViewProps> = React.memo(({
       customers,
       suppliers,
       accounts,
+      accountTransactions,
       branches,
-      effectiveBranchId,
+      saleReturns,
+      installmentAgreements,
+      installmentPayments,
+      activeBranchId,
+      authorizedBranchIds,
       timeRange,
       chartDays,
     ]
   );
 
-  const dueAlertMetrics = useMemo(
-    () =>
-      computeDashboardDueSummary({
-        sales: branchSales,
-        installmentAgreements: branchInstallmentAgreements,
-        customers,
-        todayIso: getLocalIsoDate(),
-      }),
-    [branchSales, branchInstallmentAgreements, customers]
-  );
+  const {
+    branchScope,
+    branchSales,
+    branchPurchases,
+    branchExpenses,
+    branchAccountTransactions,
+    agreementBySaleId,
+    metrics,
+    dueAlertMetrics,
+    installmentKpis,
+  } = snapshot;
 
-  const installmentKpis = useMemo(
-    () =>
-      computeInstallmentDashboardStats({
-        agreements: installmentAgreements,
-        payments: installmentPayments,
-        sales,
-        branchId: effectiveBranchId,
-        mainBranchId,
-        range: timeRange,
-      }),
-    [installmentAgreements, installmentPayments, sales, effectiveBranchId, mainBranchId, timeRange]
-  );
+  const activeBranch = branchScope.activeBranch;
+  const effectiveBranchId = branchScope.effectiveBranchId;
+  const biz = resolveBusinessProfile(settings, activeBranch);
+  const displayBranchBadge = branchScope.isAllBranches
+    ? t('common.allBranches')
+    : biz.branchName;
+  const shopLogo = getShopLogo(settings);
+  const isEasyMode = settings.uiMode === 'easy';
 
   // Unified recent transactions strictly from branch-scoped sales, purchases, expenses, and account transactions
   const recentTransactions = useMemo(() => {
@@ -174,12 +147,8 @@ export const DashboardView: React.FC<DashboardViewProps> = React.memo(({
       badgeClass: string;
     }[] = [];
 
-    const branchAccountTx = accountTransactions.filter(tx =>
-      matchesBranchFilter(tx.branchId, effectiveBranchId, mainBranchId)
-    );
-
-    if (branchAccountTx.length > 0) {
-      branchAccountTx.slice(0, 8).forEach(tx => {
+    if (branchAccountTransactions.length > 0) {
+      branchAccountTransactions.slice(0, 8).forEach(tx => {
         const isIn =
           tx.type === 'sale_payment' ||
           tx.type === 'customer_payment' ||
@@ -251,7 +220,7 @@ export const DashboardView: React.FC<DashboardViewProps> = React.memo(({
     return items
       .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
       .slice(0, 7);
-  }, [accountTransactions, branchSales, branchPurchases, branchExpenses, effectiveBranchId, mainBranchId, bi, paymentLabel]);
+  }, [branchAccountTransactions, branchSales, branchPurchases, branchExpenses, bi, paymentLabel]);
 
   const maxSalesChartVal = useMemo(
     () => Math.max(1, ...metrics.dailySeries.map(d => d.salesAmount)),
@@ -301,12 +270,12 @@ export const DashboardView: React.FC<DashboardViewProps> = React.memo(({
               <h1 className="text-base sm:text-xl font-extrabold text-[#172033] dark:text-white tracking-tight truncate">
                 {biz.shopName}
               </h1>
-              {biz.branchName && (
+              {displayBranchBadge && (
                 <span
                   data-testid="dashboard-active-branch-badge"
                   className="text-[10.5px] sm:text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800/60 px-2 py-0.5 rounded-[6px]"
                 >
-                  {biz.branchName}
+                  {displayBranchBadge}
                 </span>
               )}
               {isEasyMode && (
@@ -349,17 +318,18 @@ export const DashboardView: React.FC<DashboardViewProps> = React.memo(({
           <span className="text-[11px] sm:text-xs font-bold uppercase tracking-wider text-[#64748B] dark:text-slate-400">
             {bi(`Executive KPIs (${rangeLabel})`, `মূল পরিসংখ্যান (${rangeLabel})`)}
           </span>
-          {branches.length > 1 && (
+          {authorizedBranches.length > 1 && (
             <div className="inline-flex items-center gap-1.5 px-2 py-1 rounded-[9px] bg-white dark:bg-[#101B35] border border-[#E2E8F0] dark:border-[#1F3158] text-xs shadow-2xs">
               <Module2DIcon moduleId="branches" size={15} />
               <select
                 aria-label={bi('Dashboard Branch Scope', 'ড্যাশবোর্ড শাখা নির্বাচন')}
                 data-testid="dashboard-branch-selector"
-                value={effectiveBranchId || ''}
+                value={branchScope.isAllBranches ? 'all' : effectiveBranchId || ''}
                 onChange={(e) => setActiveBranchId(e.target.value)}
                 className="bg-transparent text-xs font-semibold text-[#172033] dark:text-white focus:outline-none cursor-pointer pr-1 max-w-[160px] truncate"
               >
-                {branches.map(b => (
+                <option value="all">{t('common.allBranches')}</option>
+                {authorizedBranches.map(b => (
                   <option key={b.id} value={b.id}>
                     {b.name}
                   </option>
@@ -876,7 +846,9 @@ export const DashboardView: React.FC<DashboardViewProps> = React.memo(({
           </div>
           {/* Mobile Card View */}
           <div className="md:hidden divide-y divide-[#E2E8F0] dark:divide-[#1F3158]">
-            {branchSales.slice(0, 5).map(sale => (
+            {branchSales.slice(0, 5).map(sale => {
+              const effectiveDue = agreementBySaleId.get(sale.id)?.remainingDue ?? sale.due;
+              return (
               <div key={`mob-${sale.id}`} className="p-3 flex items-center justify-between gap-3">
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
@@ -905,14 +877,15 @@ export const DashboardView: React.FC<DashboardViewProps> = React.memo(({
                   <div className="text-sm font-bold font-mono-num text-[#172033] dark:text-white">
                     {formatMoney(sale.total)}
                   </div>
-                  {sale.due > 0 && (
+                  {effectiveDue > 0 && (
                     <div className="text-[11px] font-mono-num font-semibold text-[#F59E0B]">
-                      {bi('Due', 'বাকি')}: {formatMoney(sale.due)}
+                      {bi('Due', 'বাকি')}: {formatMoney(effectiveDue)}
                     </div>
                   )}
                 </div>
               </div>
-            ))}
+              );
+            })}
             {branchSales.length === 0 && (
               <div className="px-4 py-6 text-center text-xs text-[#64748B] dark:text-slate-400 flex flex-col items-center gap-2">
                 <Module2DIcon moduleId="invoice" size="empty" />
@@ -933,7 +906,9 @@ export const DashboardView: React.FC<DashboardViewProps> = React.memo(({
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#E2E8F0] dark:divide-[#1F3158]">
-                {branchSales.slice(0, 5).map(sale => (
+                {branchSales.slice(0, 5).map(sale => {
+                  const effectiveDue = agreementBySaleId.get(sale.id)?.remainingDue ?? sale.due;
+                  return (
                   <tr key={sale.id} className="hover:bg-[#F8FAFC] dark:hover:bg-[#162344]/60 transition-colors">
                     <td className="px-4 py-2.5 font-mono font-semibold text-[#172033] dark:text-white whitespace-nowrap">
                       {sale.invoiceNumber}
@@ -945,7 +920,7 @@ export const DashboardView: React.FC<DashboardViewProps> = React.memo(({
                       {formatMoney(sale.total)}
                     </td>
                     <td className="px-4 py-2.5 text-right font-mono-num text-[#F59E0B]">
-                      {sale.due > 0 ? formatMoney(sale.due) : '—'}
+                      {effectiveDue > 0 ? formatMoney(effectiveDue) : '—'}
                     </td>
                     <td className="px-4 py-2.5">
                       <span
@@ -963,7 +938,8 @@ export const DashboardView: React.FC<DashboardViewProps> = React.memo(({
                       </span>
                     </td>
                   </tr>
-                ))}
+                  );
+                })}
                 {branchSales.length === 0 && (
                   <tr>
                     <td colSpan={5} className="px-4 py-8 text-center text-[#64748B] dark:text-slate-400">
@@ -1223,7 +1199,7 @@ export const DashboardView: React.FC<DashboardViewProps> = React.memo(({
 
           <div className="pt-2.5 sm:pt-3 border-t border-[#E2E8F0] dark:border-[#1F3158] mt-2.5 sm:mt-3">
             <div className="flex items-center justify-between text-xs font-bold text-[#172033] dark:text-white">
-              <span>{bi(`Liquid Cash & Bank (${accounts.length})`, `নগদ ও ব্যাংক স্থিতি (${formatNum(accounts.length)})`)}</span>
+              <span>{bi(`Liquid Cash & Bank (${metrics.accountCount})`, `নগদ ও ব্যাংক স্থিতি (${formatNum(metrics.accountCount)})`)}</span>
               <span className="font-mono-num text-[#10B981] text-sm">
                 {formatMoney(metrics.totalAccountBalance)}
               </span>

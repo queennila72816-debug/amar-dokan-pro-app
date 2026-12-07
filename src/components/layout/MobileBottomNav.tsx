@@ -5,6 +5,7 @@ import { getMobileBottomTabs, getNavShortLabel } from '../../config/navigation';
 import { useTranslation } from '../../i18n';
 import { Module2DIcon } from '../icons/Protiva2DIcons';
 import { prefetchRoute } from '../../utils/routePrefetch';
+import { computeBranchAlertCounts } from '../../utils/dashboardMetrics';
 
 interface MobileBottomNavProps {
   activeTab: string;
@@ -19,7 +20,17 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = React.memo(({
   isDrawerOpen,
   onToggleDrawer,
 }) => {
-  const { canAccess, currentUserRole, products, customers, installmentAgreements } = useApp();
+  const {
+    canAccess,
+    currentUserRole,
+    products,
+    customers,
+    sales,
+    installmentAgreements,
+    branches,
+    authorizedBranches,
+    activeBranchId,
+  } = useApp();
   const { t, bi, formatNum } = useTranslation();
 
   const primaryTabs = useMemo(
@@ -27,23 +38,35 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = React.memo(({
     [canAccess, currentUserRole]
   );
 
+  const authorizedBranchIds = useMemo(
+    () => authorizedBranches.map(b => b.id),
+    [authorizedBranches]
+  );
+
   const { lowStockCount, dueCustomerCount, overdueInstallmentCount } = useMemo(() => {
-    let low = 0;
-    for (let i = 0; i < products.length; i++) {
-      const p = products[i];
-      if (p.isActive !== false && p.currentStock <= p.minStockAlert) low += 1;
-    }
-    let due = 0;
-    for (let i = 0; i < customers.length; i++) {
-      if (customers[i].currentDue > 0) due += 1;
-    }
-    let overdue = 0;
-    for (let i = 0; i < installmentAgreements.length; i++) {
-      const a = installmentAgreements[i];
-      if (a.status !== 'paid' && a.overdueAmount > 0) overdue += 1;
-    }
-    return { lowStockCount: low, dueCustomerCount: due, overdueInstallmentCount: overdue };
-  }, [products, customers, installmentAgreements]);
+    const counts = computeBranchAlertCounts({
+      products,
+      customers,
+      sales,
+      installmentAgreements,
+      branches,
+      activeBranchId,
+      authorizedBranchIds,
+    });
+    return {
+      lowStockCount: counts.outOfStockCount + counts.lowStockCount,
+      dueCustomerCount: counts.dueCustomersCount,
+      overdueInstallmentCount: counts.overdueInstallmentCount,
+    };
+  }, [
+    products,
+    customers,
+    sales,
+    installmentAgreements,
+    branches,
+    activeBranchId,
+    authorizedBranchIds,
+  ]);
 
   const getTabBadge = (tabId: string): number | undefined => {
     if (tabId === 'customers' && dueCustomerCount > 0) return dueCustomerCount;

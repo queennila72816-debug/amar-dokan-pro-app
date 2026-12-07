@@ -88,6 +88,7 @@ export const customerService = {
         nidBackUrl: c.nid_back_url || kyc.nidBackUrl || undefined,
         kycConsent: c.kyc_consent ?? kyc.kycConsent ?? undefined,
         kycConsentAt: c.kyc_consent_at || kyc.kycConsentAt || undefined,
+        branchId: c.branch_id || undefined,
       };
     });
   },
@@ -111,6 +112,7 @@ export const customerService = {
       paymentMethod: t.payment_method || undefined,
       referenceId: t.reference_id || undefined,
       note: t.note || undefined,
+      branchId: t.branch_id || undefined,
     }));
   },
 
@@ -138,6 +140,7 @@ export const customerService = {
     };
     const extendedPayload: any = {
       ...basePayload,
+      branch_id: sanitizeUuid(data.branchId),
       customer_code: data.customerCode || null,
       photo_url: data.photoUrl || null,
       nid_number: data.nidNumber || null,
@@ -184,7 +187,7 @@ export const customerService = {
     }
 
     if (opDue > 0) {
-      const { error: txErr } = await supabase.from('customer_transactions').insert({
+      const openingTxBase: any = {
         business_id: businessId,
         customer_id: res.id,
         customer_name: res.name,
@@ -192,7 +195,13 @@ export const customerService = {
         amount: opDue,
         balance_after: opDue,
         note: 'Opening customer balance',
-      });
+      };
+      let { error: txErr } = await supabase
+        .from('customer_transactions')
+        .insert({ ...openingTxBase, branch_id: sanitizeUuid(data.branchId) });
+      if (txErr && isMissingColumnError(txErr)) {
+        ({ error: txErr } = await supabase.from('customer_transactions').insert(openingTxBase));
+      }
       if (txErr) throw txErr;
     }
 
@@ -217,6 +226,7 @@ export const customerService = {
       nidBackUrl: res.nid_back_url || data.nidBackUrl || undefined,
       kycConsent: res.kyc_consent ?? data.kycConsent ?? undefined,
       kycConsentAt: res.kyc_consent_at || data.kycConsentAt || undefined,
+      branchId: res.branch_id || data.branchId || undefined,
     };
   },
 
@@ -352,6 +362,7 @@ export const supplierService = {
       totalPurchase: Number(s.total_purchase || 0),
       totalPaid: Number(s.total_paid || 0),
       createdAt: s.created_at,
+      branchId: s.branch_id || undefined,
     }));
   },
 
@@ -374,6 +385,7 @@ export const supplierService = {
       paymentMethod: t.payment_method || undefined,
       referenceId: t.reference_id || undefined,
       note: t.note || undefined,
+      branchId: t.branch_id || undefined,
     }));
   },
 
@@ -385,7 +397,7 @@ export const supplierService = {
   ): Promise<Supplier> {
     if (!isSupabaseConfigured) throw new Error('Supabase client is not configured.');
     const opDue = Number(data.openingDue || 0);
-    const payload = {
+    const basePayload: any = {
       business_id: businessId,
       name: data.name,
       company: data.company,
@@ -397,11 +409,20 @@ export const supplierService = {
       total_purchase: opDue,
       total_paid: 0,
     };
-    const { data: res, error } = await supabase.from('suppliers').insert(payload).select().single();
+    let res: any;
+    let error: any;
+    ({ data: res, error } = await supabase
+      .from('suppliers')
+      .insert({ ...basePayload, branch_id: sanitizeUuid(data.branchId) })
+      .select()
+      .single());
+    if (error && isMissingColumnError(error)) {
+      ({ data: res, error } = await supabase.from('suppliers').insert(basePayload).select().single());
+    }
     if (error) throw error;
 
     if (opDue > 0) {
-      const { error: txErr } = await supabase.from('supplier_transactions').insert({
+      const openingTxBase: any = {
         business_id: businessId,
         supplier_id: res.id,
         supplier_name: res.name,
@@ -409,7 +430,13 @@ export const supplierService = {
         amount: opDue,
         balance_after: opDue,
         note: 'Opening supplier balance',
-      });
+      };
+      let { error: txErr } = await supabase
+        .from('supplier_transactions')
+        .insert({ ...openingTxBase, branch_id: sanitizeUuid(data.branchId) });
+      if (txErr && isMissingColumnError(txErr)) {
+        ({ error: txErr } = await supabase.from('supplier_transactions').insert(openingTxBase));
+      }
       if (txErr) throw txErr;
     }
 
@@ -425,6 +452,7 @@ export const supplierService = {
       totalPurchase: Number(res.total_purchase || 0),
       totalPaid: Number(res.total_paid || 0),
       createdAt: res.created_at,
+      branchId: res.branch_id || data.branchId || undefined,
     };
   },
 
@@ -494,6 +522,7 @@ export const financeService = {
       accountType: a.account_type,
       accountNumber: a.account_number || undefined,
       balance: Number(a.balance || 0),
+      branchId: a.branch_id || undefined,
     }));
   },
 
@@ -521,7 +550,7 @@ export const financeService = {
 
   async insertAccount(data: Omit<Account, 'id'>, businessId: string): Promise<Account> {
     if (!isSupabaseConfigured) throw new Error('Supabase client is not configured.');
-    const payload = {
+    const basePayload: any = {
       business_id: businessId,
       name: data.name,
       account_type: data.accountType,
@@ -529,7 +558,16 @@ export const financeService = {
       balance: Number(data.balance) || 0,
       is_active: true,
     };
-    const { data: res, error } = await supabase.from('accounts').insert(payload).select().single();
+    let res: any;
+    let error: any;
+    ({ data: res, error } = await supabase
+      .from('accounts')
+      .insert({ ...basePayload, branch_id: sanitizeUuid(data.branchId) })
+      .select()
+      .single());
+    if (error && isMissingColumnError(error)) {
+      ({ data: res, error } = await supabase.from('accounts').insert(basePayload).select().single());
+    }
     if (error) throw error;
     return {
       id: res.id,
@@ -537,6 +575,7 @@ export const financeService = {
       accountType: res.account_type,
       accountNumber: res.account_number || undefined,
       balance: Number(res.balance || 0),
+      branchId: res.branch_id || data.branchId || undefined,
     };
   },
 

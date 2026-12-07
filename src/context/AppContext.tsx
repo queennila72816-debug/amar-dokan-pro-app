@@ -7,6 +7,7 @@ import {
   Supplier,
   Sale,
   SaleItem,
+  SaleReturn,
   Purchase,
   StockMovement,
   StockAdjustment,
@@ -132,6 +133,7 @@ import { generateSafeUuid } from '../utils/polyfills';
 import { useLanguage } from '../i18n';
 import { loadLocalUserLanguage } from '../utils/userPreferencesService';
 import { appQueryCache, buildScopedCacheKey } from '../utils/queryCache';
+import { resolveMainBranchId } from '../utils/dashboardMetrics';
 import {
   supabase,
   isSupabaseConfigured,
@@ -173,6 +175,7 @@ interface AppContextType {
   activeBranchId: string;
   setActiveBranchId: (branchId: string) => void;
   branches: Branch[];
+  authorizedBranches: Branch[];
   addBranch: (branch: Omit<Branch, 'id'>) => Promise<Branch>;
   updateBranch: (id: string, updates: Partial<Branch>) => Promise<void>;
   deleteBranch: (id: string) => Promise<{ success: boolean; message?: string }>;
@@ -247,6 +250,7 @@ interface AppContextType {
 
   // Sales & POS
   sales: Sale[];
+  saleReturns: SaleReturn[];
   recordSale: (saleData: Omit<Sale, 'id' | 'invoiceNumber' | 'date' | 'status'>) => Promise<Sale>;
   recordSaleReturn: (
     saleId: string,
@@ -626,22 +630,77 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const isAuthenticatedAdmin = authenticatedRoleKey === 'super_admin';
   const isAdmin = normalizeRoleKey(currentUserRole) === 'super_admin';
   const [activeBranchId, setActiveBranchIdState] = useState<string>('');
+  const [branches, setBranches] = useState<Branch[]>([]);
+  const [staffBranchAccessIds, setStaffBranchAccessIds] = useState<string[]>([]);
+  const [staffDefaultBranchId, setStaffDefaultBranchId] = useState<string>('');
+  const userIdRef = useRef<string | undefined>(user?.id);
+  userIdRef.current = user?.id;
   const activeBusinessIdRef = useRef<string>(activeBusinessId);
   activeBusinessIdRef.current = activeBusinessId;
   const activeBranchIdRef = useRef<string>(activeBranchId);
   activeBranchIdRef.current = activeBranchId;
   const loadBusinessInFlightRef = useRef<{ bizId: string; promise: Promise<void> } | null>(null);
 
+  const authorizedBranches = useMemo(() => {
+    if (isAdmin || isAuthenticatedAdmin || authenticatedRoleKey === 'super_admin') {
+      return branches;
+    }
+    if (staffBranchAccessIds.length > 0) {
+      const allowed = new Set(staffBranchAccessIds);
+      const filtered = branches.filter(b => allowed.has(b.id));
+      if (filtered.length > 0) return filtered;
+    }
+    if (currentEmployee?.branchId) {
+      const filtered = branches.filter(b => b.id === currentEmployee.branchId);
+      if (filtered.length > 0) return filtered;
+    }
+    return branches;
+  }, [
+    isAdmin,
+    isAuthenticatedAdmin,
+    authenticatedRoleKey,
+    branches,
+    staffBranchAccessIds,
+    currentEmployee,
+  ]);
+
+  const authorizedBranchesRef = useRef<Branch[]>(authorizedBranches);
+  authorizedBranchesRef.current = authorizedBranches;
+
   const setActiveBranchId = useCallback((nextBranchId: string) => {
+    const allowed = authorizedBranchesRef.current;
+    let resolvedId = nextBranchId;
+    if (allowed.length > 0) {
+      if (nextBranchId === 'all') {
+        resolvedId = allowed.length > 1 ? 'all' : allowed[0].id;
+      } else if (nextBranchId && !allowed.some(b => b.id === nextBranchId)) {
+        resolvedId = allowed[0].id;
+      }
+    }
     const prevBranchId = activeBranchIdRef.current;
     const bizId = activeBusinessIdRef.current;
-    if (bizId && prevBranchId !== nextBranchId) {
-      appQueryCache.invalidateBranchScoped(bizId, nextBranchId);
+    if (bizId && prevBranchId !== resolvedId) {
+      appQueryCache.invalidateBranchScoped(bizId, resolvedId);
     }
-    setActiveBranchIdState(nextBranchId);
+    setActiveBranchIdState(resolvedId);
   }, []);
 
-  const [branches, setBranches] = useState<Branch[]>([]);
+  useEffect(() => {
+    if (authorizedBranches.length === 0) return;
+    setActiveBranchIdState(prev => {
+      if (prev === 'all') {
+        return authorizedBranches.length > 1 ? 'all' : authorizedBranches[0].id;
+      }
+      if (!prev || !authorizedBranches.some(b => b.id === prev)) {
+        if (staffDefaultBranchId && authorizedBranches.some(b => b.id === staffDefaultBranchId)) {
+          return staffDefaultBranchId;
+        }
+        return authorizedBranches[0].id;
+      }
+      return prev;
+    });
+  }, [authorizedBranches, staffDefaultBranchId]);
+
   const [categories, setCategories] = useState<Category[]>(initialCategories);
   const [products, setProducts] = useState<Product[]>([]);
   const productsRef = useRef<Product[]>(products);
@@ -651,6 +710,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [supplierTransactions, setSupplierTransactions] = useState<SupplierTransaction[]>([]);
   const [sales, setSales] = useState<Sale[]>([]);
+  const [saleReturns, setSaleReturns] = useState<SaleReturn[]>([]);
   const salesRef = useRef<Sale[]>(sales);
   salesRef.current = sales;
   const [purchases, setPurchases] = useState<Purchase[]>([]);
@@ -950,8 +1010,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // Helper: Selective fast reloads from Supabase so React state matches DB after atomic RPCs
   const refreshAfterSale = useCallback(async (businessId: string) => {
-    const [salesList, prods, custs, custTxs, accs, accTxs, moves, approvals] = await Promise.all([
+    const [salesList, saleReturnList, prods, custs, custTxs, accs, accTxs, moves, approvals] = await Promise.all([
       salesService.fetchSales(businessId),
+      salesService.fetchSaleReturns(businessId).catch(() => []),
       productService.fetchProducts(businessId),
       customerService.fetchCustomers(businessId),
       customerService.fetchCustomerTransactions(businessId).catch(() => []),
@@ -961,6 +1022,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       belowFloorService.fetchApprovals(businessId).catch(() => []),
     ]);
     setSales(salesList);
+    setSaleReturns(saleReturnList);
     setProducts(prods);
     setCustomers(custs);
     setCustomerTransactions(custTxs);
@@ -1001,10 +1063,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, []);
 
   // Helper: Load all business data from Supabase (parallel core hydration + in-flight deduplication + non-blocking secondary deferral)
-  const loadBusinessData = useCallback(async (businessId: string, currentBranchId?: string) => {
+  const loadBusinessData = useCallback(async (businessId: string, currentBranchId?: string, authUserId?: string) => {
     if (loadBusinessInFlightRef.current && loadBusinessInFlightRef.current.bizId === businessId) {
       return loadBusinessInFlightRef.current.promise;
     }
+
+    const effectiveUserId = authUserId || userIdRef.current;
 
     const execPromise = (async () => {
     try {
@@ -1104,12 +1168,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           isMain: Boolean(b.is_main),
         }));
         setBranches(loadedBranches);
-        if (!currentBranchId || !loadedBranches.some(b => b.id === currentBranchId)) {
-          setActiveBranchId(loadedBranches[0].id);
+        if (currentBranchId === 'all' && loadedBranches.length > 1) {
+          setActiveBranchIdState('all');
+        } else if (!currentBranchId || !loadedBranches.some(b => b.id === currentBranchId)) {
+          setActiveBranchIdState(loadedBranches[0].id);
         }
       } else {
         setBranches([]);
-        setActiveBranchId('');
+        setActiveBranchIdState('');
       }
 
       if (catData && catData.length > 0) {
@@ -1133,10 +1199,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         accsRes,
         expsRes,
         salesRes,
+        saleReturnsRes,
         purRes,
         offersRes,
         rolesRes,
         employeesRes,
+        branchAccessRes,
         installmentsRes,
         protectionRes,
       ] = await Promise.allSettled([
@@ -1146,10 +1214,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         financeService.fetchAccounts(businessId),
         financeService.fetchExpenses(businessId),
         salesService.fetchSales(businessId),
+        salesService.fetchSaleReturns(businessId),
         purchaseService.fetchPurchases(businessId),
         comboOfferService.fetchOffers(businessId),
         staffRbacService.fetchRolesAndPermissions(businessId),
         staffRbacService.fetchEmployees(businessId),
+        staffRbacService.fetchUserBranchAccess(businessId, effectiveUserId),
         installmentService.fetchAll(businessId),
         belowFloorService.fetchProtectionStatus(businessId),
       ]);
@@ -1162,10 +1232,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (accsRes.status === 'fulfilled') setAccounts(accsRes.value);
       if (expsRes.status === 'fulfilled') setExpenses(expsRes.value);
       if (salesRes.status === 'fulfilled') setSales(loadedSales);
+      if (saleReturnsRes.status === 'fulfilled') setSaleReturns(saleReturnsRes.value);
       if (purRes.status === 'fulfilled') setPurchases(purRes.value);
       if (offersRes.status === 'fulfilled') setComboOffers(offersRes.value);
       if (rolesRes.status === 'fulfilled') setRoles(rolesRes.value);
       if (employeesRes.status === 'fulfilled') setEmployees(employeesRes.value);
+      if (branchAccessRes.status === 'fulfilled') {
+        const accessInfo = branchAccessRes.value;
+        setStaffBranchAccessIds(accessInfo.branchIds);
+        setStaffDefaultBranchId(accessInfo.defaultBranchId || accessInfo.branchIds[0] || '');
+      } else {
+        setStaffBranchAccessIds([]);
+        setStaffDefaultBranchId('');
+      }
       if (installmentsRes.status === 'fulfilled') {
         setInstallmentAgreements(installmentsRes.value.agreements);
         setInstallmentPayments(installmentsRes.value.payments);
@@ -1261,6 +1340,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (!isConfigured) {
         setIsBusinessConfigured(false);
         setBranches([]);
+        setStaffBranchAccessIds([]);
+        setStaffDefaultBranchId('');
         setAccounts([]);
         setProducts([]);
         setCustomers([]);
@@ -1268,6 +1349,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setSuppliers([]);
         setSupplierTransactions([]);
         setSales([]);
+        setSaleReturns([]);
         setPurchases([]);
         setExpenses([]);
         setAccountTransactions([]);
@@ -1354,6 +1436,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const savedSales =
         localStorage.getItem(`${bizPrefix}_SALES`) || localStorage.getItem(`${STORAGE_KEY}_SALES`);
       if (savedSales) setSales(JSON.parse(savedSales));
+
+      const savedSaleReturns =
+        localStorage.getItem(`${bizPrefix}_SALE_RETURNS`) || localStorage.getItem(`${STORAGE_KEY}_SALE_RETURNS`);
+      if (savedSaleReturns) setSaleReturns(JSON.parse(savedSaleReturns));
 
       const savedPurchases =
         localStorage.getItem(`${bizPrefix}_PURCHASES`) || localStorage.getItem(`${STORAGE_KEY}_PURCHASES`);
@@ -1522,9 +1608,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           setIsBusinessConfigured(isConfigured);
 
           if (isConfigured) {
-            if (branchId) setActiveBranchId(branchId);
+            if (branchId) setActiveBranchIdState(branchId);
             await Promise.all([
-              loadBusinessData(bizId, branchId),
+              loadBusinessData(bizId, branchId, authUser.id),
               refreshSubscriptionForBusiness(bizId),
             ]);
             const empName =
@@ -1553,9 +1639,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               .catch(() => {});
           } else {
             setBranches([]);
+            setStaffBranchAccessIds([]);
+            setStaffDefaultBranchId('');
             setAccounts([]);
             setProducts([]);
             setSales([]);
+            setSaleReturns([]);
             await refreshSubscriptionForBusiness('');
           }
         } else if (membershipsList.length > 0 && activeMemberships.length === 0 && !platformMe.isPlatformAdmin) {
@@ -1580,12 +1669,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             setActiveBusinessId(accessCheck.businessId);
             setIsBusinessConfigured(true);
             await Promise.all([
-              loadBusinessData(accessCheck.businessId, accessCheck.employee?.branchId),
+              loadBusinessData(accessCheck.businessId, accessCheck.employee?.branchId, authUser.id),
               refreshSubscriptionForBusiness(accessCheck.businessId),
             ]);
           } else {
             setActiveBusinessId('');
-            setActiveBranchId('');
+            setActiveBranchIdState('');
             setIsBusinessConfigured(false);
           }
         } else if (platformMe.isPlatformAdmin) {
@@ -1593,7 +1682,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           setAuthenticatedRoleKey('super_admin');
           setCurrentUserRoleState('owner');
           setActiveBusinessId('');
-          setActiveBranchId('');
+          setActiveBranchIdState('');
           setIsBusinessConfigured(true);
           setPlatformViewActive(true);
           await refreshSubscriptionForBusiness('');
@@ -1602,13 +1691,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           setAuthenticatedRoleKey('super_admin');
           setCurrentUserRoleState('owner');
           setActiveBusinessId('');
-          setActiveBranchId('');
+          setActiveBranchIdState('');
           setIsBusinessConfigured(false);
           setPlatformViewActive(false);
           setBranches([]);
+          setStaffBranchAccessIds([]);
+          setStaffDefaultBranchId('');
           setAccounts([]);
           setProducts([]);
           setSales([]);
+          setSaleReturns([]);
           setPurchases([]);
           setCustomers([]);
           setSuppliers([]);
@@ -2082,12 +2174,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
 
     const refreshSalesGroup = async () => {
-      const [salesList, approvals] = await Promise.all([
+      const [salesList, saleReturnList, approvals] = await Promise.all([
         salesService.fetchSales(activeBusinessId),
+        salesService.fetchSaleReturns(activeBusinessId).catch(() => []),
         belowFloorService.fetchApprovals(activeBusinessId).catch(() => []),
       ]);
       if (isDisposed) return;
       setSales(salesList);
+      setSaleReturns(saleReturnList);
       setBelowFloorApprovals(approvals);
     };
 
@@ -2143,7 +2237,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
 
     const refreshOrgGroup = async () => {
-      const [{ data: bizRow }, { data: brRows }, rolesList, empsList] = await Promise.all([
+      const [{ data: bizRow }, { data: brRows }, rolesList, empsList, branchAccessRows] = await Promise.all([
         supabase.from('businesses').select('*').eq('id', activeBusinessId).maybeSingle(),
         supabase
           .from('branches')
@@ -2153,6 +2247,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           .order('created_at', { ascending: true }),
         staffRbacService.fetchRolesAndPermissions(activeBusinessId).catch(() => []),
         staffRbacService.fetchEmployees(activeBusinessId).catch(() => []),
+        staffRbacService.fetchUserBranchAccess(activeBusinessId, user?.id).catch(() => null),
       ]);
       if (isDisposed) return;
       if (bizRow) {
@@ -2182,6 +2277,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
       if (rolesList.length > 0) setRoles(rolesList);
       if (empsList.length > 0) setEmployees(empsList);
+      if (branchAccessRows) {
+        setStaffBranchAccessIds(branchAccessRows.branchIds);
+        setStaffDefaultBranchId(branchAccessRows.defaultBranchId || branchAccessRows.branchIds[0] || '');
+      }
     };
 
     const filterBiz = `business_id=eq.${activeBusinessId}`;
@@ -2477,7 +2576,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setSession(null);
       setUser(null);
       setActiveBusinessId('');
-      setActiveBranchId('');
+      setActiveBranchIdState('');
+      setBranches([]);
+      setStaffBranchAccessIds([]);
+      setStaffDefaultBranchId('');
+      setSaleReturns([]);
       setIsBusinessConfigured(false);
       setIsLoading(false);
       supabase.auth
@@ -2544,9 +2647,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           setActiveSubscription(null);
           setCreateNewBusinessModalOpen(false);
           setActiveBusinessId('');
-          setActiveBranchId('');
+          setActiveBranchIdState('');
+          setBranches([]);
+          setStaffBranchAccessIds([]);
+          setStaffDefaultBranchId('');
           setProducts([]);
           setSales([]);
+          setSaleReturns([]);
           setPurchases([]);
           setCustomers([]);
           setSuppliers([]);
@@ -2792,6 +2899,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           ['SUPPLIERS', suppliers],
           ['SUPPLIER_TXS', supplierTransactions],
           ['SALES', sales],
+          ['SALE_RETURNS', saleReturns],
           ['PURCHASES', purchases],
           ['ACCOUNTS', accounts],
           ['ACCOUNT_TXS', accountTransactions],
@@ -2823,6 +2931,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     suppliers,
     supplierTransactions,
     sales,
+    saleReturns,
     purchases,
     accounts,
     accountTransactions,
@@ -2950,9 +3059,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setAuthenticatedRoleKey('super_admin');
     setCurrentUserRoleState('owner');
     setActiveBusinessId('');
-    setActiveBranchId('');
+    setActiveBranchIdState('');
+    setBranches([]);
+    setStaffBranchAccessIds([]);
+    setStaffDefaultBranchId('');
     setProducts([]);
     setSales([]);
+    setSaleReturns([]);
     setPurchases([]);
     setCustomers([]);
     setSuppliers([]);
@@ -3491,10 +3604,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         ])
       );
 
+      setStaffBranchAccessIds([]);
+      setStaffDefaultBranchId('');
       setProducts([]);
       setCustomers([]);
       setSuppliers([]);
       setSales([]);
+      setSaleReturns([]);
       setPurchases([]);
       setExpenses([]);
       setEmployees([]);
@@ -5283,6 +5399,32 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             : s
         )
       );
+      setSaleReturns(prev => [
+        {
+          id: `sret-${Date.now()}`,
+          saleId,
+          invoiceNumber: sale.invoiceNumber,
+          date: now,
+          customerId: sale.customerId,
+          customerName: sale.customerName,
+          items: returnItems.map(it => {
+            const matchedItem = sale.items.find(
+              si => si.productId === it.productId && (!it.variantId || si.variantId === it.variantId)
+            );
+            return {
+              productId: it.productId,
+              productName: matchedItem?.productName || 'Item',
+              quantity: it.quantity,
+              unitPrice: it.unitPrice,
+              totalRefund: Math.round(it.quantity * it.unitPrice * 100) / 100,
+              reason: it.reason,
+            };
+          }),
+          totalRefundAmount: totalRefund,
+          refundType,
+        },
+        ...prev,
+      ]);
     }
 
     addAuditLog('SALE_PARTIAL_RETURN', 'sale', sale.id, `Sale return: ${sale.invoiceNumber}, Refund: ৳${totalRefund}`);
@@ -5795,11 +5937,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       openingDue?: number;
     }
   ): Promise<Customer> => {
+    const scopedBranchId =
+      data.branchId ||
+      (activeBranchId && activeBranchId !== 'all' ? activeBranchId : resolveMainBranchId(branches)) ||
+      undefined;
+    const customerPayload = { ...data, branchId: scopedBranchId };
     let createdCustomer: Customer;
     if (isSupabaseConfigured) {
       ensureCloudContext();
       try {
-        createdCustomer = await customerService.insertCustomer(data, activeBusinessId);
+        createdCustomer = await customerService.insertCustomer(customerPayload, activeBusinessId);
         const custTxs = await customerService.fetchCustomerTransactions(activeBusinessId).catch(() => customerTransactions);
         setCustomerTransactions(custTxs);
       } catch (err) {
@@ -5809,7 +5956,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const opDue = data.openingDue || 0;
       const now = new Date().toISOString();
       createdCustomer = {
-        ...data,
+        ...customerPayload,
         id: `cust-${Date.now()}`,
         openingDue: opDue,
         currentDue: opDue,
@@ -6456,11 +6603,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       openingDue?: number;
     }
   ): Promise<Supplier> => {
+    const scopedBranchId =
+      data.branchId ||
+      (activeBranchId && activeBranchId !== 'all' ? activeBranchId : resolveMainBranchId(branches)) ||
+      undefined;
+    const supplierPayload = { ...data, branchId: scopedBranchId };
     let createdSupplier: Supplier;
     if (isSupabaseConfigured) {
       ensureCloudContext();
       try {
-        createdSupplier = await supplierService.insertSupplier(data, activeBusinessId);
+        createdSupplier = await supplierService.insertSupplier(supplierPayload, activeBusinessId);
         const suppTxs = await supplierService.fetchSupplierTransactions(activeBusinessId).catch(() => supplierTransactions);
         setSupplierTransactions(suppTxs);
       } catch (err) {
@@ -6470,7 +6622,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const opDue = data.openingDue || 0;
       const now = new Date().toISOString();
       createdSupplier = {
-        ...data,
+        ...supplierPayload,
         id: `supp-${Date.now()}`,
         openingDue: opDue,
         currentDue: opDue,
@@ -6590,17 +6742,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // Accounts & Expenses Management
   const addAccount = async (accountData: Omit<Account, 'id'>): Promise<Account> => {
+    const scopedBranchId =
+      accountData.branchId ||
+      (activeBranchId && activeBranchId !== 'all' ? activeBranchId : resolveMainBranchId(branches)) ||
+      undefined;
+    const accountPayload = { ...accountData, branchId: scopedBranchId };
     let newAccount: Account;
     if (isSupabaseConfigured) {
       ensureCloudContext();
       try {
-        newAccount = await financeService.insertAccount(accountData, activeBusinessId);
+        newAccount = await financeService.insertAccount(accountPayload, activeBusinessId);
       } catch (err) {
         throw raiseDbError(err, 'Failed to create financial account.');
       }
     } else {
       newAccount = {
-        ...accountData,
+        ...accountPayload,
         id: `acc-${Date.now()}`,
         balance: Number(accountData.balance) || 0,
       };
@@ -7692,6 +7849,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setSuppliers([]);
     setSupplierTransactions([]);
     setSales([]);
+    setSaleReturns([]);
     setPurchases([]);
     setAccounts([]);
     setAccountTransactions([]);
@@ -8168,6 +8326,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       activeBranchId,
       setActiveBranchId,
       branches,
+      authorizedBranches,
       addBranch,
       updateBranch,
       deleteBranch,
@@ -8202,6 +8361,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       reassignProductImageColor,
       deleteProductColorImage,
       sales,
+      saleReturns,
       recordSale,
       recordSaleReturn,
       quickRefundSale,
@@ -8358,6 +8518,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       currentUserRole,
       activeBranchId,
       branches,
+      authorizedBranches,
       categories,
       products,
       pendingCatalogProductId,
@@ -8367,6 +8528,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       pendingNewProductBarcode,
       pendingEditProductId,
       sales,
+      saleReturns,
       purchases,
       stockMovements,
       stockAdjustments,

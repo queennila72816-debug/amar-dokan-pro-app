@@ -9,6 +9,10 @@ import { PWAInstallButton } from '../common/PWAInstallButton';
 import { Module2DIcon } from '../icons/Protiva2DIcons';
 import { prefetchRoute } from '../../utils/routePrefetch';
 import {
+  computeBranchAlertCounts,
+  resolveBranchScope,
+} from '../../utils/dashboardMetrics';
+import {
   Store,
   LogOut,
   Menu,
@@ -47,10 +51,13 @@ export const Header: React.FC<HeaderProps> = React.memo(({
     currentEmployee,
     hasPermission,
     branches,
+    authorizedBranches,
     activeBranchId,
     setActiveBranchId,
     products,
     customers,
+    sales,
+    installmentAgreements,
     user,
     signOut,
     isPlatformAdmin,
@@ -93,19 +100,32 @@ export const Header: React.FC<HeaderProps> = React.memo(({
     activeRoleDefinition?.name ||
     (normalizedRole === 'super_admin' ? t('common.admin') : currentUserRole);
 
-  const activeBranch = useMemo(
-    () => branches.find((b) => b.id === activeBranchId) || branches[0] || null,
-    [branches, activeBranchId]
+  const authorizedBranchIds = useMemo(
+    () => authorizedBranches.map(b => b.id),
+    [authorizedBranches]
   );
 
-  // Real database alert notifications
+  const branchScope = useMemo(
+    () => resolveBranchScope({ branches, activeBranchId, authorizedBranchIds }),
+    [branches, activeBranchId, authorizedBranchIds]
+  );
+  const activeBranch = branchScope.activeBranch;
+
+  // Real database alert notifications (branch-scoped via shared single source of truth)
   const alerts = useMemo(() => {
-    const outOfStock = products.filter(p => p.isActive !== false && p.currentStock <= 0).length;
-    const lowStock = products.filter(p => p.isActive !== false && p.currentStock > 0 && p.currentStock <= p.minStockAlert).length;
-    const dueCustomers = customers.filter(c => c.currentDue > 0).length;
-    const lossMaking = products.filter(
-      p => p.isActive !== false && p.salePrice > 0 && p.salePrice < (p.totalUnitCost || p.purchasePrice)
-    ).length;
+    const counts = computeBranchAlertCounts({
+      products,
+      customers,
+      sales,
+      installmentAgreements,
+      branches,
+      activeBranchId,
+      authorizedBranchIds,
+    });
+    const outOfStock = counts.outOfStockCount;
+    const lowStock = counts.lowStockCount;
+    const dueCustomers = counts.dueCustomersCount;
+    const lossMaking = counts.lossMakingCount;
 
     const list: {
       id: string;
@@ -143,7 +163,16 @@ export const Header: React.FC<HeaderProps> = React.memo(({
       });
     }
     return list;
-  }, [products, customers, t]);
+  }, [
+    products,
+    customers,
+    sales,
+    installmentAgreements,
+    branches,
+    activeBranchId,
+    authorizedBranchIds,
+    t,
+  ]);
 
   useEffect(() => {
     if (!notificationsOpen && !moreMenuOpen) return;
@@ -300,19 +329,28 @@ export const Header: React.FC<HeaderProps> = React.memo(({
                     <select
                       data-testid="header-branch-selector"
                       aria-label={t('header.selectBranch')}
-                      title={activeBranch?.name || t('header.selectBranch')}
-                      value={activeBranchId}
+                      title={
+                        branchScope.isAllBranches
+                          ? t('common.allBranches')
+                          : activeBranch?.name || t('header.selectBranch')
+                      }
+                      value={branchScope.isAllBranches ? 'all' : branchScope.effectiveBranchId || ''}
                       onChange={(e) => handleBranchChange(e.target.value)}
                       className="bg-transparent font-bold text-white text-xs xl:text-[13px] focus:outline-none cursor-pointer pr-1 flex-1 min-w-0 max-w-full truncate [&>option]:bg-[#101B3F] [&>option]:text-white"
                     >
-                      {branches.length === 0 ? (
+                      {authorizedBranches.length === 0 ? (
                         <option value="">{t('header.noBranch')}</option>
                       ) : (
-                        branches.map(b => (
-                          <option key={b.id} value={b.id}>
-                            {b.name}
-                          </option>
-                        ))
+                        <>
+                          {authorizedBranches.length > 1 && (
+                            <option value="all">{t('common.allBranches')}</option>
+                          )}
+                          {authorizedBranches.map(b => (
+                            <option key={b.id} value={b.id}>
+                              {b.name}
+                            </option>
+                          ))}
+                        </>
                       )}
                     </select>
                   </div>
@@ -645,18 +683,23 @@ export const Header: React.FC<HeaderProps> = React.memo(({
                       <select
                         data-testid="header-branch-selector-mobile"
                         aria-label={t('header.selectBranch')}
-                        value={activeBranchId}
+                        value={branchScope.isAllBranches ? 'all' : branchScope.effectiveBranchId || ''}
                         onChange={(e) => handleBranchChange(e.target.value)}
                         className="bg-transparent font-semibold w-full min-w-0 focus:outline-none cursor-pointer"
                       >
-                        {branches.length === 0 ? (
+                        {authorizedBranches.length === 0 ? (
                           <option value="">{t('header.noBranch')}</option>
                         ) : (
-                          branches.map(b => (
-                            <option key={b.id} value={b.id}>
-                              {b.name}
-                            </option>
-                          ))
+                          <>
+                            {authorizedBranches.length > 1 && (
+                              <option value="all">{t('common.allBranches')}</option>
+                            )}
+                            {authorizedBranches.map(b => (
+                              <option key={b.id} value={b.id}>
+                                {b.name}
+                              </option>
+                            ))}
+                          </>
                         )}
                       </select>
                     </div>
