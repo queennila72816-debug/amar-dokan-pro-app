@@ -7,6 +7,12 @@ import {
   InstallmentScheduleItem,
   InstallmentSlipLanguage,
 } from '../types';
+import {
+  getDhakaDateParts,
+  getDhakaIsoDate,
+  getDhakaReceiptDateStamp,
+  toDhakaDateKey,
+} from './clockUtils';
 
 export const roundMoney = (n: number): number =>
   Math.round((Number(n) || 0) * 100) / 100;
@@ -19,26 +25,22 @@ export function clampInstallmentDuration(months: number): InstallmentDurationMon
 }
 
 export function getTodayIsoDate(): string {
-  const d = new Date();
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${y}-${m}-${day}`;
+  return getDhakaIsoDate();
 }
 
 export function addMonthsKeepingAnchor(dateStr: string, monthsToAdd: number): string {
   const clean = (dateStr || '').slice(0, 10);
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(clean);
-  const now = new Date();
-  const baseYear = match ? Number(match[1]) : now.getFullYear();
-  const baseMonthIndex = match ? Number(match[2]) - 1 : now.getMonth();
-  const baseDay = match ? Number(match[3]) : now.getDate();
+  const dhakaNow = getDhakaDateParts();
+  const baseYear = match ? Number(match[1]) : dhakaNow.year;
+  const baseMonthIndex = match ? Number(match[2]) - 1 : dhakaNow.month - 1;
+  const baseDay = match ? Number(match[3]) : dhakaNow.day;
 
   const totalMonths = baseYear * 12 + baseMonthIndex + monthsToAdd;
   const targetYear = Math.floor(totalMonths / 12);
   const targetMonthIndex = ((totalMonths % 12) + 12) % 12;
 
-  const daysInTargetMonth = new Date(targetYear, targetMonthIndex + 1, 0).getDate();
+  const daysInTargetMonth = new Date(Date.UTC(targetYear, targetMonthIndex + 1, 0)).getUTCDate();
   const clampedDay = Math.min(baseDay, daysInTargetMonth);
 
   return `${targetYear}-${String(targetMonthIndex + 1).padStart(2, '0')}-${String(clampedDay).padStart(2, '0')}`;
@@ -88,22 +90,12 @@ const MONTHS_BN = [
 
 export function formatSlipDate(dateStr: string | undefined, lang: InstallmentSlipLanguage): string {
   if (!dateStr) return lang === 'bn' ? 'নির্ধারিত নয়' : 'N/A';
-  const clean = dateStr.slice(0, 10);
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(clean);
-  let y: number;
-  let moIdx: number;
-  let d: number;
-  if (m) {
-    y = Number(m[1]);
-    moIdx = Number(m[2]) - 1;
-    d = Number(m[3]);
-  } else {
-    const dt = new Date(dateStr);
-    if (Number.isNaN(dt.getTime())) return dateStr;
-    y = dt.getFullYear();
-    moIdx = dt.getMonth();
-    d = dt.getDate();
-  }
+  const normalized = toDhakaDateKey(dateStr);
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(normalized);
+  if (!m) return dateStr;
+  const y = Number(m[1]);
+  const moIdx = Number(m[2]) - 1;
+  const d = Number(m[3]);
 
   const enStr = `${d} ${MONTHS_EN[moIdx] || ''} ${y}`;
   const bnStr = `${toBnDigits(d)} ${MONTHS_BN[moIdx] || ''} ${toBnDigits(y)}`;
@@ -204,6 +196,15 @@ export function recomputeAgreementFromPayments(
   payments: InstallmentPaymentRecord[],
   todayIso: string = getTodayIsoDate()
 ): InstallmentAgreement {
+  if (agreement.isCancelled) {
+    return {
+      ...agreement,
+      remainingDue: 0,
+      overdueAmount: 0,
+      nextDueDate: undefined,
+    };
+  }
+
   const agreementPayments = payments
     .filter(p => p.agreementId === agreement.id && p.status === 'posted')
     .sort((a, b) => {
@@ -301,12 +302,9 @@ export function generateAgreementCode(existingCount: number): string {
 }
 
 export function generateInstallmentReceiptNumber(): string {
-  const d = new Date();
-  const y = String(d.getFullYear()).slice(-2);
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
+  const stamp = getDhakaReceiptDateStamp();
   const rand = String(Math.floor(1000 + Math.random() * 9000));
-  return `RCP-${y}${m}${day}-${rand}`;
+  return `RCP-${stamp}-${rand}`;
 }
 
 export function buildInstallmentItemsFromSaleItems(

@@ -7,12 +7,10 @@ import {
   InstallmentAgreement,
   Sale,
 } from '../types';
+import { getDhakaIsoDate } from './clockUtils';
 
 export function getLocalIsoDate(ref: Date = new Date()): string {
-  const year = ref.getFullYear();
-  const month = String(ref.getMonth() + 1).padStart(2, '0');
-  const day = String(ref.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
+  return getDhakaIsoDate(ref);
 }
 
 export function addDaysToIsoDate(isoDate: string, days: number): string {
@@ -88,16 +86,17 @@ export function buildUnifiedDueReceivables(params: {
   installmentAgreements: InstallmentAgreement[];
   customers: Customer[];
   todayIso?: string;
+  excludeSaleIds?: Set<string>;
 }): DueReceivableRecord[] {
   const todayIso = params.todayIso || getLocalIsoDate();
   const customerMap = new Map<string, Customer>();
   params.customers.forEach(c => customerMap.set(c.id, c));
 
-  // Track saleIds linked to installment agreements so they are never double-counted,
-  // and track voided/returned sales so cancelled agreements are excluded cleanly.
-  const installmentLinkedSaleIds = new Set<string>();
+  // Track saleIds linked to active installment agreements (and any caller-supplied cross-branch links)
+  // so they are never double-counted, and track voided/returned sales cleanly.
+  const installmentLinkedSaleIds = new Set<string>(params.excludeSaleIds || []);
   params.installmentAgreements.forEach(agr => {
-    if (agr.saleId) installmentLinkedSaleIds.add(agr.saleId);
+    if (!agr.isCancelled && agr.saleId) installmentLinkedSaleIds.add(agr.saleId);
   });
   const invalidSaleIds = new Set<string>(
     params.sales
@@ -156,6 +155,7 @@ export function buildUnifiedDueReceivables(params: {
 
   // 2. Installment Agreements
   params.installmentAgreements.forEach(agr => {
+    if (agr.isCancelled) return;
     if (agr.saleId && invalidSaleIds.has(agr.saleId)) return;
     const remaining = Math.max(0, Number(agr.remainingDue || 0));
     const paid = Math.max(0, Number(agr.totalPaidAmount || 0));
@@ -319,6 +319,7 @@ export function computeDashboardDueSummary(params: {
   installmentAgreements: InstallmentAgreement[];
   customers: Customer[];
   todayIso?: string;
+  excludeSaleIds?: Set<string>;
 }): DueSummaryMetrics {
   const todayIso = params.todayIso || getLocalIsoDate();
   const unified = buildUnifiedDueReceivables({
@@ -326,6 +327,7 @@ export function computeDashboardDueSummary(params: {
     installmentAgreements: params.installmentAgreements,
     customers: params.customers,
     todayIso,
+    excludeSaleIds: params.excludeSaleIds,
   });
 
   let totalReceivable = 0;
@@ -363,19 +365,22 @@ export function computeDashboardDueSummary(params: {
       .map(s => s.id)
   );
 
-  // 2. Installment agreements inspected per unpaid schedule row
+  // 2. Installment agreements inspected per unpaid schedule row, reconciled strictly to agr.remainingDue
   params.installmentAgreements.forEach(agr => {
+    if (agr.isCancelled) return;
     if (agr.saleId && invalidSaleIds.has(agr.saleId)) return;
-    const remaining = Math.max(0, Number(agr.remainingDue || 0));
+    const remaining = Math.round(Math.max(0, Number(agr.remainingDue || 0)) * 100) / 100;
     if (remaining <= 0.009 || agr.status === 'paid') return;
 
     totalReceivable += remaining;
     const rows = Array.isArray(agr.schedule) ? agr.schedule : [];
-    const unpaidRows = rows.filter(r => {
-      if (r.status === 'paid') return false;
-      const rowUnpaid = Math.max(0, Number(r.amount || 0) - Number(r.paidAmount || 0));
-      return rowUnpaid > 0.009;
-    });
+    const unpaidRows = rows
+      .map(r => ({
+        dueDate: String(r.dueDate || '').slice(0, 10),
+        unpaid: Math.round(Math.max(0, Number(r.amount || 0) - Number(r.paidAmount || 0)) * 100) / 100,
+        paid: r.status === 'paid',
+      }))
+      .filter(r => !r.paid && r.unpaid > 0.009);
 
     if (unpaidRows.length === 0) {
       const dueDate = (agr.nextDueDate || agr.firstDueDate || '').slice(0, 10);
@@ -396,25 +401,42 @@ export function computeDashboardDueSummary(params: {
       return;
     }
 
+    const rawRowSum = Math.round(unpaidRows.reduce((s, r) => s + r.unpaid, 0) * 100) / 100;
+    const reconciledRows = unpaidRows.map(r => ({ ...r }));
+
+    if (rawRowSum > remaining + 0.009) {
+      // Unreflected payment reduction applies FIFO to earliest unpaid installments first
+      let excessToTrim = Math.round((rawRowSum - remaining) * 100) / 100;
+      for (let i = 0; i < reconciledRows.length && excessToTrim > 0.009; i++) {
+        const trim = Math.min(reconciledRows[i].unpaid, excessToTrim);
+        reconciledRows[i].unpaid = Math.round((reconciledRows[i].unpaid - trim) * 100) / 100;
+        excessToTrim = Math.round((excessToTrim - trim) * 100) / 100;
+      }
+    } else if (remaining > rawRowSum + 0.009) {
+      const shortfall = Math.round((remaining - rawRowSum) * 100) / 100;
+      reconciledRows[reconciledRows.length - 1].unpaid =
+        Math.round((reconciledRows[reconciledRows.length - 1].unpaid + shortfall) * 100) / 100;
+    }
+
     let agrHasOverdue = false;
     let agrHasToday = false;
     let agrHasUpcoming = false;
 
-    unpaidRows.forEach(row => {
-      const rowUnpaid = Math.max(0, Number(row.amount || 0) - Number(row.paidAmount || 0));
-      const rowDueDate = String(row.dueDate || '').slice(0, 10);
+    reconciledRows.forEach(row => {
+      if (row.unpaid <= 0.009) return;
+      const rowDueDate = row.dueDate;
       if (rowDueDate && rowDueDate < todayIso) {
-        totalOverdue += rowUnpaid;
-        overdueInstallmentsAmount += rowUnpaid;
+        totalOverdue += row.unpaid;
+        overdueInstallmentsAmount += row.unpaid;
         overdueInstallmentCount += 1;
         agrHasOverdue = true;
       } else if (rowDueDate && rowDueDate === todayIso) {
-        todaysDue += rowUnpaid;
-        todaysInstallmentsDueAmount += rowUnpaid;
+        todaysDue += row.unpaid;
+        todaysInstallmentsDueAmount += row.unpaid;
         todayInstallmentCount += 1;
         agrHasToday = true;
       } else {
-        upcomingDue += rowUnpaid;
+        upcomingDue += row.unpaid;
         agrHasUpcoming = true;
       }
     });

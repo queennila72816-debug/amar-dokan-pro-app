@@ -12,7 +12,13 @@ import {
   SaleReturn,
   Supplier,
 } from '../types';
-import { computeDashboardDueSummary, getLocalIsoDate } from './dueManagementUtils';
+import {
+  formatDhakaMonthDayLabel,
+  getDhakaIsoDate,
+  shiftDhakaIsoDate,
+  toDhakaDateKey,
+} from './clockUtils';
+import { computeDashboardDueSummary } from './dueManagementUtils';
 
 export type DashboardTimeRange = 'today' | '7d' | '30d' | 'all';
 
@@ -84,36 +90,10 @@ function toBranchSet(ids?: string[] | Set<string>): Set<string> | undefined {
 
 /**
  * Normalizes either a calendar date string (`YYYY-MM-DD`) or ISO timestamp
- * into a local `YYYY-MM-DD` key without UTC midnight shifting.
+ * into an authoritative `Asia/Dhaka` `YYYY-MM-DD` key.
  */
 export function getLocalDateKey(isoOrDate: string | Date): string {
-  if (isoOrDate instanceof Date) {
-    if (Number.isNaN(isoOrDate.getTime())) return '';
-    const yyyy = isoOrDate.getFullYear();
-    const mm = String(isoOrDate.getMonth() + 1).padStart(2, '0');
-    const dd = String(isoOrDate.getDate()).padStart(2, '0');
-    return `${yyyy}-${mm}-${dd}`;
-  }
-
-  const trimmed = String(isoOrDate || '').trim();
-  if (!trimmed) return '';
-
-  // Treat pure YYYY-MM-DD calendar strings directly in local calendar space
-  // (JS `new Date('YYYY-MM-DD')` parses as UTC midnight and shifts backwards in UTC- timezones).
-  const dateOnlyMatch = /^(\d{4}-\d{2}-\d{2})$/.exec(trimmed);
-  if (dateOnlyMatch) {
-    return dateOnlyMatch[1];
-  }
-
-  const d = new Date(trimmed);
-  if (Number.isNaN(d.getTime())) {
-    return /^\d{4}-\d{2}-\d{2}/.test(trimmed) ? trimmed.slice(0, 10) : '';
-  }
-
-  const yyyy = d.getFullYear();
-  const mm = String(d.getMonth() + 1).padStart(2, '0');
-  const dd = String(d.getDate()).padStart(2, '0');
-  return `${yyyy}-${mm}-${dd}`;
+  return toDhakaDateKey(isoOrDate);
 }
 
 export function resolveMainBranchId(branches: Branch[]): string | undefined {
@@ -185,11 +165,6 @@ export function matchesBranchFilter(
   return true;
 }
 
-const MONTH_SHORT_NAMES = [
-  'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-  'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
-] as const;
-
 export function isWithinRange(dateStr: string, range: DashboardTimeRange, now = new Date()): boolean {
   if (range === 'all') return true;
   const targetKey = getLocalDateKey(dateStr);
@@ -198,9 +173,8 @@ export function isWithinRange(dateStr: string, range: DashboardTimeRange, now = 
   if (range === 'today') return targetKey === todayKey;
 
   const days = range === '7d' ? 7 : 30;
-  const cutoff = new Date(now.getFullYear(), now.getMonth(), now.getDate() - (days - 1));
-  const cutoffKey = getLocalDateKey(cutoff);
-  return targetKey >= cutoffKey;
+  const cutoffKey = shiftDhakaIsoDate(todayKey, -(days - 1));
+  return targetKey >= cutoffKey && targetKey <= todayKey;
 }
 
 function createRangeMatcher(range: DashboardTimeRange, now: Date): (dateStr: string) => boolean {
@@ -213,11 +187,10 @@ function createRangeMatcher(range: DashboardTimeRange, now: Date): (dateStr: str
     };
   }
   const days = range === '7d' ? 7 : 30;
-  const cutoff = new Date(now.getFullYear(), now.getMonth(), now.getDate() - (days - 1));
-  const cutoffKey = getLocalDateKey(cutoff);
+  const cutoffKey = shiftDhakaIsoDate(todayKey, -(days - 1));
   return (dateStr: string) => {
     const targetKey = getLocalDateKey(dateStr);
-    return Boolean(targetKey) && targetKey >= cutoffKey;
+    return Boolean(targetKey) && targetKey >= cutoffKey && targetKey <= todayKey;
   };
 }
 
@@ -301,10 +274,11 @@ export function buildDailyAnalyticsSeries(
   const map = new Map<string, DailyAnalyticsPoint>();
   const orderedKeys: string[] = [];
 
+  const todayKey = getLocalDateKey(now);
+
   for (let i = days - 1; i >= 0; i--) {
-    const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);
-    const dateKey = getLocalDateKey(d);
-    const label = `${MONTH_SHORT_NAMES[d.getMonth()]} ${d.getDate()}`;
+    const dateKey = shiftDhakaIsoDate(todayKey, -i);
+    const label = formatDhakaMonthDayLabel(dateKey);
     orderedKeys.push(dateKey);
     map.set(dateKey, {
       dateKey,
@@ -533,6 +507,7 @@ export function computeDashboardMetrics(params: {
   const validBusinessAgreements: InstallmentAgreement[] = [];
   const agreementBySaleId = new Map<string, InstallmentAgreement>();
   for (const agr of installmentAgreements) {
+    if (agr.isCancelled) continue;
     if (agr.saleId && invalidSaleIds.has(agr.saleId)) continue;
     validBusinessAgreements.push(agr);
     if (agr.saleId) agreementBySaleId.set(agr.saleId, agr);
@@ -788,13 +763,15 @@ export function computeInstallmentDashboardStats(params: {
       .map(s => s.id)
   );
 
-  const allAgreementsById = new Map(agreements.map(a => [a.id, a]));
-  const branchAgreements = agreements.filter(agr => {
-    if (agr.saleId && invalidSaleIds.has(agr.saleId)) return false;
-    return matchesBranchFilter(agr.branchId, effectiveBranchId, mainBranchId, {
+  const validAgreementsList = agreements.filter(
+    agr => !agr.isCancelled && !(agr.saleId && invalidSaleIds.has(agr.saleId))
+  );
+  const allAgreementsById = new Map(validAgreementsList.map(a => [a.id, a]));
+  const branchAgreements = validAgreementsList.filter(agr =>
+    matchesBranchFilter(agr.branchId, effectiveBranchId, mainBranchId, {
       authorizedBranchIds: authorizedSet,
-    });
-  });
+    })
+  );
   const validBranchAgreementIds = new Set(branchAgreements.map(a => a.id));
 
   const matchesRange = createRangeMatcher(range, now);
@@ -806,7 +783,7 @@ export function computeInstallmentDashboardStats(params: {
     if (allAgreementsById.has(p.agreementId)) {
       return validBranchAgreementIds.has(p.agreementId);
     }
-    return !effectiveBranchId && !authorizedSet;
+    return false;
   });
   const scopedPayments = postedPayments.filter(p =>
     matchesRange(p.paymentDate || p.createdAt)
@@ -915,8 +892,11 @@ export function computeUnifiedDashboardSnapshot(params: {
   const invalidSaleIds = new Set(
     sales.filter(s => s.status === 'voided' || s.status === 'returned').map(s => s.id)
   );
+  const allValidInstallmentSaleIds = new Set<string>();
   const branchInstallmentAgreements = installmentAgreements.filter(agr => {
+    if (agr.isCancelled) return false;
     if (agr.saleId && invalidSaleIds.has(agr.saleId)) return false;
+    if (agr.saleId) allValidInstallmentSaleIds.add(agr.saleId);
     return matchesBranchFilter(
       agr.branchId,
       branchScope.effectiveBranchId,
@@ -951,7 +931,8 @@ export function computeUnifiedDashboardSnapshot(params: {
     sales: branchSales,
     installmentAgreements: branchInstallmentAgreements,
     customers,
-    todayIso: getLocalIsoDate(now),
+    todayIso: getDhakaIsoDate(now),
+    excludeSaleIds: allValidInstallmentSaleIds,
   });
 
   const installmentKpis = computeInstallmentDashboardStats({
@@ -1019,7 +1000,7 @@ export function computeSellerDashboardMetrics(params: {
 
   const agreementBySaleId = new Map<string, InstallmentAgreement>();
   for (const agr of installmentAgreements) {
-    if (agr.saleId) agreementBySaleId.set(agr.saleId, agr);
+    if (!agr.isCancelled && agr.saleId) agreementBySaleId.set(agr.saleId, agr);
   }
 
   const sellerSales = sales.filter(s => {
@@ -1132,7 +1113,7 @@ export function computeBranchAlertCounts(params: {
     branches,
     activeBranchId,
     authorizedBranchIds,
-    todayIso = getLocalIsoDate(),
+    todayIso = getDhakaIsoDate(),
   } = params;
 
   const branchScope = resolveBranchScope({ branches, activeBranchId, authorizedBranchIds });
@@ -1163,7 +1144,7 @@ export function computeBranchAlertCounts(params: {
   );
   const validSales = sales.filter(s => s.status !== 'voided' && s.status !== 'returned');
   const validAgreements = installmentAgreements.filter(
-    agr => !(agr.saleId && invalidSaleIds.has(agr.saleId))
+    agr => !agr.isCancelled && !(agr.saleId && invalidSaleIds.has(agr.saleId))
   );
   const agreementBySaleId = new Map<string, InstallmentAgreement>();
   for (const agr of validAgreements) {

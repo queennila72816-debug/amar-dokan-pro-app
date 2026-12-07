@@ -1,4 +1,4 @@
-import { supabase, isSupabaseConfigured, sanitizeUuid } from '../lib/supabase';
+import { supabase, isSupabaseConfigured, sanitizeUuid, fetchPagedRows } from '../lib/supabase';
 import {
   Customer,
   CustomerTransaction,
@@ -60,12 +60,21 @@ function isMissingColumnError(err: any): boolean {
 export const customerService = {
   async fetchCustomers(businessId?: string): Promise<Customer[]> {
     if (!isSupabaseConfigured) throw new Error('Supabase client is not configured.');
-    let query = supabase.from('customers').select('*').order('created_at', { ascending: false });
-    if (businessId) query = query.eq('business_id', businessId);
-    const { data, error } = await query;
-    if (error) throw error;
+    const data = await fetchPagedRows(
+      (from, to) => {
+        let query = supabase
+          .from('customers')
+          .select('*')
+          .order('created_at', { ascending: false })
+          .order('id', { ascending: true })
+          .range(from, to);
+        if (businessId) query = query.eq('business_id', businessId);
+        return query;
+      },
+      1000
+    );
     const localKyc = readLocalCustomerKycMap(businessId);
-    return (data || []).map((c: any) => {
+    return data.map((c: any) => {
       const kyc = localKyc[c.id] || {};
       return {
         id: c.id,
@@ -95,13 +104,18 @@ export const customerService = {
 
   async fetchCustomerTransactions(businessId: string): Promise<CustomerTransaction[]> {
     if (!isSupabaseConfigured) throw new Error('Supabase client is not configured.');
-    const { data, error } = await supabase
-      .from('customer_transactions')
-      .select('*')
-      .eq('business_id', businessId)
-      .order('created_at', { ascending: false });
-    if (error) throw error;
-    return (data || []).map((t: any) => ({
+    const data = await fetchPagedRows(
+      (from, to) =>
+        supabase
+          .from('customer_transactions')
+          .select('*')
+          .eq('business_id', businessId)
+          .order('created_at', { ascending: false })
+          .order('id', { ascending: true })
+          .range(from, to),
+      1000
+    );
+    return data.map((t: any) => ({
       id: t.id,
       customerId: t.customer_id,
       customerName: t.customer_name || 'Customer',
@@ -346,11 +360,20 @@ export const customerService = {
 export const supplierService = {
   async fetchSuppliers(businessId?: string): Promise<Supplier[]> {
     if (!isSupabaseConfigured) throw new Error('Supabase client is not configured.');
-    let query = supabase.from('suppliers').select('*').order('created_at', { ascending: false });
-    if (businessId) query = query.eq('business_id', businessId);
-    const { data, error } = await query;
-    if (error) throw error;
-    return (data || []).map((s: any) => ({
+    const data = await fetchPagedRows(
+      (from, to) => {
+        let query = supabase
+          .from('suppliers')
+          .select('*')
+          .order('created_at', { ascending: false })
+          .order('id', { ascending: true })
+          .range(from, to);
+        if (businessId) query = query.eq('business_id', businessId);
+        return query;
+      },
+      1000
+    );
+    return data.map((s: any) => ({
       id: s.id,
       name: s.name,
       company: s.company,
@@ -368,13 +391,18 @@ export const supplierService = {
 
   async fetchSupplierTransactions(businessId: string): Promise<SupplierTransaction[]> {
     if (!isSupabaseConfigured) throw new Error('Supabase client is not configured.');
-    const { data, error } = await supabase
-      .from('supplier_transactions')
-      .select('*')
-      .eq('business_id', businessId)
-      .order('created_at', { ascending: false });
-    if (error) throw error;
-    return (data || []).map((t: any) => ({
+    const data = await fetchPagedRows(
+      (from, to) =>
+        supabase
+          .from('supplier_transactions')
+          .select('*')
+          .eq('business_id', businessId)
+          .order('created_at', { ascending: false })
+          .order('id', { ascending: true })
+          .range(from, to),
+      1000
+    );
+    return data.map((t: any) => ({
       id: t.id,
       supplierId: t.supplier_id,
       supplierName: t.supplier_name || 'Supplier',
@@ -528,13 +556,18 @@ export const financeService = {
 
   async fetchAccountTransactions(businessId: string): Promise<AccountTransaction[]> {
     if (!isSupabaseConfigured) throw new Error('Supabase client is not configured.');
-    const { data, error } = await supabase
-      .from('account_transactions')
-      .select('*')
-      .eq('business_id', businessId)
-      .order('created_at', { ascending: false });
-    if (error) throw error;
-    return (data || []).map((t: any) => ({
+    const data = await fetchPagedRows(
+      (from, to) =>
+        supabase
+          .from('account_transactions')
+          .select('*')
+          .eq('business_id', businessId)
+          .order('created_at', { ascending: false })
+          .order('id', { ascending: true })
+          .range(from, to),
+      1000
+    );
+    return data.map((t: any) => ({
       id: t.id,
       accountId: t.account_id,
       accountName: t.account_name || 'Account',
@@ -602,11 +635,20 @@ export const financeService = {
 
   async fetchExpenses(businessId?: string): Promise<Expense[]> {
     if (!isSupabaseConfigured) throw new Error('Supabase client is not configured.');
-    let query = supabase.from('expenses').select('*').order('created_at', { ascending: false });
-    if (businessId) query = query.eq('business_id', businessId);
-    const { data, error } = await query;
-    if (error) throw error;
-    return (data || []).map((e: any) => ({
+    const data = await fetchPagedRows(
+      (from, to) => {
+        let query = supabase
+          .from('expenses')
+          .select('*')
+          .order('created_at', { ascending: false })
+          .order('id', { ascending: true })
+          .range(from, to);
+        if (businessId) query = query.eq('business_id', businessId);
+        return query;
+      },
+      1000
+    );
+    return data.map((e: any) => ({
       id: e.id,
       date: e.date || e.created_at,
       expenseMonth: e.expense_month || undefined,
@@ -794,13 +836,18 @@ export const financeService = {
 export const inventoryService = {
   async fetchStockMovements(businessId: string): Promise<StockMovement[]> {
     if (!isSupabaseConfigured) throw new Error('Supabase client is not configured.');
-    const { data, error } = await supabase
-      .from('stock_movements')
-      .select('*')
-      .eq('business_id', businessId)
-      .order('created_at', { ascending: false });
-    if (error) throw error;
-    return (data || []).map((m: any) => ({
+    const data = await fetchPagedRows(
+      (from, to) =>
+        supabase
+          .from('stock_movements')
+          .select('*')
+          .eq('business_id', businessId)
+          .order('created_at', { ascending: false })
+          .order('id', { ascending: true })
+          .range(from, to),
+      1000
+    );
+    return data.map((m: any) => ({
       id: m.id,
       productId: m.product_id,
       productName: m.product_name,
@@ -892,11 +939,20 @@ export const inventoryService = {
 export const purchaseService = {
   async fetchPurchases(businessId?: string): Promise<Purchase[]> {
     if (!isSupabaseConfigured) throw new Error('Supabase client is not configured.');
-    let query = supabase.from('purchases').select('*, purchase_items(*)').order('created_at', { ascending: false });
-    if (businessId) query = query.eq('business_id', businessId);
-    const { data, error } = await query;
-    if (error) throw error;
-    return (data || []).map((p: any) => ({
+    const data = await fetchPagedRows(
+      (from, to) => {
+        let query = supabase
+          .from('purchases')
+          .select('*, purchase_items(*)')
+          .order('created_at', { ascending: false })
+          .order('id', { ascending: true })
+          .range(from, to);
+        if (businessId) query = query.eq('business_id', businessId);
+        return query;
+      },
+      1000
+    );
+    return data.map((p: any) => ({
       id: p.id,
       invoiceNumber: p.invoice_number,
       supplierId: p.supplier_id || '',

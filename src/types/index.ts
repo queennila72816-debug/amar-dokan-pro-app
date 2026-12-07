@@ -1614,6 +1614,9 @@ export interface InstallmentAgreement {
   status: InstallmentAgreementStatus;
   schedule: InstallmentScheduleItem[];
   notes?: string;
+  isCancelled?: boolean;
+  cancelledAt?: string;
+  cancelReason?: string;
   createdBy?: string;
   createdAt: string;
   updatedAt: string;

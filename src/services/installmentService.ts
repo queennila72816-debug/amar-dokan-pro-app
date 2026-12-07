@@ -1,4 +1,4 @@
-import { supabase, isSupabaseConfigured, sanitizeUuid, isValidUuid } from '../lib/supabase';
+import { supabase, isSupabaseConfigured, sanitizeUuid, isValidUuid, fetchPagedRows } from '../lib/supabase';
 import {
   InstallmentAgreement,
   InstallmentPaymentRecord,
@@ -11,6 +11,18 @@ import {
 
 const AGREEMENTS_LOCAL_PREFIX = 'AMAR_DOKAN_PRO_INSTALLMENT_AGREEMENTS_V1_';
 const PAYMENTS_LOCAL_PREFIX = 'AMAR_DOKAN_PRO_INSTALLMENT_PAYMENTS_V1_';
+
+async function checkCloudInstallmentSchemaAvailable(): Promise<boolean> {
+  if (!isSupabaseConfigured) return false;
+  try {
+    const { error } = await supabase.from('installment_agreements').select('id').limit(1);
+    if (error && isMissingInstallmentSchemaError(error)) return false;
+    return !error;
+  } catch (err) {
+    if (isMissingInstallmentSchemaError(err)) return false;
+    return true;
+  }
+}
 
 function isMissingInstallmentSchemaError(err: any): boolean {
   const code = String(err?.code || '');
@@ -99,6 +111,9 @@ function mapDbAgreement(row: any): InstallmentAgreement {
     status: row.status || 'unpaid',
     schedule: Array.isArray(row.schedule) ? row.schedule : [],
     notes: row.notes || undefined,
+    isCancelled: Boolean(row.is_cancelled),
+    cancelledAt: row.cancelled_at || undefined,
+    cancelReason: row.cancel_reason || undefined,
     createdBy: row.created_by || undefined,
     createdAt: row.created_at,
     updatedAt: row.updated_at || row.created_at,
@@ -144,49 +159,44 @@ export const installmentService = {
     }
 
     try {
-      const [agrRes, payRes] = await Promise.all([
-        supabase
-          .from('installment_agreements')
-          .select('*')
-          .eq('business_id', biz)
-          .order('created_at', { ascending: false }),
-        supabase
-          .from('installment_payments')
-          .select('*')
-          .eq('business_id', biz)
-          .order('created_at', { ascending: false }),
+      const [rawAgreements, rawPayments] = await Promise.all([
+        fetchPagedRows(
+          (from, to) =>
+            supabase
+              .from('installment_agreements')
+              .select('*')
+              .eq('business_id', biz)
+              .order('created_at', { ascending: false })
+              .order('id', { ascending: true })
+              .range(from, to),
+          1000
+        ),
+        fetchPagedRows(
+          (from, to) =>
+            supabase
+              .from('installment_payments')
+              .select('*')
+              .eq('business_id', biz)
+              .order('created_at', { ascending: false })
+              .order('id', { ascending: true })
+              .range(from, to),
+          1000
+        ),
       ]);
 
-      if (agrRes.error) throw agrRes.error;
-      if (payRes.error) throw payRes.error;
+      const dbPayments = rawPayments.map(mapDbPayment);
+      const dbAgreements = rawAgreements
+        .map(mapDbAgreement)
+        .filter(a => !a.isCancelled)
+        .map(a => recomputeAgreementFromPayments(a, dbPayments));
 
-      const dbPayments = (payRes.data || []).map(mapDbPayment);
-      const dbAgreements = (agrRes.data || []).map(mapDbAgreement).map(a =>
-        recomputeAgreementFromPayments(a, dbPayments)
-      );
-
-      // Merge any local fallback records not yet in DB (e.g. created while migration pending)
-      const localAgreements = readLocalAgreements(biz);
-      const localPayments = readLocalPayments(biz);
-      const dbAgrIds = new Set(dbAgreements.map(a => a.id));
-      const dbPayIds = new Set(dbPayments.map(p => p.id));
-
-      const mergedPayments = [
-        ...dbPayments,
-        ...localPayments.filter(p => !dbPayIds.has(p.id)),
-      ];
-      const mergedAgreements = [
-        ...dbAgreements,
-        ...localAgreements.filter(a => !dbAgrIds.has(a.id)),
-      ].map(a => recomputeAgreementFromPayments(a, mergedPayments));
-
-      return { agreements: mergedAgreements, payments: mergedPayments };
+      return { agreements: dbAgreements, payments: dbPayments };
     } catch (err) {
       if (isMissingInstallmentSchemaError(err)) {
         const payments = readLocalPayments(biz);
-        const agreements = readLocalAgreements(biz).map(a =>
-          recomputeAgreementFromPayments(a, payments)
-        );
+        const agreements = readLocalAgreements(biz)
+          .filter(a => !a.isCancelled)
+          .map(a => recomputeAgreementFromPayments(a, payments));
         return { agreements, payments };
       }
       throw err;
@@ -274,7 +284,18 @@ export const installmentService = {
     businessId: string
   ): Promise<{ usedCloudRpc: boolean; payment?: InstallmentPaymentRecord }> {
     const biz = businessId || 'default';
-    if (!isSupabaseConfigured || !isValidUuid(biz) || !isValidUuid(input.agreement.id)) {
+    const isCloudEligible = isSupabaseConfigured && isValidUuid(biz);
+    const shouldUseLocal =
+      !isCloudEligible ||
+      (!isValidUuid(input.agreement.id) && !(await checkCloudInstallmentSchemaAvailable()));
+
+    if (isCloudEligible && !shouldUseLocal && !isValidUuid(input.agreement.id)) {
+      throw new Error(
+        'This installment agreement is not synced to the cloud database. Please refresh your workspace and try again.'
+      );
+    }
+
+    if (shouldUseLocal) {
       const payment: InstallmentPaymentRecord = {
         id: `inspay-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         businessId: biz,

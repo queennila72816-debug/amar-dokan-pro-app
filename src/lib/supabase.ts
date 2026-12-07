@@ -447,6 +447,24 @@ export const sanitizeUuid = (value?: string | null): string | null => {
   return isValidUuid(value) ? value.trim() : null;
 };
 
+export async function fetchPagedRows<T = any>(
+  buildPageQuery: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: any }>,
+  pageSize = 1000,
+  maxPages = 50
+): Promise<T[]> {
+  const allRows: T[] = [];
+  for (let page = 0; page < maxPages; page++) {
+    const from = page * pageSize;
+    const to = from + pageSize - 1;
+    const { data, error } = await buildPageQuery(from, to);
+    if (error) throw error;
+    const rows = data || [];
+    allRows.push(...rows);
+    if (rows.length < pageSize) break;
+  }
+  return allRows;
+}
+
 export const formatSupabaseError = (
   err: any,
   fallback = 'Database operation failed. Please try again.'

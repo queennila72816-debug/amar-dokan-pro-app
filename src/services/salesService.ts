@@ -1,4 +1,4 @@
-import { supabase, isSupabaseConfigured, sanitizeUuid } from '../lib/supabase';
+import { supabase, isSupabaseConfigured, sanitizeUuid, fetchPagedRows } from '../lib/supabase';
 import { Sale, SaleReturn } from '../types';
 
 export const salesService = {
@@ -217,15 +217,19 @@ export const salesService = {
       throw new Error('Supabase client is not configured.');
     }
 
-    const { data, error } = await supabase
-      .from('sale_returns')
-      .select('*')
-      .eq('business_id', businessId)
-      .order('created_at', { ascending: false });
+    const data = await fetchPagedRows(
+      (from, to) =>
+        supabase
+          .from('sale_returns')
+          .select('*')
+          .eq('business_id', businessId)
+          .order('created_at', { ascending: false })
+          .order('id', { ascending: true })
+          .range(from, to),
+      1000
+    );
 
-    if (error) throw error;
-
-    return (data || []).map((r: any) => ({
+    return data.map((r: any) => ({
       id: r.id,
       saleId: r.sale_id,
       invoiceNumber: r.invoice_number,
@@ -252,17 +256,21 @@ export const salesService = {
       throw new Error('Supabase client is not configured.');
     }
 
-    let query = supabase
-      .from('sales')
-      .select('*, sale_items(*), sale_payments(*)')
-      .order('created_at', { ascending: false });
-
-    if (businessId) {
-      query = query.eq('business_id', businessId);
-    }
-
-    const { data, error } = await query;
-    if (error) throw error;
+    const data = await fetchPagedRows(
+      (from, to) => {
+        let query = supabase
+          .from('sales')
+          .select('*, sale_items(*), sale_payments(*)')
+          .order('created_at', { ascending: false })
+          .order('id', { ascending: true })
+          .range(from, to);
+        if (businessId) {
+          query = query.eq('business_id', businessId);
+        }
+        return query;
+      },
+      1000
+    );
 
     return (data || []).map((s: any) => ({
       id: s.id,
