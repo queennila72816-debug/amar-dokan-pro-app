@@ -205,12 +205,22 @@ export function recomputeAgreementFromPayments(
     };
   }
 
+  const seenIds = new Set<string>();
+  const seenClientTxIds = new Set<string>();
   const agreementPayments = payments
-    .filter(p => p.agreementId === agreement.id && p.status === 'posted')
+    .filter(p => {
+      if (p.agreementId !== agreement.id || p.status !== 'posted') return false;
+      if (p.id && seenIds.has(p.id)) return false;
+      const txId = String(p.clientTxId || '').trim();
+      if (txId && seenClientTxIds.has(txId)) return false;
+      if (p.id) seenIds.add(p.id);
+      if (txId) seenClientTxIds.add(txId);
+      return true;
+    })
     .sort((a, b) => {
-      const dateCmp = a.paymentDate.localeCompare(b.paymentDate);
+      const dateCmp = String(a.paymentDate || '').localeCompare(String(b.paymentDate || ''));
       if (dateCmp !== 0) return dateCmp;
-      return a.createdAt.localeCompare(b.createdAt);
+      return String(a.createdAt || '').localeCompare(String(b.createdAt || ''));
     });
 
   const installmentsPaid = roundMoney(

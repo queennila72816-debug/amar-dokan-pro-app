@@ -32,6 +32,7 @@ import {
 } from '../../utils/installmentUtils';
 import { InstallmentSlipPreviewModal } from '../installments/InstallmentSlipPreviewModal';
 import { Module2DIcon } from '../icons/Protiva2DIcons';
+import { PaymentMethodIcon } from '../icons/PaymentMethodIcons';
 import {
   Search,
   Barcode,
@@ -42,14 +43,10 @@ import {
   UserPlus,
   CreditCard,
   X,
-  Layers,
-  Banknote,
   Smartphone,
-  Landmark,
   ArrowRight,
   ArrowLeft,
   Check,
-  Receipt,
   ShoppingBag,
   AlertTriangle,
   ShieldCheck,
@@ -2588,20 +2585,25 @@ export const POSView: React.FC<POSViewProps> = ({ onOpenMobileWirelessScanner })
             <span className="text-[11px] font-semibold text-slate-700 block mb-1">
               {bi('Payment Method', 'পেমেন্ট মাধ্যম')}
             </span>
-            <div className="grid grid-cols-3 sm:grid-cols-6 gap-1">
-              {(['cash', 'bkash', 'nagad', 'bank', 'due', 'mixed'] as PaymentMethod[]).map(method => (
-                <button
-                  key={method}
-                  onClick={() => setPaymentMethod(method)}
-                  className={`py-1 text-[11px] font-medium rounded-md border capitalize transition-colors ${
-                    paymentMethod === method
-                      ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
-                      : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
-                  }`}
-                >
-                  {paymentLabel(method)}
-                </button>
-              ))}
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+              {(['cash', 'bkash', 'nagad', 'bank', 'due', 'mixed'] as PaymentMethod[]).map(method => {
+                const isSelected = paymentMethod === method;
+                return (
+                  <button
+                    key={method}
+                    type="button"
+                    onClick={() => setPaymentMethod(method)}
+                    className={`min-h-[36px] py-1.5 px-2 text-xs font-medium rounded-md border capitalize transition-colors flex items-center justify-center gap-1.5 min-w-0 cursor-pointer ${
+                      isSelected
+                        ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs font-semibold'
+                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+                    }`}
+                  >
+                    <PaymentMethodIcon method={method} selected={isSelected} />
+                    <span className="leading-none whitespace-nowrap">{paymentLabel(method)}</span>
+                  </button>
+                );
+              })}
             </div>
           </div>
 
@@ -3390,32 +3392,31 @@ export const POSView: React.FC<POSViewProps> = ({ onOpenMobileWirelessScanner })
                   <label className="text-[11px] font-semibold text-slate-700 block">
                     {bi('Payment Method *', 'পেমেন্ট মাধ্যম *')}
                   </label>
-                  <div className="grid grid-cols-3 gap-1.5">
+                  <div className="grid grid-cols-2 min-[420px]:grid-cols-3 gap-1.5">
                     {(
                       [
-                        { id: 'cash', label: paymentLabel('cash'), icon: Banknote },
-                        { id: 'bkash', label: paymentLabel('bkash'), icon: Smartphone },
-                        { id: 'nagad', label: paymentLabel('nagad'), icon: Smartphone },
-                        { id: 'bank', label: paymentLabel('bank'), icon: Landmark },
-                        { id: 'due', label: bi('Due / Credit', 'বাকি / ক্রেডিট'), icon: Receipt },
-                        { id: 'mixed', label: paymentLabel('mixed'), icon: Layers },
+                        { id: 'cash', label: paymentLabel('cash') },
+                        { id: 'bkash', label: paymentLabel('bkash') },
+                        { id: 'nagad', label: paymentLabel('nagad') },
+                        { id: 'bank', label: paymentLabel('bank') },
+                        { id: 'due', label: bi('Due / Credit', 'বাকি / ক্রেডিট') },
+                        { id: 'mixed', label: paymentLabel('mixed') },
                       ] as const
                     ).map(m => {
-                      const Icon = m.icon;
                       const isSelected = paymentMethod === m.id;
                       return (
                         <button
                           key={m.id}
                           type="button"
                           onClick={() => setPaymentMethod(m.id as PaymentMethod)}
-                          className={`py-2 px-1.5 rounded-xl border flex flex-col items-center justify-center gap-1 transition-all ${
+                          className={`min-h-[44px] py-2 px-2 rounded-xl border flex items-center justify-center gap-1.5 min-w-0 transition-all cursor-pointer ${
                             isSelected
                               ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs font-bold'
                               : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50 font-medium'
                           }`}
                         >
-                          <Icon className={`w-4 h-4 ${isSelected ? 'text-white' : 'text-slate-500'}`} />
-                          <span className="text-[11px] truncate">{m.label}</span>
+                          <PaymentMethodIcon method={m.id} selected={isSelected} />
+                          <span className="text-[11px] leading-tight whitespace-nowrap">{m.label}</span>
                         </button>
                       );
                     })}

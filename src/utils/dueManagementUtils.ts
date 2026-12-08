@@ -308,6 +308,159 @@ export function computeDueSummaryMetrics(records: DueReceivableRecord[]): DueSum
   };
 }
 
+export interface InstallmentScheduledReceivableBreakdown {
+  scheduledReceivableTotal: number;
+  overdueScheduledReceivable: number;
+  todayDueScheduledReceivable: number;
+  futureScheduledReceivable: number;
+  overdueInstallmentCount: number;
+  todayInstallmentCount: number;
+  futureInstallmentCount: number;
+  overdueAgreementCount: number;
+  todayAgreementCount: number;
+  activeAgreementCount: number;
+}
+
+/**
+ * Single Source of Truth for Installment Scheduled Receivable Breakdown.
+ * Excludes cancelled plans, agreements linked to voided/returned sales, paid rows,
+ * duplicate agreement IDs, and duplicate installment schedule numbers.
+ * Cleanly separates Overdue, Today's Due, and Future Receivable, reconciled to agr.remainingDue.
+ */
+export function computeInstallmentScheduledReceivableBreakdown(params: {
+  installmentAgreements: InstallmentAgreement[];
+  sales?: Sale[];
+  todayIso?: string;
+}): InstallmentScheduledReceivableBreakdown {
+  const todayIso = params.todayIso || getLocalIsoDate();
+  const invalidSaleIds = new Set<string>(
+    (params.sales || [])
+      .filter(s => s.status === 'voided' || s.status === 'returned')
+      .map(s => s.id)
+  );
+
+  let scheduledReceivableTotal = 0;
+  let overdueScheduledReceivable = 0;
+  let todayDueScheduledReceivable = 0;
+  let futureScheduledReceivable = 0;
+  let overdueInstallmentCount = 0;
+  let todayInstallmentCount = 0;
+  let futureInstallmentCount = 0;
+  let overdueAgreementCount = 0;
+  let todayAgreementCount = 0;
+  let activeAgreementCount = 0;
+
+  const seenAgreementIds = new Set<string>();
+
+  for (const agr of params.installmentAgreements) {
+    if (!agr || (agr.id && seenAgreementIds.has(agr.id))) continue;
+    if (agr.id) seenAgreementIds.add(agr.id);
+    if (agr.isCancelled) continue;
+    if (agr.saleId && invalidSaleIds.has(agr.saleId)) continue;
+    const remaining = Math.round(Math.max(0, Number(agr.remainingDue || 0)) * 100) / 100;
+    if (remaining <= 0.009 || agr.status === 'paid') continue;
+
+    activeAgreementCount += 1;
+    scheduledReceivableTotal += remaining;
+
+    const rawRows = Array.isArray(agr.schedule) ? agr.schedule : [];
+    const dedupedRowsMap = new Map<
+      string,
+      { dueDate: string; unpaid: number; paid: boolean; order: number }
+    >();
+    rawRows.forEach((r, idx) => {
+      const key =
+        r.installmentNumber != null
+          ? `num:${r.installmentNumber}`
+          : `idx:${idx}:${String(r.dueDate || '').slice(0, 10)}`;
+      const candidate = {
+        dueDate: String(r.dueDate || '').slice(0, 10),
+        unpaid:
+          Math.round(Math.max(0, Number(r.amount || 0) - Number(r.paidAmount || 0)) * 100) /
+          100,
+        paid: r.status === 'paid',
+        order: Number(r.installmentNumber ?? idx + 1),
+      };
+      dedupedRowsMap.set(key, candidate);
+    });
+
+    const unpaidRows = Array.from(dedupedRowsMap.values())
+      .sort((a, b) => a.order - b.order)
+      .filter(r => !r.paid && r.unpaid > 0.009);
+
+    if (unpaidRows.length === 0) {
+      const dueDate = (agr.nextDueDate || agr.firstDueDate || '').slice(0, 10);
+      if (dueDate && dueDate < todayIso) {
+        overdueScheduledReceivable += remaining;
+        overdueInstallmentCount += 1;
+        overdueAgreementCount += 1;
+      } else if (dueDate && dueDate === todayIso) {
+        todayDueScheduledReceivable += remaining;
+        todayInstallmentCount += 1;
+        todayAgreementCount += 1;
+      } else {
+        futureScheduledReceivable += remaining;
+        futureInstallmentCount += 1;
+      }
+      continue;
+    }
+
+    const rawRowSum = Math.round(unpaidRows.reduce((s, r) => s + r.unpaid, 0) * 100) / 100;
+    const reconciledRows = unpaidRows.map(r => ({ ...r }));
+
+    if (rawRowSum > remaining + 0.009) {
+      let excessToTrim = Math.round((rawRowSum - remaining) * 100) / 100;
+      for (let i = 0; i < reconciledRows.length && excessToTrim > 0.009; i++) {
+        const trim = Math.min(reconciledRows[i].unpaid, excessToTrim);
+        reconciledRows[i].unpaid = Math.round((reconciledRows[i].unpaid - trim) * 100) / 100;
+        excessToTrim = Math.round((excessToTrim - trim) * 100) / 100;
+      }
+    } else if (remaining > rawRowSum + 0.009) {
+      const shortfall = Math.round((remaining - rawRowSum) * 100) / 100;
+      reconciledRows[reconciledRows.length - 1].unpaid =
+        Math.round((reconciledRows[reconciledRows.length - 1].unpaid + shortfall) * 100) / 100;
+    }
+
+    let agrHasOverdue = false;
+    let agrHasToday = false;
+
+    reconciledRows.forEach(row => {
+      if (row.unpaid <= 0.009) return;
+      const rowDueDate = row.dueDate;
+      if (rowDueDate && rowDueDate < todayIso) {
+        overdueScheduledReceivable += row.unpaid;
+        overdueInstallmentCount += 1;
+        agrHasOverdue = true;
+      } else if (rowDueDate && rowDueDate === todayIso) {
+        todayDueScheduledReceivable += row.unpaid;
+        todayInstallmentCount += 1;
+        agrHasToday = true;
+      } else {
+        futureScheduledReceivable += row.unpaid;
+        futureInstallmentCount += 1;
+      }
+    });
+
+    if (agrHasOverdue) overdueAgreementCount += 1;
+    if (agrHasToday) todayAgreementCount += 1;
+  }
+
+  const r2 = (n: number) => Math.round(n * 100) / 100;
+
+  return {
+    scheduledReceivableTotal: r2(scheduledReceivableTotal),
+    overdueScheduledReceivable: r2(overdueScheduledReceivable),
+    todayDueScheduledReceivable: r2(todayDueScheduledReceivable),
+    futureScheduledReceivable: r2(futureScheduledReceivable),
+    overdueInstallmentCount,
+    todayInstallmentCount,
+    futureInstallmentCount,
+    overdueAgreementCount,
+    todayAgreementCount,
+    activeAgreementCount,
+  };
+}
+
 /**
  * Dashboard-accurate due & installment receivable summary:
  * Evaluates standard credit sales (excluding installment-linked saleIds) PLUS
@@ -337,10 +490,6 @@ export function computeDashboardDueSummary(params: {
   let overdueCount = 0;
   let todayCount = 0;
   let upcomingCount = 0;
-  let overdueInstallmentCount = 0;
-  let todayInstallmentCount = 0;
-  let overdueInstallmentsAmount = 0;
-  let todaysInstallmentsDueAmount = 0;
 
   // 1. Standard credit sales from unified receivables (never duplicates installment sales)
   unified.forEach(rec => {
@@ -359,106 +508,38 @@ export function computeDashboardDueSummary(params: {
     }
   });
 
-  const invalidSaleIds = new Set<string>(
-    params.sales
-      .filter(s => s.status === 'voided' || s.status === 'returned')
-      .map(s => s.id)
-  );
-
-  // 2. Installment agreements inspected per unpaid schedule row, reconciled strictly to agr.remainingDue
-  params.installmentAgreements.forEach(agr => {
-    if (agr.isCancelled) return;
-    if (agr.saleId && invalidSaleIds.has(agr.saleId)) return;
-    const remaining = Math.round(Math.max(0, Number(agr.remainingDue || 0)) * 100) / 100;
-    if (remaining <= 0.009 || agr.status === 'paid') return;
-
-    totalReceivable += remaining;
-    const rows = Array.isArray(agr.schedule) ? agr.schedule : [];
-    const unpaidRows = rows
-      .map(r => ({
-        dueDate: String(r.dueDate || '').slice(0, 10),
-        unpaid: Math.round(Math.max(0, Number(r.amount || 0) - Number(r.paidAmount || 0)) * 100) / 100,
-        paid: r.status === 'paid',
-      }))
-      .filter(r => !r.paid && r.unpaid > 0.009);
-
-    if (unpaidRows.length === 0) {
-      const dueDate = (agr.nextDueDate || agr.firstDueDate || '').slice(0, 10);
-      if (dueDate && dueDate < todayIso) {
-        totalOverdue += remaining;
-        overdueInstallmentsAmount += remaining;
-        overdueCount += 1;
-        overdueInstallmentCount += 1;
-      } else if (dueDate && dueDate === todayIso) {
-        todaysDue += remaining;
-        todaysInstallmentsDueAmount += remaining;
-        todayCount += 1;
-        todayInstallmentCount += 1;
-      } else {
-        upcomingDue += remaining;
-        upcomingCount += 1;
-      }
-      return;
-    }
-
-    const rawRowSum = Math.round(unpaidRows.reduce((s, r) => s + r.unpaid, 0) * 100) / 100;
-    const reconciledRows = unpaidRows.map(r => ({ ...r }));
-
-    if (rawRowSum > remaining + 0.009) {
-      // Unreflected payment reduction applies FIFO to earliest unpaid installments first
-      let excessToTrim = Math.round((rawRowSum - remaining) * 100) / 100;
-      for (let i = 0; i < reconciledRows.length && excessToTrim > 0.009; i++) {
-        const trim = Math.min(reconciledRows[i].unpaid, excessToTrim);
-        reconciledRows[i].unpaid = Math.round((reconciledRows[i].unpaid - trim) * 100) / 100;
-        excessToTrim = Math.round((excessToTrim - trim) * 100) / 100;
-      }
-    } else if (remaining > rawRowSum + 0.009) {
-      const shortfall = Math.round((remaining - rawRowSum) * 100) / 100;
-      reconciledRows[reconciledRows.length - 1].unpaid =
-        Math.round((reconciledRows[reconciledRows.length - 1].unpaid + shortfall) * 100) / 100;
-    }
-
-    let agrHasOverdue = false;
-    let agrHasToday = false;
-    let agrHasUpcoming = false;
-
-    reconciledRows.forEach(row => {
-      if (row.unpaid <= 0.009) return;
-      const rowDueDate = row.dueDate;
-      if (rowDueDate && rowDueDate < todayIso) {
-        totalOverdue += row.unpaid;
-        overdueInstallmentsAmount += row.unpaid;
-        overdueInstallmentCount += 1;
-        agrHasOverdue = true;
-      } else if (rowDueDate && rowDueDate === todayIso) {
-        todaysDue += row.unpaid;
-        todaysInstallmentsDueAmount += row.unpaid;
-        todayInstallmentCount += 1;
-        agrHasToday = true;
-      } else {
-        upcomingDue += row.unpaid;
-        agrHasUpcoming = true;
-      }
-    });
-
-    if (agrHasOverdue) overdueCount += 1;
-    if (agrHasToday) todayCount += 1;
-    if (!agrHasOverdue && !agrHasToday && agrHasUpcoming) upcomingCount += 1;
+  // 2. Installment scheduled receivable from Single Source of Truth breakdown
+  const instBreakdown = computeInstallmentScheduledReceivableBreakdown({
+    installmentAgreements: params.installmentAgreements,
+    sales: params.sales,
+    todayIso,
   });
 
-  const round2 = (n: number) => Math.round(n * 100) / 100;
+  totalReceivable += instBreakdown.scheduledReceivableTotal;
+  totalOverdue += instBreakdown.overdueScheduledReceivable;
+  todaysDue += instBreakdown.todayDueScheduledReceivable;
+  upcomingDue += instBreakdown.futureScheduledReceivable;
+  overdueCount += instBreakdown.overdueAgreementCount;
+  todayCount += instBreakdown.todayAgreementCount;
+  upcomingCount += Math.max(
+    0,
+    instBreakdown.activeAgreementCount -
+      Math.max(instBreakdown.overdueAgreementCount, instBreakdown.todayAgreementCount)
+  );
+
+  const r2 = (n: number) => Math.round(n * 100) / 100;
 
   return {
-    totalReceivable: round2(totalReceivable),
-    todaysDue: round2(todaysDue),
-    upcomingDue: round2(upcomingDue),
-    totalOverdue: round2(totalOverdue),
+    totalReceivable: r2(totalReceivable),
+    todaysDue: r2(todaysDue),
+    upcomingDue: r2(upcomingDue),
+    totalOverdue: r2(totalOverdue),
     overdueCount,
     todayCount,
     upcomingCount,
-    overdueInstallmentCount,
-    todayInstallmentCount,
-    overdueInstallmentsAmount: round2(overdueInstallmentsAmount),
-    todaysInstallmentsDueAmount: round2(todaysInstallmentsDueAmount),
+    overdueInstallmentCount: instBreakdown.overdueInstallmentCount,
+    todayInstallmentCount: instBreakdown.todayInstallmentCount,
+    overdueInstallmentsAmount: instBreakdown.overdueScheduledReceivable,
+    todaysInstallmentsDueAmount: instBreakdown.todayDueScheduledReceivable,
   };
 }
