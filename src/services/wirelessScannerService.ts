@@ -74,7 +74,7 @@ function formatWirelessRpcError(error: { code?: string; message?: string } | nul
 
   if (isMissingSchemaObject) {
     return new Error(
-      `${rawMessage} — Database migration required: run supabase/migrations/20261210_harden_wireless_pos_branch_rbac_and_rls.sql in your Supabase SQL Editor and reload the schema cache.`
+      `${rawMessage} — Database migration required: run supabase/migrations/20261211_corrective_wireless_pos_rls_schema_and_ownership.sql in your Supabase SQL Editor and reload the schema cache.`
     );
   }
   return new Error(rawMessage || fallback);
