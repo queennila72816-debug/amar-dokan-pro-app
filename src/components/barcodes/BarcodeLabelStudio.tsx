@@ -50,7 +50,9 @@ import {
   ChevronLeft,
   ChevronRight,
   RefreshCw,
+  Bluetooth,
 } from 'lucide-react';
+import { BluetoothLabelPrintModal } from '../printing/BluetoothLabelPrintModal';
 
 interface LabelQueueRowProps {
   item: StudioPrintItem;
@@ -293,6 +295,7 @@ export const BarcodeLabelStudio: React.FC = () => {
   const [isGeneratingPreview, setIsGeneratingPreview] = useState(false);
   const [previewProgress, setPreviewProgress] = useState<{ done: number; total: number } | null>(null);
   const [previewModalOpen, setPreviewModalOpen] = useState(false);
+  const [bluetoothModalOpen, setBluetoothModalOpen] = useState(false);
   const [previewPayload, setPreviewPayload] = useState<PrintPreviewPayload | null>(null);
   const [jobError, setJobError] = useState<string | null>(null);
   const [lastFailedAction, setLastFailedAction] = useState<'preview' | 'print' | null>(null);
@@ -865,6 +868,18 @@ export const BarcodeLabelStudio: React.FC = () => {
                 <Printer className="w-4 h-4" />
               )}
               <span>{isPrinting ? bi('Opening Print...', 'প্রিন্ট খোলা হচ্ছে...') : bi('Print Labels Now', 'এখনই লেবেল প্রিন্ট করুন')}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setBluetoothModalOpen(true)}
+              disabled={totalLabelsQueued === 0}
+              title={bi('Print queued barcode labels via Mobile Bluetooth Printer (TSPL / CPCL / ESC/POS)', 'ব্লুটুথ প্রিন্টারের মাধ্যমে নির্বাচিত বারকোড লেবেল প্রিন্ট করুন')}
+              aria-label={bi('Bluetooth print selected labels', 'ব্লুটুথে লেবেল প্রিন্ট')}
+              className="flex items-center gap-2 px-4 py-2.5 bg-[#101B3F] hover:bg-[#1A2A5E] active:scale-95 disabled:opacity-50 text-white text-xs font-bold rounded-xl shadow-xs transition-all cursor-pointer"
+            >
+              <Bluetooth className="w-4 h-4 text-[#5EEAD4]" />
+              <span>{bi('Bluetooth Print', 'ব্লুটুথ প্রিন্ট')}</span>
             </button>
           </div>
         </div>
@@ -1481,6 +1496,24 @@ export const BarcodeLabelStudio: React.FC = () => {
           setPreviewModalOpen(false);
         }}
       />
+
+      {bluetoothModalOpen && (
+        <BluetoothLabelPrintModal
+          isOpen={bluetoothModalOpen}
+          items={queuedPrintItems.map(item => ({
+            productId: item.productId,
+            variantId: item.variantId,
+            productName: item.productName,
+            variantDetails: item.variantDetails,
+            sku: item.sku,
+            barcode: item.barcode,
+            price: item.price,
+            copies: item.copies,
+          }))}
+          initialConfig={config}
+          onClose={() => setBluetoothModalOpen(false)}
+        />
+      )}
     </>
   );
 };

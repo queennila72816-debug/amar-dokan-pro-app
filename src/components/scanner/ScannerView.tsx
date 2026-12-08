@@ -37,15 +37,20 @@ import {
   X,
   Layers,
   Tag,
+  Smartphone,
 } from 'lucide-react';
 
 type ScannerWorkspaceMode = 'lookup' | 'pos' | 'stock_check' | 'label';
 
 interface ScannerViewProps {
   onNavigateTab: (tab: string) => void;
+  onOpenMobileWirelessScanner?: () => void;
 }
 
-export const ScannerView: React.FC<ScannerViewProps> = ({ onNavigateTab }) => {
+export const ScannerView: React.FC<ScannerViewProps> = ({
+  onNavigateTab,
+  onOpenMobileWirelessScanner,
+}) => {
   const {
     products,
     activeBusinessId,
@@ -302,6 +307,16 @@ export const ScannerView: React.FC<ScannerViewProps> = ({ onNavigateTab }) => {
                 >
                   <ShoppingCart className="w-3 h-3" />
                   <span>{bi('POS Cart', 'POS কার্ট')} ({formatNum(totalPosCartUnits)})</span>
+                </button>
+              )}
+              {canCreatePos && onOpenMobileWirelessScanner && (
+                <button
+                  type="button"
+                  onClick={onOpenMobileWirelessScanner}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#101B3F] hover:bg-[#1D2F6A] text-white text-[11px] font-bold cursor-pointer transition-colors"
+                >
+                  <Smartphone className="w-3 h-3 text-[#FF9D32]" />
+                  <span>{bi('Pair Phone to PC POS', 'ফোন দিয়ে PC POS স্ক্যান')}</span>
                 </button>
               )}
             </div>

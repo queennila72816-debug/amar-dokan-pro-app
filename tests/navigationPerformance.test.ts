@@ -143,10 +143,11 @@ async function runTests() {
     assert.deepEqual(cache.get<{ total: number }>(bizBBranch1)?.data, { total: 9999 });
   }
 
-  // 4. Route Prefetch Registry: all 25 routes registered + instant synchronous resolution once prefetched
+  // 4. Route Prefetch Registry: all 26 routes registered + instant synchronous resolution once prefetched
   {
     const initialSnap = getRoutePrefetchSnapshot();
-    assert.equal(initialSnap.totalRegistered, 25, 'All 25 lazy ERP routes must be registered for prefetching');
+    assert.equal(initialSnap.totalRegistered, 26, 'All 26 lazy ERP routes must be registered for prefetching');
+    assert.ok(getLazyRouteComponent('wireless-scanner'), 'wireless-scanner route must be registered');
 
     const primaryNavFlow = ['sales', 'purchases', 'customers', 'reports'];
     for (const routeId of primaryNavFlow) {

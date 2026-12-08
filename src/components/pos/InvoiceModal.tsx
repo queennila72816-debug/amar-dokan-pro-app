@@ -29,7 +29,9 @@ import {
   ChevronDown,
   ChevronUp,
   CalendarClock,
+  Bluetooth,
 } from 'lucide-react';
+import { BluetoothInvoicePrintModal } from '../printing/BluetoothInvoicePrintModal';
 
 interface InvoiceModalProps {
   sale: Sale | null;
@@ -58,6 +60,7 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
   const [printError, setPrintError] = useState<string | null>(null);
   const [previewPayload, setPreviewPayload] = useState<PrintPreviewPayload | null>(null);
   const [expandedComboIds, setExpandedComboIds] = useState<Record<string, boolean>>({});
+  const [showBluetoothPrintModal, setShowBluetoothPrintModal] = useState(false);
 
   if (!sale) return null;
 
@@ -792,6 +795,15 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
                   </button>
                   <button
                     type="button"
+                    onClick={() => setShowBluetoothPrintModal(true)}
+                    title={bi('Print invoice directly via Mobile Bluetooth Thermal Printer', 'মোবাইল ব্লুটুথ থার্মাল প্রিন্টারে সরাসরি ইনভয়েস প্রিন্ট করুন')}
+                    className="flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs md:text-sm font-semibold text-white bg-[#101B3F] hover:bg-[#1A2A5E] active:scale-95 rounded-[10px] shadow-xs transition-all cursor-pointer"
+                  >
+                    <Bluetooth className="w-4 h-4 text-[#5EEAD4]" />
+                    <span>{bi('Bluetooth Print', 'ব্লুটুথ প্রিন্ট')}</span>
+                  </button>
+                  <button
+                    type="button"
                     onClick={handlePrint}
                     disabled={isPrinting}
                     title={bi('Open browser print dialog for invoice', 'ইনভয়েস প্রিন্ট ডায়ালগ খুলুন')}
@@ -815,6 +827,15 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
           paperInfo={previewPayload.paperInfo}
           showScaleGuidance={previewPayload.showScaleGuidance}
           onClose={() => setPreviewPayload(null)}
+        />
+      )}
+
+      {showBluetoothPrintModal && (
+        <BluetoothInvoicePrintModal
+          isOpen={showBluetoothPrintModal}
+          sale={sale}
+          installmentAgreement={installmentAgreement}
+          onClose={() => setShowBluetoothPrintModal(false)}
         />
       )}
     </>

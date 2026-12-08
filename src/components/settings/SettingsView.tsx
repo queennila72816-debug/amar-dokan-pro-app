@@ -69,9 +69,11 @@ import {
   Award,
   Code2,
   Copyright,
+  Bluetooth,
 } from 'lucide-react';
+import { BluetoothPrinterSettingsSection } from './BluetoothPrinterSettingsSection';
 
-type SettingsSectionTab = 'all' | 'preferences' | 'stores' | 'profile' | 'advanced' | 'voice' | 'sync' | 'about';
+type SettingsSectionTab = 'all' | 'preferences' | 'printers' | 'stores' | 'profile' | 'advanced' | 'voice' | 'sync' | 'about';
 
 class VoiceSettingsErrorBoundary extends React.Component<
   { children: React.ReactNode },
@@ -675,6 +677,7 @@ export const SettingsView: React.FC = () => {
   }, [lastSyncAt]);
 
   const showPreferencesSection = activeSection === 'all' || activeSection === 'preferences';
+  const showPrintersSection = activeSection === 'all' || activeSection === 'printers';
   const showStoresSection = activeSection === 'all' || activeSection === 'stores';
   const showProfileSection = activeSection === 'all' || activeSection === 'profile';
   const showAdvancedSection = activeSection === 'all' || activeSection === 'advanced';
@@ -700,6 +703,15 @@ export const SettingsView: React.FC = () => {
       icon: (
         <SlidersHorizontal
           className={`w-4 h-4 ${activeSection === 'preferences' ? 'text-white' : 'text-sky-500'}`}
+        />
+      ),
+    },
+    {
+      id: 'printers',
+      label: 'Printer Settings',
+      icon: (
+        <Bluetooth
+          className={`w-4 h-4 ${activeSection === 'printers' ? 'text-white' : 'text-[#087F8C] dark:text-[#5EEAD4]'}`}
         />
       ),
     },
@@ -2502,6 +2514,9 @@ export const SettingsView: React.FC = () => {
           </div>
         </section>
       )}
+
+      {/* MOBILE BLUETOOTH THERMAL & LABEL PRINTER SETTINGS */}
+      {showPrintersSection && <BluetoothPrinterSettingsSection />}
 
       {/* VOICE ASSISTANT SETTINGS */}
       {showVoiceSection && (

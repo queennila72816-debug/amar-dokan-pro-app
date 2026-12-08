@@ -658,6 +658,70 @@ export interface PrinterSettings {
   showScaleGuidance: boolean;
 }
 
+export type BluetoothPrinterProtocol = 'auto' | 'escpos' | 'tspl' | 'cpcl';
+export type BluetoothPaperWidthMm = 58 | 80;
+export type BluetoothCharacterEncoding = 'raster' | 'utf8' | 'cp437' | 'cp858' | 'iso88591';
+export type BluetoothTransportType = 'web_bluetooth_ble' | 'capacitor_native_spp';
+
+export interface BluetoothPrinterDevice {
+  id: string;
+  name: string;
+  transport: BluetoothTransportType;
+  protocol: BluetoothPrinterProtocol;
+  paperWidthMm: BluetoothPaperWidthMm;
+  serviceUuid?: string;
+  characteristicUuid?: string;
+  lastConnectedAt?: string;
+}
+
+export interface BluetoothLabelCalibration {
+  offsetXMm: number;
+  offsetYMm: number;
+  gapMm: number;
+}
+
+export interface BranchBluetoothPrinterPreferences {
+  scopeKey: string;
+  userId: string;
+  businessId: string;
+  branchId: string;
+  defaultInvoicePrinterId: string | null;
+  defaultLabelPrinterId: string | null;
+  paperWidthMm: BluetoothPaperWidthMm;
+  protocol: BluetoothPrinterProtocol;
+  labelProtocol: BluetoothPrinterProtocol;
+  printDensity: number;
+  printSpeed: number;
+  printCopies: number;
+  characterEncoding: BluetoothCharacterEncoding;
+  autoCut: boolean;
+  includeBusinessLogoOnInvoice: boolean;
+  calibration: BluetoothLabelCalibration;
+  savedPrinters: BluetoothPrinterDevice[];
+  updatedAt: string;
+}
+
+export type BluetoothPrintJobStatus =
+  | 'pending'
+  | 'sending'
+  | 'completed'
+  | 'uncertain_timeout'
+  | 'failed';
+
+export interface BluetoothPrintJobRecord {
+  jobId: string;
+  kind: 'invoice' | 'label' | 'calibration';
+  referenceId: string;
+  printerId: string;
+  printerName: string;
+  status: BluetoothPrintJobStatus;
+  bytesTotal: number;
+  bytesSent: number;
+  startedAt: string;
+  finishedAt?: string;
+  errorMessage?: string;
+}
+
 export interface ShopSettings {
   shopName: string;
   ownerName?: string;

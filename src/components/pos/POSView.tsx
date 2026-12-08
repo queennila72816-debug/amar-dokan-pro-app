@@ -63,9 +63,22 @@ import {
   ChevronDown,
   ChevronUp,
   CalendarClock,
+  Wifi,
+  Unlink,
 } from 'lucide-react';
 import { comboOfferService, DetectedOfferMatch } from '../../services/comboOfferService';
 import { ScannerModal } from '../scanner/ScannerModal';
+import { PhonePairingModal } from '../scanner/PhonePairingModal';
+import { wirelessScannerService } from '../../services/wirelessScannerService';
+import {
+  createPosSessionInstanceId,
+  createScanEventDeduplicator,
+  isPairingSessionExpired,
+  PairingUiState,
+  resolveDeviceLabel,
+  WirelessPairingSession,
+  WirelessScanEvent,
+} from '../../utils/wirelessPairingProtocol';
 import { useHardwareScanner } from '../../hooks/useHardwareScanner';
 import {
   getScannerHidPreferences,
@@ -83,7 +96,11 @@ import { belowFloorService } from '../../services/belowFloorService';
 import { speakVoiceEvent } from '../../utils/voiceAssistant';
 import { isSupabaseConfigured } from '../../lib/supabase';
 
-export const POSView: React.FC = () => {
+interface POSViewProps {
+  onOpenMobileWirelessScanner?: () => void;
+}
+
+export const POSView: React.FC<POSViewProps> = ({ onOpenMobileWirelessScanner }) => {
   const {
     products,
     categories: appCategories,
@@ -109,6 +126,7 @@ export const POSView: React.FC = () => {
     createInstallmentAgreement,
     isOnline,
     reloadBelowFloorApprovals,
+    hasPermission,
   } = useApp();
   const feedback = useActionFeedback();
   const { language, bi, formatMoney, formatNum, paymentLabel } = useTranslation();
@@ -205,8 +223,27 @@ export const POSView: React.FC = () => {
   // Applied Combo / Bundle Offers
   const [appliedOffers, setAppliedOffers] = useState<{ offerId: string; offerName: string; discountAmount: number; offerType: string }[]>([]);
 
-  // Scanner Modal & Non-blocking Status Notice
+  // Scanner Modal, Wireless Phone-to-PC Pairing & Non-blocking Status Notice
   const [isScannerModalOpen, setIsScannerModalOpen] = useState(false);
+  const [isPhonePairingModalOpen, setIsPhonePairingModalOpen] = useState(false);
+  const [wirelessSession, setWirelessSession] = useState<WirelessPairingSession | null>(null);
+  const [wirelessQrPayload, setWirelessQrPayload] = useState('');
+  const [wirelessRawToken, setWirelessRawToken] = useState('');
+  const [wirelessUiState, setWirelessUiState] = useState<PairingUiState>('waiting');
+  const [wirelessCreating, setWirelessCreating] = useState(false);
+  const [wirelessError, setWirelessError] = useState<string | null>(null);
+  const [wirelessLastEvent, setWirelessLastEvent] = useState<WirelessScanEvent | null>(null);
+  const [wirelessScanCount, setWirelessScanCount] = useState(0);
+
+  const posSessionInstanceIdRef = useRef<string>(createPosSessionInstanceId());
+  const wirelessDeduperRef = useRef(createScanEventDeduplicator(500));
+  const wirelessSessionRef = useRef<WirelessPairingSession | null>(null);
+  wirelessSessionRef.current = wirelessSession;
+  const wirelessChannelRef = useRef<ReturnType<
+    typeof wirelessScannerService.subscribeToPairingChannel
+  > | null>(null);
+  const handleIncomingWirelessScanRef = useRef<(event: WirelessScanEvent) => void>(() => {});
+
   const [posNotice, setPosNotice] = useState<{ tone: 'success' | 'warning' | 'error'; text: string } | null>(null);
   const noticeTimerRef = useRef<number | null>(null);
 
@@ -570,6 +607,7 @@ export const POSView: React.FC = () => {
 
   const isAnyPosModalOpen = Boolean(
     isScannerModalOpen ||
+      isPhonePairingModalOpen ||
       variantProduct ||
       isAdminAuthModalOpen ||
       isClearCartConfirmOpen ||
@@ -577,6 +615,329 @@ export const POSView: React.FC = () => {
       showAddCustomerModal ||
       completedSale
   );
+
+  // Latest wireless scan processor (never stale across product/branch/cart updates)
+  handleIncomingWirelessScanRef.current = (event: WirelessScanEvent) => {
+    if (event.status !== 'pending') return;
+    if (!wirelessDeduperRef.current.markIfNew(event.eventId)) return;
+
+    const currSess = wirelessSessionRef.current;
+    if (!currSess || currSess.businessId !== activeBusinessId) return;
+
+    const sendAck = async (ack: {
+      status: 'acknowledged' | 'rejected';
+      productName?: string | null;
+      variantLabel?: string | null;
+      quantityInCart?: number | null;
+      message: string;
+    }) => {
+      const enrichedEvent: WirelessScanEvent = {
+        ...event,
+        status: ack.status,
+        ackProductName: ack.productName ?? null,
+        ackVariantLabel: ack.variantLabel ?? null,
+        ackQuantityInCart: ack.quantityInCart ?? null,
+        ackMessage: ack.message,
+        ackAt: new Date().toISOString(),
+      };
+      setWirelessLastEvent(enrichedEvent);
+      await wirelessChannelRef.current?.sendBroadcastAck(enrichedEvent);
+      void wirelessScannerService.acknowledgeScanEvent({
+        pairingSessionId: currSess.id,
+        eventId: event.eventId,
+        status: ack.status,
+        productName: ack.productName,
+        variantLabel: ack.variantLabel,
+        quantityInCart: ack.quantityInCart,
+        message: ack.message,
+      });
+    };
+
+    if (
+      currSess.branchId &&
+      activeBranchId &&
+      activeBranchId !== 'all' &&
+      currSess.branchId !== activeBranchId
+    ) {
+      const msg = bi(
+        'PC POS switched branch. Please re-pair scanner.',
+        'PC POS শাখা পরিবর্তন করেছে। অনুগ্রহ করে পুনরায় পেয়ার করুন।'
+      );
+      if (hidPrefs.beepOnScan) playScanBeep('error');
+      void sendAck({ status: 'rejected', message: msg });
+      return;
+    }
+
+    const match = lookupProductByScannedCode(event.scannedCode, activeProducts, activeBranchId);
+
+    if (!match.found || !match.product) {
+      const msg = bi(
+        `Product Not Found: "${event.scannedCode}" does not match an active product in this branch.`,
+        `পণ্য পাওয়া যায়নি: "${event.scannedCode}" এই শাখার কোনো সক্রিয় পণ্যের সাথে মেলেনি।`
+      );
+      showPosNotice('error', msg);
+      if (hidPrefs.beepOnScan) playScanBeep('error');
+      void sendAck({ status: 'rejected', message: msg });
+      return;
+    }
+
+    if (match.requiresVariantSelection && !match.variant) {
+      setVariantModalColorFilter('all');
+      setVariantProduct(match.product);
+      const msg = bi(
+        `Multiple variants for ${match.product.name} — scan specific variant barcode or select on PC.`,
+        `${match.product.name}-এর একাধিক ভ্যারিয়েন্ট আছে — নির্দিষ্ট ভ্যারিয়েন্ট বারকোড স্ক্যান করুন অথবা PC-তে বাছাই করুন।`
+      );
+      showPosNotice('warning', msg);
+      if (hidPrefs.beepOnScan) playScanBeep('error');
+      void sendAck({
+        status: 'rejected',
+        productName: match.product.name,
+        message: msg,
+      });
+      return;
+    }
+
+    const variantLabel = match.variant
+      ? [match.variant.color, match.variant.size].filter(Boolean).join(' / ')
+      : null;
+
+    const addResult = addToCart(match.product, match.variant);
+    if (addResult.ok) {
+      const itemInCart = cartRef.current.find(
+        c =>
+          c.productId === match.product!.id &&
+          (match.variant ? c.variantId === match.variant.id : !c.variantId)
+      );
+      setWirelessUiState('product_received');
+      setWirelessScanCount(prev => prev + 1);
+      if (hidPrefs.beepOnScan) playScanBeep('success');
+      void sendAck({
+        status: 'acknowledged',
+        productName: match.product.name,
+        variantLabel,
+        quantityInCart: itemInCart?.quantity ?? 1,
+        message: addResult.message,
+      });
+    } else {
+      if (hidPrefs.beepOnScan) playScanBeep('error');
+      void sendAck({
+        status: 'rejected',
+        productName: match.product.name,
+        variantLabel,
+        message: addResult.message,
+      });
+    }
+  };
+
+  const startNewWirelessPairingSession = async () => {
+    if (!hasPermission('pos_new_sale', 'create')) {
+      showPosNotice(
+        'error',
+        bi(
+          'Permission denied: you need POS sale create permission to pair a wireless scanner.',
+          'অনুমতি নেই: ওয়্যারলেস স্ক্যানার যুক্ত করতে POS বিক্রয়ের অনুমতি প্রয়োজন।'
+        )
+      );
+      return;
+    }
+
+    setIsPhonePairingModalOpen(true);
+    setWirelessCreating(true);
+    setWirelessError(null);
+    setWirelessLastEvent(null);
+    setWirelessScanCount(0);
+    wirelessDeduperRef.current.clear();
+
+    try {
+      const created = await wirelessScannerService.createPairingSession({
+        businessId: activeBusinessId,
+        branchId: activeBranchId,
+        posSessionId: posSessionInstanceIdRef.current,
+        deviceLabel: resolveDeviceLabel('pc'),
+        ttlSeconds: 120,
+      });
+      setWirelessSession(created.session);
+      setWirelessQrPayload(created.qrPayload);
+      setWirelessRawToken(created.rawToken);
+      setWirelessUiState('waiting');
+    } catch (err: any) {
+      setWirelessError(
+        err?.message ||
+          bi(
+            'Unable to initialize wireless phone pairing session.',
+            'ওয়্যারলেস ফোন পেয়ারিং সেশন শুরু করা যায়নি।'
+          )
+      );
+      setWirelessUiState('disconnected');
+    } finally {
+      setWirelessCreating(false);
+    }
+  };
+
+  const handleOpenScanFromPhone = () => {
+    const curr = wirelessSessionRef.current;
+    if (
+      curr &&
+      (curr.status === 'connected' ||
+        (curr.status === 'waiting' && !isPairingSessionExpired(curr, Date.now())))
+    ) {
+      setIsPhonePairingModalOpen(true);
+      return;
+    }
+    void startNewWirelessPairingSession();
+  };
+
+  const handleDisconnectWirelessPhone = async (reason: string = 'user_disconnected') => {
+    const curr = wirelessSessionRef.current;
+    setIsPhonePairingModalOpen(false);
+    if (!curr) return;
+
+    const effectiveReason = curr.status === 'waiting' && reason === 'user_disconnected' ? 'cancelled' : reason;
+    if (curr.status === 'waiting' || curr.status === 'connected') {
+      const updated = await wirelessScannerService.disconnectSession(curr.id, effectiveReason);
+      if (updated) {
+        await wirelessChannelRef.current?.sendBroadcastSessionState(updated);
+      }
+    }
+    setWirelessSession(null);
+    setWirelessQrPayload('');
+    setWirelessRawToken('');
+    setWirelessUiState('disconnected');
+    setWirelessError(null);
+
+    if (effectiveReason === 'user_disconnected') {
+      showPosNotice(
+        'success',
+        bi(
+          'Phone scanner disconnected. Your POS cart remains intact.',
+          'ফোন স্ক্যানার বিচ্ছিন্ন হয়েছে। আপনার POS কার্ট অক্ষত আছে।'
+        )
+      );
+    }
+  };
+
+  // Subscribe to active wireless pairing channel & enforce expiry/heartbeat
+  useEffect(() => {
+    if (!wirelessSession?.id) return;
+
+    const sub = wirelessScannerService.subscribeToPairingChannel({
+      pairingSessionId: wirelessSession.id,
+      onSessionUpdate: updated => {
+        setWirelessSession(updated);
+        if (updated.status === 'connected') {
+          setWirelessUiState(prev => (prev === 'product_received' ? 'product_received' : 'connected'));
+        } else if (updated.status === 'expired') {
+          setWirelessUiState('expired');
+        } else if (updated.status === 'disconnected' || updated.status === 'revoked') {
+          setWirelessUiState('disconnected');
+        } else {
+          setWirelessUiState('waiting');
+        }
+      },
+      onScanEvent: ev => {
+        handleIncomingWirelessScanRef.current(ev);
+      },
+    });
+    wirelessChannelRef.current = sub;
+
+    let tickCount = 0;
+    const sessionTickTimer = window.setInterval(() => {
+      tickCount += 1;
+      const curr = wirelessSessionRef.current;
+      if (!curr) return;
+
+      if (curr.status === 'waiting' && isPairingSessionExpired(curr, Date.now())) {
+        setWirelessUiState('expired');
+        setWirelessSession(prev => (prev ? { ...prev, status: 'expired' } : prev));
+        void wirelessScannerService.disconnectSession(curr.id, 'qr_expired');
+        return;
+      }
+
+      if (curr.status === 'connected') {
+        if (isPairingSessionExpired(curr, Date.now())) {
+          setWirelessUiState('expired');
+          setWirelessSession(prev => (prev ? { ...prev, status: 'expired' } : prev));
+          void wirelessScannerService.disconnectSession(curr.id, 'session_expired');
+          return;
+        }
+        if (tickCount % 25 === 0) {
+          void wirelessScannerService.heartbeatSession(curr.id).then(refreshed => {
+            if (refreshed) {
+              setWirelessSession(refreshed);
+            }
+          });
+        }
+      }
+    }, 1000);
+
+    const handleVisibilityCatchup = () => {
+      if (document.visibilityState !== 'visible') return;
+      const curr = wirelessSessionRef.current;
+      if (!curr) return;
+      void wirelessScannerService.fetchSessionSnapshot(curr.id).then(snap => {
+        if (snap.session) {
+          setWirelessSession(snap.session);
+        }
+        snap.events.forEach(ev => handleIncomingWirelessScanRef.current(ev));
+      });
+    };
+    document.addEventListener('visibilitychange', handleVisibilityCatchup);
+
+    return () => {
+      window.clearInterval(sessionTickTimer);
+      document.removeEventListener('visibilitychange', handleVisibilityCatchup);
+      sub.unsubscribe();
+      wirelessChannelRef.current = null;
+    };
+  }, [wirelessSession?.id]);
+
+  // Invalidate prior pairing session automatically if PC switches branch or business
+  const prevBranchScopeRef = useRef<string>(activeBranchId);
+  const prevBusinessScopeRef = useRef<string>(activeBusinessId);
+  useEffect(() => {
+    const branchChanged = prevBranchScopeRef.current !== activeBranchId;
+    const businessChanged = prevBusinessScopeRef.current !== activeBusinessId;
+    prevBranchScopeRef.current = activeBranchId;
+    prevBusinessScopeRef.current = activeBusinessId;
+
+    if (!branchChanged && !businessChanged) return;
+    const curr = wirelessSessionRef.current;
+    if (curr && (curr.status === 'waiting' || curr.status === 'connected')) {
+      void wirelessScannerService.disconnectSession(curr.id, 'branch_changed').then(updated => {
+        if (updated) {
+          void wirelessChannelRef.current?.sendBroadcastSessionState(updated);
+        }
+      });
+      setWirelessSession(null);
+      setWirelessQrPayload('');
+      setWirelessRawToken('');
+      setWirelessUiState('disconnected');
+      setIsPhonePairingModalOpen(false);
+      showPosNotice(
+        'warning',
+        bi(
+          'Wireless phone pairing was ended because the active branch changed.',
+          'সক্রিয় শাখা পরিবর্তনের কারণে ওয়্যারলেস ফোন পেয়ারিং বন্ধ করা হয়েছে।'
+        )
+      );
+    }
+  }, [activeBranchId, activeBusinessId, bi]);
+
+  // Invalidate pairing session when PC closes POS (unmount or tab close), preserving POS cart
+  useEffect(() => {
+    const handlePageExit = () => {
+      const curr = wirelessSessionRef.current;
+      if (curr && (curr.status === 'waiting' || curr.status === 'connected')) {
+        void wirelessScannerService.disconnectSession(curr.id, 'pos_closed');
+      }
+    };
+    window.addEventListener('beforeunload', handlePageExit);
+    return () => {
+      window.removeEventListener('beforeunload', handlePageExit);
+      handlePageExit();
+    };
+  }, []);
 
   const hidPrefs = getScannerHidPreferences();
   const { emitScan: emitHidScan, isTerminatorKey } = useHardwareScanner({
@@ -1321,8 +1682,82 @@ export const POSView: React.FC = () => {
                 <span className="sm:hidden">{bi('Scanner', 'স্ক্যানার')}</span>
                 <span className="hidden sm:inline">{bi('Scan Product', 'পণ্য স্ক্যান')}</span>
               </button>
+
+              {hasPermission('pos_new_sale', 'create') && (
+                <>
+                  <button
+                    type="button"
+                    onClick={handleOpenScanFromPhone}
+                    className={`hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold shadow-xs transition-colors shrink-0 cursor-pointer border ${
+                      wirelessSession?.status === 'connected'
+                        ? 'bg-emerald-600 hover:bg-emerald-700 border-emerald-700 text-white'
+                        : wirelessSession?.status === 'waiting'
+                        ? 'bg-[#FF9D32] hover:brightness-95 border-[#E5841A] text-[#101B3F]'
+                        : 'bg-[#101B3F] hover:bg-[#1D2F6A] border-[#101B3F] text-white'
+                    }`}
+                    title={bi(
+                      'Pair a phone camera wirelessly to scan items into this PC POS cart',
+                      'ফোনের ক্যামেরা ওয়্যারলেসভাবে যুক্ত করে এই PC POS কার্টে পণ্য স্ক্যান করুন'
+                    )}
+                  >
+                    {wirelessSession?.status === 'connected' ? (
+                      <Wifi className="w-3.5 h-3.5 animate-pulse" />
+                    ) : (
+                      <Smartphone className="w-3.5 h-3.5 text-[#FF9D32]" />
+                    )}
+                    <span>
+                      {wirelessSession?.status === 'connected'
+                        ? bi('Phone Connected', 'ফোন সংযুক্ত')
+                        : bi('Scan from Phone', 'ফোন থেকে স্ক্যান')}
+                    </span>
+                  </button>
+
+                  {onOpenMobileWirelessScanner && (
+                    <button
+                      type="button"
+                      onClick={onOpenMobileWirelessScanner}
+                      className="sm:hidden inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#101B3F] hover:bg-[#1D2F6A] text-white text-xs font-bold shadow-xs transition-colors shrink-0 cursor-pointer"
+                      title={bi('Pair this phone camera to a PC POS', 'এই ফোন ক্যামেরা PC POS-এর সাথে যুক্ত করুন')}
+                    >
+                      <Smartphone className="w-3.5 h-3.5 text-[#FF9D32]" />
+                      <span>{bi('Pair PC', 'PC যুক্ত')}</span>
+                    </button>
+                  )}
+                </>
+              )}
             </div>
           </div>
+
+          {/* Minimized Live Wireless Phone Status Bar */}
+          {wirelessSession && wirelessSession.status === 'connected' && !isPhonePairingModalOpen && (
+            <div className="px-3 py-2 rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-900 text-xs flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0 font-semibold">
+                <span className="w-2 h-2 rounded-full bg-emerald-600 animate-pulse shrink-0" />
+                <span className="truncate">
+                  {bi('Phone Connected', 'ফোন সংযুক্ত')}:{' '}
+                  {wirelessSession.phoneDeviceLabel || bi('Mobile Scanner', 'মোবাইল স্ক্যানার')} ·{' '}
+                  {formatNum(wirelessScanCount)} {bi('scans', 'স্ক্যান')}
+                </span>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setIsPhonePairingModalOpen(true)}
+                  className="px-2.5 py-1 rounded-md bg-white border border-emerald-300 text-emerald-800 text-[11px] font-bold hover:bg-emerald-100 cursor-pointer"
+                >
+                  {bi('Details', 'বিস্তারিত')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleDisconnectWirelessPhone('user_disconnected')}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold cursor-pointer"
+                >
+                  <Unlink className="w-3 h-3" />
+                  <span>{bi('Disconnect', 'বিচ্ছিন্ন')}</span>
+                </button>
+              </div>
+            </div>
+          )}
 
           {posNotice && (
             <div
@@ -3949,6 +4384,25 @@ export const POSView: React.FC = () => {
         currencyLanguage={language}
         onClose={() => setIsScannerModalOpen(false)}
         onResultForPos={applyScannedMatchToPos}
+      />
+
+      {/* Wireless Phone-to-PC POS QR Pairing Modal */}
+      <PhonePairingModal
+        isOpen={isPhonePairingModalOpen}
+        session={wirelessSession}
+        qrPayload={wirelessQrPayload}
+        rawToken={wirelessRawToken}
+        uiState={wirelessUiState}
+        isCreating={wirelessCreating}
+        errorMessage={wirelessError}
+        lastReceivedEvent={wirelessLastEvent}
+        scanCount={wirelessScanCount}
+        activeBranchName={
+          branches.find(b => b.id === activeBranchId)?.name || bi('Main Branch', 'মূল শাখা')
+        }
+        onCloseKeepConnected={() => setIsPhonePairingModalOpen(false)}
+        onRegenerateQr={() => void startNewWirelessPairingSession()}
+        onDisconnect={() => void handleDisconnectWirelessPhone('user_disconnected')}
       />
     </div>
   );

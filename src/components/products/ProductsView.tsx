@@ -22,6 +22,7 @@ import {
   Sparkles,
   Eye,
   Camera,
+  Bluetooth,
 } from 'lucide-react';
 import { VariantMatrixGenerator } from './VariantMatrixGenerator';
 import { Module2DIcon } from '../icons/Protiva2DIcons';
@@ -54,6 +55,8 @@ import {
   PrintPreviewPayload,
 } from '../../utils/printEngine';
 import { PrintPreviewModal } from '../printing/PrintPreviewModal';
+import { BluetoothLabelPrintModal } from '../printing/BluetoothLabelPrintModal';
+import { ThermalLabelPrintItem } from '../../utils/thermalCommandBuilder';
 import { LabelCodeFormat, LabelConfig, LabelTemplateId } from '../../types';
 
 interface ProductsViewProps {
@@ -112,6 +115,10 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
   const [isPrintingLabel, setIsPrintingLabel] = useState(false);
   const [labelPrintError, setLabelPrintError] = useState<string | null>(null);
   const [labelPreviewPayload, setLabelPreviewPayload] = useState<PrintPreviewPayload | null>(null);
+  const [bluetoothLabelPayload, setBluetoothLabelPayload] = useState<{
+    items: ThermalLabelPrintItem[];
+    config: LabelConfig;
+  } | null>(null);
   const [showNewCatInput, setShowNewCatInput] = useState(false);
   const [newCatName, setNewCatName] = useState('');
   const [isSubmittingProduct, setIsSubmittingProduct] = useState(false);
@@ -1879,6 +1886,20 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                   <Printer className="w-3.5 h-3.5" />
                   <span>{isPrintingLabel ? bi('Preparing...', 'প্রস্তুত হচ্ছে...') : bi('Print Tag', 'ট্যাগ প্রিন্ট')}</span>
                 </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setBluetoothLabelPayload({
+                      items: modalPrintItems,
+                      config: modalLabelConfig,
+                    })
+                  }
+                  title={bi('Print barcode label directly via Bluetooth Thermal Label Printer', 'ব্লুটুথ প্রিন্টারে সরাসরি বারকোড লেবেল প্রিন্ট করুন')}
+                  className="flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-bold text-white bg-[#101B3F] hover:bg-[#1A2A5E] active:scale-95 rounded-lg shadow-xs transition-all cursor-pointer"
+                >
+                  <Bluetooth className="w-3.5 h-3.5 text-[#5EEAD4]" />
+                  <span>{bi('Bluetooth', 'ব্লুটুথ')}</span>
+                </button>
               </div>
             </div>
           </div>
@@ -1893,6 +1914,15 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
           paperInfo={labelPreviewPayload.paperInfo}
           showScaleGuidance={labelPreviewPayload.showScaleGuidance}
           onClose={() => setLabelPreviewPayload(null)}
+        />
+      )}
+
+      {bluetoothLabelPayload && (
+        <BluetoothLabelPrintModal
+          isOpen={Boolean(bluetoothLabelPayload)}
+          items={bluetoothLabelPayload.items}
+          initialConfig={bluetoothLabelPayload.config}
+          onClose={() => setBluetoothLabelPayload(null)}
         />
       )}
 

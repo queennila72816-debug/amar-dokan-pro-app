@@ -45,6 +45,10 @@ const ROUTE_LOADERS: Record<string, RouteLoader> = {
     })),
   installments: () =>
     import('../components/installments/InstallmentsView').then(m => ({ default: m.InstallmentsView })),
+  'wireless-scanner': () =>
+    import('../components/scanner/MobileWirelessScannerView').then(m => ({
+      default: m.MobileWirelessScannerView,
+    })),
 };
 
 const ROUTE_TO_MODULE: Record<string, LegacyAppModule> = {
@@ -72,6 +76,7 @@ const ROUTE_TO_MODULE: Record<string, LegacyAppModule> = {
   combos: 'combos',
   installments: 'installments',
   billing: 'billing',
+  'wireless-scanner': 'pos',
 };
 
 const HIGH_PRIORITY_ROUTES = [

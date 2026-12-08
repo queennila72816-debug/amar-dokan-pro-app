@@ -130,6 +130,7 @@ const TAB_TO_MODULE_MAP: Record<string, LegacyAppModule> = {
   combos: 'combos',
   installments: 'installments',
   billing: 'billing',
+  'wireless-scanner': 'pos',
 };
 
 const RouteModuleFallback: React.FC = () => {
@@ -204,10 +205,26 @@ const MainLayout: React.FC = () => {
   } = useApp();
   const { bi } = useTranslation();
 
+  const [pendingPairToken, setPendingPairToken] = useState<string | null>(() => {
+    if (typeof window !== 'undefined') {
+      const q = new URLSearchParams(window.location.search);
+      const raw = (q.get('pair') || '').trim();
+      if (raw) {
+        q.delete('pair');
+        const nextSearch = q.toString();
+        const nextUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}${window.location.hash}`;
+        window.history.replaceState({}, '', nextUrl);
+        return raw;
+      }
+    }
+    return null;
+  });
+
   const [activeTab, setActiveTab] = useState<string>(() => {
     if (typeof window !== 'undefined') {
       const q = new URLSearchParams(window.location.search);
       if (q.get('marketplace_combo')) return 'combos';
+      if (q.get('pair')) return 'wireless-scanner';
     }
     return 'dashboard';
   });
@@ -377,6 +394,10 @@ const MainLayout: React.FC = () => {
 
   // Validate active tab with current user RBAC permissions & safely redirect if unauthorized
   useEffect(() => {
+    if (pendingPairToken && !isLoading && isBusinessConfigured && canAccess('pos') && activeTab !== 'wireless-scanner') {
+      setActiveTab('wireless-scanner');
+      return;
+    }
     if (platformViewActive) return;
     const targetModule = TAB_TO_MODULE_MAP[activeTab] || 'dashboard';
     if (!canAccess(targetModule)) {
@@ -388,7 +409,7 @@ const MainLayout: React.FC = () => {
         setActiveTab(fallbackTab);
       }
     }
-  }, [currentUserRole, activeTab, canAccess, platformViewActive]);
+  }, [currentUserRole, activeTab, canAccess, platformViewActive, pendingPairToken, isLoading, isBusinessConfigured]);
 
   // Loading screen while the session and initial data are loading.
   if (isLoading && !isRecovery) {
@@ -555,7 +576,9 @@ const MainLayout: React.FC = () => {
         return <DashboardView onNavigate={handleTabChange} />;
 
       case 'pos':
-        return renderRouteElement('pos');
+        return renderRouteElement('pos', {
+          onOpenMobileWirelessScanner: () => handleTabChange('wireless-scanner'),
+        });
 
       case 'sales':
         return renderRouteElement('sales');
@@ -637,7 +660,17 @@ const MainLayout: React.FC = () => {
         return renderRouteElement('barcodes');
 
       case 'scanner':
-        return renderRouteElement('scanner', { onNavigateTab: handleTabChange });
+        return renderRouteElement('scanner', {
+          onNavigateTab: handleTabChange,
+          onOpenMobileWirelessScanner: () => handleTabChange('wireless-scanner'),
+        });
+
+      case 'wireless-scanner':
+        return renderRouteElement('wireless-scanner', {
+          initialPairToken: pendingPairToken,
+          onConsumeInitialToken: () => setPendingPairToken(null),
+          onExit: () => handleTabChange('pos'),
+        });
 
       case 'reorder':
         return renderRouteElement('reorder');
