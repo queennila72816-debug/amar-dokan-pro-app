@@ -56,6 +56,30 @@ function mapDbEvent(row: any): WirelessScanEvent {
   };
 }
 
+const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+function isValidUuid(value: unknown): value is string {
+  return typeof value === 'string' && UUID_REGEX.test(value.trim());
+}
+
+function formatWirelessRpcError(error: { code?: string; message?: string } | null | undefined, fallback: string): Error {
+  const rawMessage = String(error?.message || fallback).trim();
+  const code = String(error?.code || '').trim().toUpperCase();
+  const isMissingSchemaObject =
+    code === 'PGRST202' ||
+    code === 'PGRST205' ||
+    rawMessage.includes('schema cache') ||
+    rawMessage.includes('Could not find the function public.create_pos_pairing_session');
+
+  if (isMissingSchemaObject) {
+    return new Error(
+      `${rawMessage} — Database migration required: run supabase/migrations/20261210_harden_wireless_pos_branch_rbac_and_rls.sql in your Supabase SQL Editor and reload the schema cache.`
+    );
+  }
+  return new Error(rawMessage || fallback);
+}
+
 function assertCloudReady(): void {
   if (!isSupabaseConfigured) {
     throw new Error(
@@ -82,19 +106,38 @@ export const wirelessScannerService = {
     ttlSeconds?: number;
   }): Promise<CreatedPairingSessionResult> {
     assertCloudReady();
-    const cleanBranchId =
-      params.branchId && params.branchId !== 'all' ? params.branchId : null;
+
+    const cleanBusinessId = String(params.businessId || '').trim();
+    if (!isValidUuid(cleanBusinessId)) {
+      throw new Error('Invalid or missing business workspace ID for wireless scanner pairing.');
+    }
+
+    const rawBranch = params.branchId ? String(params.branchId).trim() : '';
+    let cleanBranchId: string | null = null;
+    if (rawBranch && rawBranch !== 'all') {
+      if (!isValidUuid(rawBranch)) {
+        throw new Error('Invalid branch ID selected for wireless scanner pairing.');
+      }
+      cleanBranchId = rawBranch;
+    }
+
+    const cleanPosSessionId = String(params.posSessionId || '').trim() || null;
+    const cleanDeviceLabel = String(params.deviceLabel || '').trim() || 'PC POS';
+    const rawTtl = Number(params.ttlSeconds ?? 120);
+    const cleanTtlSeconds = Number.isFinite(rawTtl)
+      ? Math.max(60, Math.min(300, Math.round(rawTtl)))
+      : 120;
 
     const { data, error } = await supabase.rpc('create_pos_pairing_session', {
-      p_business_id: params.businessId,
+      p_business_id: cleanBusinessId,
       p_branch_id: cleanBranchId,
-      p_pos_session_id: params.posSessionId,
-      p_device_label: params.deviceLabel,
-      p_ttl_seconds: params.ttlSeconds ?? 120,
+      p_pos_session_id: cleanPosSessionId,
+      p_device_label: cleanDeviceLabel,
+      p_ttl_seconds: cleanTtlSeconds,
     });
 
     if (error) {
-      throw new Error(error.message || 'Failed to create wireless pairing session.');
+      throw formatWirelessRpcError(error, 'Failed to create wireless pairing session.');
     }
 
     const sessionRow = data?.session;
@@ -121,13 +164,18 @@ export const wirelessScannerService = {
   }): Promise<WirelessPairingSession> {
     assertCloudReady();
 
+    const cleanToken = String(params.rawToken || '').trim();
+    if (!cleanToken) {
+      throw new Error('Pairing QR token is required.');
+    }
+
     const { data, error } = await supabase.rpc('claim_pos_pairing_session', {
-      p_raw_token: params.rawToken,
-      p_device_label: params.deviceLabel,
+      p_raw_token: cleanToken,
+      p_device_label: String(params.deviceLabel || '').trim() || 'Mobile Phone',
     });
 
     if (error) {
-      throw new Error(error.message || 'Failed to pair with PC POS.');
+      throw formatWirelessRpcError(error, 'Failed to pair with PC POS.');
     }
 
     if (!data?.session) {
@@ -146,25 +194,24 @@ export const wirelessScannerService = {
   }): Promise<{ event: WirelessScanEvent; deduplicated: boolean }> {
     assertCloudReady();
 
-    const uuidRegex =
-      /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+    if (!isValidUuid(params.pairingSessionId)) {
+      throw new Error('Invalid pairing session ID.');
+    }
 
     const { data, error } = await supabase.rpc('publish_pos_scan_event', {
-      p_pairing_session_id: params.pairingSessionId,
-      p_event_id: params.eventId,
-      p_scanned_code: params.scannedCode,
-      p_resolved_product_id:
-        params.resolvedProductId && uuidRegex.test(params.resolvedProductId)
-          ? params.resolvedProductId
-          : null,
-      p_resolved_variant_id:
-        params.resolvedVariantId && uuidRegex.test(params.resolvedVariantId)
-          ? params.resolvedVariantId
-          : null,
+      p_pairing_session_id: params.pairingSessionId.trim(),
+      p_event_id: String(params.eventId || '').trim(),
+      p_scanned_code: String(params.scannedCode || '').trim(),
+      p_resolved_product_id: isValidUuid(params.resolvedProductId)
+        ? params.resolvedProductId.trim()
+        : null,
+      p_resolved_variant_id: isValidUuid(params.resolvedVariantId)
+        ? params.resolvedVariantId.trim()
+        : null,
     });
 
     if (error) {
-      throw new Error(error.message || 'Failed to send scanned barcode to PC POS.');
+      throw formatWirelessRpcError(error, 'Failed to send scanned barcode to PC POS.');
     }
 
     if (!data?.event) {
@@ -186,11 +233,11 @@ export const wirelessScannerService = {
     quantityInCart?: number | null;
     message?: string | null;
   }): Promise<WirelessScanEvent | null> {
-    if (!isSupabaseConfigured) return null;
+    if (!isSupabaseConfigured || !isValidUuid(params.pairingSessionId)) return null;
 
     const { data, error } = await supabase.rpc('acknowledge_pos_scan_event', {
-      p_pairing_session_id: params.pairingSessionId,
-      p_event_id: params.eventId,
+      p_pairing_session_id: params.pairingSessionId.trim(),
+      p_event_id: String(params.eventId || '').trim(),
       p_status: params.status,
       p_product_name: params.productName ?? null,
       p_variant_label: params.variantLabel ?? null,
@@ -207,10 +254,10 @@ export const wirelessScannerService = {
   },
 
   async heartbeatSession(pairingSessionId: string): Promise<WirelessPairingSession | null> {
-    if (!isSupabaseConfigured || !pairingSessionId) return null;
+    if (!isSupabaseConfigured || !isValidUuid(pairingSessionId)) return null;
 
     const { data, error } = await supabase.rpc('heartbeat_pos_pairing_session', {
-      p_pairing_session_id: pairingSessionId,
+      p_pairing_session_id: pairingSessionId.trim(),
     });
 
     if (error) {
@@ -224,10 +271,10 @@ export const wirelessScannerService = {
     pairingSessionId: string,
     reason: string = 'user_disconnected'
   ): Promise<WirelessPairingSession | null> {
-    if (!isSupabaseConfigured || !pairingSessionId) return null;
+    if (!isSupabaseConfigured || !isValidUuid(pairingSessionId)) return null;
 
     const { data, error } = await supabase.rpc('disconnect_pos_pairing_session', {
-      p_pairing_session_id: pairingSessionId,
+      p_pairing_session_id: pairingSessionId.trim(),
       p_reason: reason,
     });
 

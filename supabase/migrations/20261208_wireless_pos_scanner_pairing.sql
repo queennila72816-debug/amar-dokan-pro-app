@@ -1,6 +1,7 @@
 -- ============================================================================
 -- PROTIVA ERP: Wireless Phone-to-PC POS Barcode Scanner Pairing & Realtime Sync
 -- Additive Migration (Preserves all existing tables, RPCs, and POS workflows)
+-- Safe whether or not 20261124 (SaaS) or 20261127 (staff_branch_access) ran.
 -- ============================================================================
 
 CREATE EXTENSION IF NOT EXISTS "pgcrypto";
@@ -83,18 +84,34 @@ ALTER TABLE public.pos_scanner_events NO FORCE ROW LEVEL SECURITY;
 
 DO $$
 BEGIN
-  IF NOT EXISTS (
+  IF EXISTS (
     SELECT 1 FROM pg_policies
     WHERE schemaname = 'public'
       AND tablename = 'pos_scanner_pairing_sessions'
       AND policyname = 'pos_pairing_sessions_select'
   ) THEN
+    ALTER POLICY "pos_pairing_sessions_select"
+      ON public.pos_scanner_pairing_sessions
+      TO authenticated
+      USING (
+        public.is_active_staff_member(business_id)
+        AND public.has_module_permission(business_id, 'pos_new_sale', 'view')
+        AND public.is_caller_authorized_for_branch(business_id, branch_id)
+        AND (
+          pc_user_id = auth.uid()
+          OR phone_user_id = auth.uid()
+          OR public.is_business_owner_or_admin(business_id)
+        )
+      );
+  ELSE
     CREATE POLICY "pos_pairing_sessions_select"
       ON public.pos_scanner_pairing_sessions
       FOR SELECT
       TO authenticated
       USING (
         public.is_active_staff_member(business_id)
+        AND public.has_module_permission(business_id, 'pos_new_sale', 'view')
+        AND public.is_caller_authorized_for_branch(business_id, branch_id)
         AND (
           pc_user_id = auth.uid()
           OR phone_user_id = auth.uid()
@@ -103,22 +120,49 @@ BEGIN
       );
   END IF;
 
-  IF NOT EXISTS (
+  IF EXISTS (
     SELECT 1 FROM pg_policies
     WHERE schemaname = 'public'
       AND tablename = 'pos_scanner_events'
       AND policyname = 'pos_scanner_events_select'
   ) THEN
+    ALTER POLICY "pos_scanner_events_select"
+      ON public.pos_scanner_events
+      TO authenticated
+      USING (
+        public.is_active_staff_member(business_id)
+        AND public.has_module_permission(business_id, 'pos_new_sale', 'view')
+        AND public.is_caller_authorized_for_branch(business_id, branch_id)
+        AND EXISTS (
+          SELECT 1
+          FROM public.pos_scanner_pairing_sessions s
+          WHERE s.id = pairing_session_id
+            AND s.business_id = pos_scanner_events.business_id
+            AND s.branch_id IS NOT DISTINCT FROM pos_scanner_events.branch_id
+            AND public.is_caller_authorized_for_branch(s.business_id, s.branch_id)
+            AND (
+              s.pc_user_id = auth.uid()
+              OR s.phone_user_id = auth.uid()
+              OR public.is_business_owner_or_admin(s.business_id)
+            )
+        )
+      );
+  ELSE
     CREATE POLICY "pos_scanner_events_select"
       ON public.pos_scanner_events
       FOR SELECT
       TO authenticated
       USING (
-        EXISTS (
+        public.is_active_staff_member(business_id)
+        AND public.has_module_permission(business_id, 'pos_new_sale', 'view')
+        AND public.is_caller_authorized_for_branch(business_id, branch_id)
+        AND EXISTS (
           SELECT 1
           FROM public.pos_scanner_pairing_sessions s
           WHERE s.id = pairing_session_id
-            AND public.is_active_staff_member(s.business_id)
+            AND s.business_id = pos_scanner_events.business_id
+            AND s.branch_id IS NOT DISTINCT FROM pos_scanner_events.branch_id
+            AND public.is_caller_authorized_for_branch(s.business_id, s.branch_id)
             AND (
               s.pc_user_id = auth.uid()
               OR s.phone_user_id = auth.uid()
@@ -130,8 +174,80 @@ BEGIN
 END $$;
 
 -- ----------------------------------------------------------------------------
--- 4. Branch Authorization Helper
+-- 4. Self-Contained Caller Access & Branch Authorization Helpers
 -- ----------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public._assert_pos_pairing_caller_access(
+  p_business_id UUID,
+  p_module_key TEXT DEFAULT 'pos_new_sale',
+  p_action TEXT DEFAULT 'create',
+  p_require_operational BOOLEAN DEFAULT TRUE
+)
+RETURNS VOID
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, extensions
+AS $$
+DECLARE
+  v_jwt_role TEXT := COALESCE(current_setting('request.jwt.claim.role', true), '');
+  v_biz_active BOOLEAN := FALSE;
+  v_is_operational BOOLEAN := TRUE;
+BEGIN
+  IF v_jwt_role = 'service_role' THEN
+    RETURN;
+  END IF;
+
+  IF auth.uid() IS NULL THEN
+    RAISE EXCEPTION 'Authentication required.';
+  END IF;
+
+  IF p_business_id IS NULL THEN
+    RAISE EXCEPTION 'Missing business_id.';
+  END IF;
+
+  -- Delegate to 20261124 SaaS guard when installed, otherwise enforce directly
+  IF to_regprocedure('public.assert_caller_business_permission(uuid,text,text,boolean)') IS NOT NULL THEN
+    PERFORM public.assert_caller_business_permission(
+      p_business_id,
+      p_module_key,
+      p_action,
+      p_require_operational
+    );
+    RETURN;
+  END IF;
+
+  IF NOT public.is_active_staff_member(p_business_id) THEN
+    RAISE EXCEPTION 'Access denied: you are not an active member of this business.';
+  END IF;
+
+  IF p_require_operational THEN
+    SELECT COALESCE(b.is_active, TRUE)
+      INTO v_biz_active
+    FROM public.businesses b
+    WHERE b.id = p_business_id;
+
+    IF NOT COALESCE(v_biz_active, FALSE) THEN
+      RAISE EXCEPTION 'Business workspace is currently inactive or suspended.';
+    END IF;
+
+    IF to_regprocedure('public.is_business_operational(uuid)') IS NOT NULL THEN
+      EXECUTE 'SELECT public.is_business_operational($1)'
+        INTO v_is_operational
+        USING p_business_id;
+      IF NOT COALESCE(v_is_operational, FALSE) THEN
+        RAISE EXCEPTION 'Business workspace is currently suspended or expired. Please renew your subscription or contact support.';
+      END IF;
+    END IF;
+  END IF;
+
+  IF p_module_key IS NOT NULL AND NOT public.has_module_permission(p_business_id, p_module_key, p_action) THEN
+    RAISE EXCEPTION 'Permission denied: missing % % permission.', p_module_key, p_action;
+  END IF;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public._assert_pos_pairing_caller_access(UUID, TEXT, TEXT, BOOLEAN) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public._assert_pos_pairing_caller_access(UUID, TEXT, TEXT, BOOLEAN) TO authenticated, service_role;
+
 CREATE OR REPLACE FUNCTION public.is_caller_authorized_for_branch(
   p_business_id UUID,
   p_branch_id UUID DEFAULT NULL
@@ -140,13 +256,14 @@ RETURNS BOOLEAN
 LANGUAGE plpgsql
 STABLE
 SECURITY DEFINER
-SET search_path = public
+SET search_path = public, extensions
 AS $$
 DECLARE
   v_uid UUID := auth.uid();
-  v_has_explicit_access BOOLEAN := FALSE;
-  v_assigned_branch UUID;
-  v_branch_count INTEGER := 0;
+  v_has_sba_rows BOOLEAN := FALSE;
+  v_has_sba_branch BOOLEAN := FALSE;
+  v_emp_branch_id UUID;
+  v_bu_branch_id UUID;
 BEGIN
   IF v_uid IS NULL OR p_business_id IS NULL THEN
     RETURN FALSE;
@@ -156,69 +273,79 @@ BEGIN
     RETURN FALSE;
   END IF;
 
-  IF public.is_business_owner_or_admin(p_business_id) THEN
-    IF p_branch_id IS NULL THEN
-      RETURN TRUE;
-    END IF;
-    RETURN EXISTS (
-      SELECT 1 FROM public.branches b
-      WHERE b.id = p_branch_id AND b.business_id = p_business_id
-    );
-  END IF;
-
   IF p_branch_id IS NOT NULL AND NOT EXISTS (
-    SELECT 1 FROM public.branches b
-    WHERE b.id = p_branch_id AND b.business_id = p_business_id
+    SELECT 1
+    FROM public.branches b
+    WHERE b.id = p_branch_id
+      AND b.business_id = p_business_id
+      AND COALESCE((to_jsonb(b)->>'is_active')::BOOLEAN, TRUE) = TRUE
   ) THEN
     RETURN FALSE;
   END IF;
 
-  SELECT EXISTS (
-    SELECT 1 FROM public.staff_branch_access sba
-    WHERE sba.business_id = p_business_id
-      AND sba.user_id = v_uid
-      AND sba.can_view = TRUE
-  ) INTO v_has_explicit_access;
-
-  IF v_has_explicit_access THEN
-    IF p_branch_id IS NULL THEN
-      SELECT COUNT(*) INTO v_branch_count
-      FROM public.staff_branch_access sba
-      WHERE sba.business_id = p_business_id
-        AND sba.user_id = v_uid
-        AND sba.can_view = TRUE;
-      RETURN v_branch_count > 1;
-    END IF;
-    RETURN EXISTS (
-      SELECT 1 FROM public.staff_branch_access sba
-      WHERE sba.business_id = p_business_id
-        AND sba.user_id = v_uid
-        AND sba.branch_id = p_branch_id
-        AND sba.can_view = TRUE
-    );
+  IF public.is_business_owner_or_admin(p_business_id) THEN
+    RETURN TRUE;
   END IF;
 
-  SELECT e.branch_id INTO v_assigned_branch
+  IF p_branch_id IS NULL THEN
+    RETURN FALSE;
+  END IF;
+
+  IF to_regclass('public.staff_branch_access') IS NOT NULL THEN
+    EXECUTE $sba_exists$
+      SELECT EXISTS (
+        SELECT 1
+        FROM public.staff_branch_access sba
+        WHERE sba.business_id = $1
+          AND sba.user_id = $2
+      )
+    $sba_exists$
+      INTO v_has_sba_rows
+      USING p_business_id, v_uid;
+
+    IF COALESCE(v_has_sba_rows, FALSE) THEN
+      EXECUTE $sba_match$
+        SELECT EXISTS (
+          SELECT 1
+          FROM public.staff_branch_access sba
+          WHERE sba.business_id = $1
+            AND sba.user_id = $2
+            AND sba.branch_id = $3
+            AND sba.can_view = TRUE
+        )
+      $sba_match$
+        INTO v_has_sba_branch
+        USING p_business_id, v_uid, p_branch_id;
+
+      RETURN COALESCE(v_has_sba_branch, FALSE);
+    END IF;
+  END IF;
+
+  SELECT e.branch_id
+    INTO v_emp_branch_id
   FROM public.employees e
   WHERE e.business_id = p_business_id
     AND e.user_id = v_uid
     AND e.account_status = 'active'
   LIMIT 1;
 
-  IF v_assigned_branch IS NULL THEN
-    SELECT bu.branch_id INTO v_assigned_branch
-    FROM public.business_users bu
-    WHERE bu.business_id = p_business_id
-      AND bu.user_id = v_uid
-      AND COALESCE(bu.status, 'active') = 'active'
-    LIMIT 1;
+  IF v_emp_branch_id IS NOT NULL THEN
+    RETURN v_emp_branch_id = p_branch_id;
   END IF;
 
-  IF v_assigned_branch IS NULL THEN
-    RETURN TRUE;
+  SELECT bu.branch_id
+    INTO v_bu_branch_id
+  FROM public.business_users bu
+  WHERE bu.business_id = p_business_id
+    AND bu.user_id = v_uid
+    AND COALESCE(bu.status, 'active') = 'active'
+  LIMIT 1;
+
+  IF v_bu_branch_id IS NOT NULL THEN
+    RETURN v_bu_branch_id = p_branch_id;
   END IF;
 
-  RETURN p_branch_id IS NOT NULL AND v_assigned_branch = p_branch_id;
+  RETURN FALSE;
 END;
 $$;
 
@@ -235,6 +362,7 @@ CREATE OR REPLACE FUNCTION public._serialize_pos_pairing_session(
 RETURNS JSONB
 LANGUAGE sql
 STABLE
+SET search_path = public
 AS $$
   SELECT jsonb_build_object(
     'id', p_session.id,
@@ -260,6 +388,9 @@ AS $$
   );
 $$;
 
+REVOKE ALL ON FUNCTION public._serialize_pos_pairing_session(public.pos_scanner_pairing_sessions, TEXT) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public._serialize_pos_pairing_session(public.pos_scanner_pairing_sessions, TEXT) TO authenticated, service_role;
+
 -- ----------------------------------------------------------------------------
 -- 6. RPC: Create Cryptographic Single-Use Short-Lived Pairing Session (PC POS)
 -- ----------------------------------------------------------------------------
@@ -273,7 +404,7 @@ CREATE OR REPLACE FUNCTION public.create_pos_pairing_session(
 RETURNS JSONB
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public
+SET search_path = public, extensions
 AS $$
 DECLARE
   v_uid UUID := auth.uid();
@@ -287,7 +418,11 @@ DECLARE
   v_session_expires TIMESTAMPTZ;
   v_row public.pos_scanner_pairing_sessions;
 BEGIN
-  PERFORM public.assert_caller_business_permission(p_business_id, 'pos_new_sale', 'create', TRUE);
+  PERFORM public._assert_pos_pairing_caller_access(p_business_id, 'pos_new_sale', 'create', TRUE);
+
+  IF v_uid IS NULL THEN
+    RAISE EXCEPTION 'Authentication required to create a wireless pairing session.';
+  END IF;
 
   IF NOT public.is_caller_authorized_for_branch(p_business_id, p_branch_id) THEN
     RAISE EXCEPTION 'Access denied: you are not authorized to pair a scanner for this branch.';
@@ -296,6 +431,10 @@ BEGIN
   SELECT name INTO v_biz_name
   FROM public.businesses
   WHERE id = p_business_id;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Business workspace not found.';
+  END IF;
 
   IF p_branch_id IS NOT NULL THEN
     SELECT name INTO v_branch_name
@@ -306,7 +445,10 @@ BEGIN
     END IF;
   END IF;
 
-  v_pos_session := COALESCE(NULLIF(BTRIM(p_pos_session_id), ''), 'POS-' || SUBSTRING(gen_random_uuid()::TEXT, 1, 8));
+  v_pos_session := LEFT(
+    COALESCE(NULLIF(BTRIM(p_pos_session_id), ''), 'POS-' || SUBSTRING(gen_random_uuid()::TEXT, 1, 8)),
+    128
+  );
   v_ttl := LEAST(300, GREATEST(60, COALESCE(p_ttl_seconds, 120)));
 
   -- Revoke any prior active pairing sessions for this PC user + POS session
@@ -344,7 +486,7 @@ BEGIN
     COALESCE(v_branch_name, 'Main Branch'),
     v_pos_session,
     v_uid,
-    COALESCE(NULLIF(BTRIM(p_device_label), ''), 'PC POS'),
+    LEFT(COALESCE(NULLIF(BTRIM(p_device_label), ''), 'PC POS'), 120),
     v_token_hash,
     'waiting',
     v_qr_expires,
@@ -375,7 +517,7 @@ CREATE OR REPLACE FUNCTION public.claim_pos_pairing_session(
 RETURNS JSONB
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public
+SET search_path = public, extensions
 AS $$
 DECLARE
   v_uid UUID := auth.uid();
@@ -426,7 +568,7 @@ BEGIN
   END IF;
 
   -- Server-side tenant, RBAC & branch authorization checks for the mobile user
-  PERFORM public.assert_caller_business_permission(v_row.business_id, 'pos_new_sale', 'create', TRUE);
+  PERFORM public._assert_pos_pairing_caller_access(v_row.business_id, 'pos_new_sale', 'create', TRUE);
 
   IF NOT public.is_caller_authorized_for_branch(v_row.business_id, v_row.branch_id) THEN
     RAISE EXCEPTION 'Access denied: your account is not authorized for the PC POS branch (%).', v_row.branch_name;
@@ -438,7 +580,7 @@ BEGIN
   SET status = 'connected',
       claimed_at = NOW(),
       phone_user_id = v_uid,
-      phone_device_label = COALESCE(NULLIF(BTRIM(p_device_label), ''), 'Mobile Phone'),
+      phone_device_label = LEFT(COALESCE(NULLIF(BTRIM(p_device_label), ''), 'Mobile Phone'), 120),
       session_expires_at = v_new_session_exp,
       expires_at = v_new_session_exp,
       last_heartbeat_at = NOW(),
@@ -473,18 +615,22 @@ CREATE OR REPLACE FUNCTION public.publish_pos_scan_event(
 RETURNS JSONB
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public
+SET search_path = public, extensions
 AS $$
 DECLARE
   v_uid UUID := auth.uid();
   v_session public.pos_scanner_pairing_sessions;
   v_event public.pos_scanner_events;
-  v_clean_event_id TEXT := BTRIM(COALESCE(p_event_id, ''));
-  v_clean_code TEXT := BTRIM(COALESCE(p_scanned_code, ''));
+  v_clean_event_id TEXT := LEFT(BTRIM(COALESCE(p_event_id, '')), 128);
+  v_clean_code TEXT := LEFT(BTRIM(COALESCE(p_scanned_code, '')), 512);
   v_dedup BOOLEAN := FALSE;
 BEGIN
   IF v_uid IS NULL THEN
     RAISE EXCEPTION 'Authentication required.';
+  END IF;
+
+  IF p_pairing_session_id IS NULL THEN
+    RAISE EXCEPTION 'Pairing session ID is required.';
   END IF;
 
   IF v_clean_event_id = '' OR v_clean_code = '' THEN
@@ -504,6 +650,12 @@ BEGIN
     RAISE EXCEPTION 'Access denied: this device is not paired to this PC POS session.';
   END IF;
 
+  PERFORM public._assert_pos_pairing_caller_access(v_session.business_id, 'pos_new_sale', 'create', TRUE);
+
+  IF NOT public.is_caller_authorized_for_branch(v_session.business_id, v_session.branch_id) THEN
+    RAISE EXCEPTION 'Access denied: your branch authorization for (%) has been revoked.', v_session.branch_name;
+  END IF;
+
   IF v_session.status <> 'connected' THEN
     RAISE EXCEPTION 'Pairing session is no longer connected (status: %).', v_session.status;
   END IF;
@@ -516,8 +668,6 @@ BEGIN
     WHERE id = v_session.id;
     RAISE EXCEPTION 'Pairing session expired. Please reconnect.';
   END IF;
-
-  PERFORM public.assert_caller_business_permission(v_session.business_id, 'pos_new_sale', 'create', TRUE);
 
   INSERT INTO public.pos_scanner_events (
     pairing_session_id,
@@ -548,6 +698,7 @@ BEGIN
     SELECT * INTO v_event
     FROM public.pos_scanner_events
     WHERE pairing_session_id = v_session.id
+      AND business_id = v_session.business_id
       AND event_id = v_clean_event_id;
   END IF;
 
@@ -582,7 +733,7 @@ CREATE OR REPLACE FUNCTION public.acknowledge_pos_scan_event(
 RETURNS JSONB
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public
+SET search_path = public, extensions
 AS $$
 DECLARE
   v_uid UUID := auth.uid();
@@ -593,23 +744,45 @@ BEGIN
     RAISE EXCEPTION 'Authentication required.';
   END IF;
 
+  IF p_pairing_session_id IS NULL OR NULLIF(BTRIM(p_event_id), '') IS NULL THEN
+    RAISE EXCEPTION 'Pairing session ID and event ID are required.';
+  END IF;
+
   IF p_status NOT IN ('acknowledged', 'rejected') THEN
     RAISE EXCEPTION 'Invalid acknowledgement status.';
   END IF;
 
   SELECT * INTO v_session
   FROM public.pos_scanner_pairing_sessions
-  WHERE id = p_pairing_session_id;
+  WHERE id = p_pairing_session_id
+  FOR UPDATE;
 
   IF NOT FOUND THEN
     RAISE EXCEPTION 'Pairing session not found.';
   END IF;
 
+  PERFORM public._assert_pos_pairing_caller_access(v_session.business_id, 'pos_new_sale', 'create', TRUE);
+
   IF v_session.pc_user_id IS DISTINCT FROM v_uid AND NOT public.is_business_owner_or_admin(v_session.business_id) THEN
     RAISE EXCEPTION 'Access denied: only the paired PC POS operator can acknowledge events.';
   END IF;
 
-  PERFORM public.assert_caller_business_permission(v_session.business_id, 'pos_new_sale', 'create', TRUE);
+  IF NOT public.is_caller_authorized_for_branch(v_session.business_id, v_session.branch_id) THEN
+    RAISE EXCEPTION 'Access denied: your branch authorization for (%) has been revoked.', v_session.branch_name;
+  END IF;
+
+  IF v_session.status <> 'connected' THEN
+    RAISE EXCEPTION 'Pairing session is no longer connected (status: %).', v_session.status;
+  END IF;
+
+  IF v_session.session_expires_at < NOW() THEN
+    UPDATE public.pos_scanner_pairing_sessions
+    SET status = 'expired',
+        revoked_reason = 'session_expired',
+        updated_at = NOW()
+    WHERE id = v_session.id;
+    RAISE EXCEPTION 'Pairing session expired. Please reconnect.';
+  END IF;
 
   UPDATE public.pos_scanner_events
   SET status = p_status,
@@ -619,7 +792,8 @@ BEGIN
       ack_message = p_message,
       ack_by_user_id = v_uid,
       ack_at = NOW()
-  WHERE pairing_session_id = p_pairing_session_id
+  WHERE pairing_session_id = v_session.id
+    AND business_id = v_session.business_id
     AND event_id = p_event_id
   RETURNING * INTO v_event;
 
@@ -645,7 +819,7 @@ CREATE OR REPLACE FUNCTION public.heartbeat_pos_pairing_session(
 RETURNS JSONB
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public
+SET search_path = public, extensions
 AS $$
 DECLARE
   v_uid UUID := auth.uid();
@@ -654,6 +828,10 @@ DECLARE
 BEGIN
   IF v_uid IS NULL THEN
     RAISE EXCEPTION 'Authentication required.';
+  END IF;
+
+  IF p_pairing_session_id IS NULL THEN
+    RAISE EXCEPTION 'Pairing session ID is required.';
   END IF;
 
   SELECT * INTO v_session
@@ -665,10 +843,16 @@ BEGIN
     RAISE EXCEPTION 'Pairing session not found.';
   END IF;
 
+  PERFORM public._assert_pos_pairing_caller_access(v_session.business_id, 'pos_new_sale', 'create', TRUE);
+
   IF v_session.pc_user_id IS DISTINCT FROM v_uid
      AND v_session.phone_user_id IS DISTINCT FROM v_uid
      AND NOT public.is_business_owner_or_admin(v_session.business_id) THEN
     RAISE EXCEPTION 'Access denied.';
+  END IF;
+
+  IF NOT public.is_caller_authorized_for_branch(v_session.business_id, v_session.branch_id) THEN
+    RAISE EXCEPTION 'Access denied: your branch authorization for (%) has been revoked.', v_session.branch_name;
   END IF;
 
   IF v_session.status = 'waiting' AND v_session.qr_expires_at < NOW() THEN
@@ -716,7 +900,7 @@ CREATE OR REPLACE FUNCTION public.disconnect_pos_pairing_session(
 RETURNS JSONB
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public
+SET search_path = public, extensions
 AS $$
 DECLARE
   v_uid UUID := auth.uid();
@@ -728,6 +912,10 @@ BEGIN
     RAISE EXCEPTION 'Authentication required.';
   END IF;
 
+  IF p_pairing_session_id IS NULL THEN
+    RETURN jsonb_build_object('session', NULL);
+  END IF;
+
   SELECT * INTO v_session
   FROM public.pos_scanner_pairing_sessions
   WHERE id = p_pairing_session_id
@@ -737,10 +925,16 @@ BEGIN
     RETURN jsonb_build_object('session', NULL);
   END IF;
 
+  PERFORM public._assert_pos_pairing_caller_access(v_session.business_id, 'pos_new_sale', 'create', TRUE);
+
   IF v_session.pc_user_id IS DISTINCT FROM v_uid
      AND v_session.phone_user_id IS DISTINCT FROM v_uid
      AND NOT public.is_business_owner_or_admin(v_session.business_id) THEN
     RAISE EXCEPTION 'Access denied.';
+  END IF;
+
+  IF NOT public.is_caller_authorized_for_branch(v_session.business_id, v_session.branch_id) THEN
+    RAISE EXCEPTION 'Access denied: your branch authorization for (%) has been revoked.', v_session.branch_name;
   END IF;
 
   v_next_status := CASE
@@ -800,3 +994,8 @@ BEGIN
     END;
   END IF;
 END $$;
+
+-- ----------------------------------------------------------------------------
+-- 12. Reload PostgREST Schema Cache
+-- ----------------------------------------------------------------------------
+NOTIFY pgrst, 'reload schema';

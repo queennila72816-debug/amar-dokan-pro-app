@@ -619,10 +619,19 @@ export const POSView: React.FC<POSViewProps> = ({ onOpenMobileWirelessScanner })
   // Latest wireless scan processor (never stale across product/branch/cart updates)
   handleIncomingWirelessScanRef.current = (event: WirelessScanEvent) => {
     if (event.status !== 'pending') return;
-    if (!wirelessDeduperRef.current.markIfNew(event.eventId)) return;
 
     const currSess = wirelessSessionRef.current;
-    if (!currSess || currSess.businessId !== activeBusinessId) return;
+    if (
+      !currSess ||
+      currSess.status !== 'connected' ||
+      currSess.businessId !== activeBusinessId ||
+      event.pairingSessionId !== currSess.id ||
+      event.businessId !== currSess.businessId
+    ) {
+      return;
+    }
+
+    if (!wirelessDeduperRef.current.markIfNew(event.eventId)) return;
 
     const sendAck = async (ack: {
       status: 'acknowledged' | 'rejected';
@@ -653,11 +662,10 @@ export const POSView: React.FC<POSViewProps> = ({ onOpenMobileWirelessScanner })
       });
     };
 
+    const normalizedActiveBranch = activeBranchId && activeBranchId !== 'all' ? activeBranchId : null;
     if (
-      currSess.branchId &&
-      activeBranchId &&
-      activeBranchId !== 'all' &&
-      currSess.branchId !== activeBranchId
+      (currSess.branchId && currSess.branchId !== normalizedActiveBranch) ||
+      (!currSess.branchId && normalizedActiveBranch !== null)
     ) {
       const msg = bi(
         'PC POS switched branch. Please re-pair scanner.',
