@@ -19,15 +19,23 @@ import {
   maskNidNumber,
   roundMoney,
 } from '../../utils/installmentUtils';
-import { getLocalDateKey } from '../../utils/dashboardMetrics';
+import {
+  computeInstallmentDashboardStats,
+  DashboardTimeRange,
+  getLocalDateKey,
+  matchesBranchFilter,
+  resolveBranchScope,
+  resolveConcreteBranchId,
+} from '../../utils/dashboardMetrics';
 import { printInstallmentPaymentReceipt } from '../../utils/installmentSlipExport';
 import { InstallmentSlipPreviewModal } from './InstallmentSlipPreviewModal';
 import { speakVoiceEvent } from '../../utils/voiceAssistant';
 import { useActionFeedback } from '../../context/ActionFeedbackContext';
 import { Module2DIcon } from '../icons/Protiva2DIcons';
-import { PageHeader, KpiCard, ActionButton, FilterBar, SearchInput } from '../ui';
+import { PageHeader, ActionButton, FilterBar, SearchInput } from '../ui';
 import {
   AlertTriangle,
+  Building2,
   CalendarClock,
   CheckCircle2,
   CreditCard,
@@ -37,6 +45,7 @@ import {
   ImagePlus,
   Plus,
   Printer,
+  RefreshCw,
   RotateCcw,
   ShieldCheck,
   ShoppingBag,
@@ -75,6 +84,7 @@ export const InstallmentsView: React.FC = () => {
     sales,
     accounts,
     branches,
+    authorizedBranches,
     activeBranchId,
     settings,
     recordSale,
@@ -84,6 +94,10 @@ export const InstallmentsView: React.FC = () => {
     currentUserRole,
     isAdmin,
     hasPermission,
+    isLoading,
+    isDataRefreshing,
+    dataLoadErrors,
+    refreshAllData,
   } = useApp();
   const feedback = useActionFeedback();
   const {
@@ -96,12 +110,26 @@ export const InstallmentsView: React.FC = () => {
     statusLabel,
   } = useTranslation();
 
-  const activeBranch = branches.find(b => b.id === activeBranchId) || branches[0];
+  const authorizedBranchIds = useMemo(
+    () => (authorizedBranches.length > 0 ? authorizedBranches : branches).map(b => b.id),
+    [authorizedBranches, branches]
+  );
+  const branchScope = useMemo(
+    () =>
+      resolveBranchScope({
+        branches,
+        activeBranchId,
+        authorizedBranchIds,
+      }),
+    [branches, activeBranchId, authorizedBranchIds]
+  );
+  const activeBranch = branchScope.activeBranch || branches[0];
   const canCreate = isAdmin || hasPermission('pos_new_sale', 'create') || hasPermission('customer_management', 'edit');
   const canCollect = isAdmin || hasPermission('due_collection', 'create') || hasPermission('due_collection', 'edit');
   const canReverse = isAdmin || hasPermission('due_collection', 'delete') || hasPermission('sales_history', 'edit');
 
   // Filters & Search
+  const [timeRange, setTimeRange] = useState<DashboardTimeRange>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
 
@@ -170,34 +198,59 @@ export const InstallmentsView: React.FC = () => {
       ? bi('Seller', 'বিক্রেতা')
       : bi('Admin', 'অ্যাডমিন'));
 
+  const invalidSaleIds = useMemo(
+    () => new Set(sales.filter(s => s.status === 'voided' || s.status === 'returned').map(s => s.id)),
+    [sales]
+  );
+
+  // Valid branch-scoped installment agreements (never mix branches, never count cancelled/voided/returned)
+  const scopedAgreements = useMemo(() => {
+    const seen = new Set<string>();
+    return installmentAgreements.filter(a => {
+      if (!a) return false;
+      if (a.id) {
+        if (seen.has(a.id)) return false;
+        seen.add(a.id);
+      }
+      if (a.isCancelled) return false;
+      if (a.saleId && invalidSaleIds.has(a.saleId)) return false;
+      return matchesBranchFilter(
+        a.branchId,
+        branchScope.effectiveBranchId,
+        branchScope.mainBranchId,
+        { authorizedBranchIds: branchScope.authorizedBranchIds }
+      );
+    });
+  }, [installmentAgreements, invalidSaleIds, branchScope]);
+
   // Always pick live agreement from state so updates show immediately
   const detailAgreement = useMemo(
     () => installmentAgreements.find(a => a.id === detailAgreementId) || null,
     [installmentAgreements, detailAgreementId]
   );
 
-  // KPIs
+  // Single Source of Truth KPIs (exact parity with PC & Mobile Dashboard)
   const metrics = useMemo(() => {
-    const active = installmentAgreements.filter(a => a.status !== 'paid');
-    const overdue = active.filter(a => a.overdueAmount > 0);
+    const stats = computeInstallmentDashboardStats({
+      agreements: installmentAgreements,
+      payments: installmentPayments,
+      sales,
+      branchId: branchScope.isAllBranches ? 'all' : branchScope.effectiveBranchId,
+      mainBranchId: branchScope.mainBranchId,
+      authorizedBranchIds: branchScope.authorizedBranchIds,
+      range: timeRange,
+    });
+    const overdueAgreements = scopedAgreements.filter(a => a.status !== 'paid' && a.overdueAmount > 0);
     return {
-      activeCount: active.length,
-      totalBalance: roundMoney(
-        installmentAgreements.reduce((s, a) => s + a.installmentBalance, 0)
-      ),
-      totalRemainingDue: roundMoney(
-        active.reduce((s, a) => s + a.remainingDue, 0)
-      ),
-      overdueCount: overdue.length,
-      totalOverdueAmount: roundMoney(
-        overdue.reduce((s, a) => s + a.overdueAmount, 0)
-      ),
+      ...stats,
+      overdueCount: overdueAgreements.length,
+      totalAgreementsInScope: scopedAgreements.length,
     };
-  }, [installmentAgreements]);
+  }, [installmentAgreements, installmentPayments, sales, branchScope, timeRange, scopedAgreements]);
 
   const filteredAgreements = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return installmentAgreements.filter(a => {
+    return scopedAgreements.filter(a => {
       const matchesStatus =
         statusFilter === 'all'
           ? true
@@ -214,22 +267,32 @@ export const InstallmentsView: React.FC = () => {
         (a.invoiceNumber || '').toLowerCase().includes(q)
       );
     });
-  }, [installmentAgreements, searchQuery, statusFilter]);
+  }, [scopedAgreements, searchQuery, statusFilter]);
 
-  // Existing due sales that do not yet have an installment agreement
+  // Existing due sales in the current branch scope that do not yet have an active installment agreement
   const eligibleDueSales = useMemo(() => {
     const linkedSaleIds = new Set(
-      installmentAgreements.map(a => a.saleId).filter(Boolean) as string[]
+      installmentAgreements
+        .filter(a => !a.isCancelled && (!a.saleId || !invalidSaleIds.has(a.saleId)))
+        .map(a => a.saleId)
+        .filter(Boolean) as string[]
     );
     return sales.filter(
       s =>
         s.due > 0 &&
         s.status !== 'returned' &&
+        s.status !== 'voided' &&
         s.customerId &&
         !linkedSaleIds.has(s.id) &&
+        matchesBranchFilter(
+          s.branchId,
+          branchScope.effectiveBranchId,
+          branchScope.mainBranchId,
+          { authorizedBranchIds: branchScope.authorizedBranchIds }
+        ) &&
         (!selectedCustomerId || s.customerId === selectedCustomerId)
     );
-  }, [sales, installmentAgreements, selectedCustomerId]);
+  }, [sales, installmentAgreements, invalidSaleIds, branchScope, selectedCustomerId]);
 
   const activeProducts = useMemo(
     () => products.filter(p => p.isActive !== false),
@@ -443,9 +506,14 @@ export const InstallmentsView: React.FC = () => {
       );
       try {
         const items: InstallmentProductItem[] = buildInstallmentItemsFromSaleItems(sale.items);
+        const concreteBranchId = resolveConcreteBranchId(
+          sale.branchId || activeBranchId,
+          authorizedBranches.length > 0 ? authorizedBranches : branches
+        );
         const created = await createInstallmentAgreement({
           customerId: sale.customerId,
           saleId: sale.id,
+          branchId: concreteBranchId,
           invoiceNumber: sale.invoiceNumber,
           items,
           totalPurchaseAmount: sale.total,
@@ -530,6 +598,11 @@ export const InstallmentsView: React.FC = () => {
       const totalPurchase = draftTotals.totalPurchase;
       const clientTxId = `inst-sale-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 
+      const saleBranchId = resolveConcreteBranchId(
+        activeBranchId,
+        authorizedBranches.length > 0 ? authorizedBranches : branches
+      );
+
       // Record ONE authoritative Sale (deducts stock once, credits down payment once, records profit once, adds balance to customer.currentDue once)
       const saleRecord = await recordSale({
         clientTxId,
@@ -562,7 +635,7 @@ export const InstallmentsView: React.FC = () => {
         employeeId: currentEmployee?.id,
         employeeCode: currentEmployee?.employeeCode,
         employeeName: staffNameDefault,
-        branchId: activeBranchId,
+        branchId: saleBranchId,
         notes: `Installment Sale (${durationMonths}M)${agreementNote.trim() ? ` · ${agreementNote.trim()}` : ''}`,
       });
 
@@ -579,6 +652,7 @@ export const InstallmentsView: React.FC = () => {
       const createdAgreement = await createInstallmentAgreement({
         customerId: customer.id,
         saleId: saleRecord.id,
+        branchId: saleRecord.branchId || saleBranchId,
         invoiceNumber: saleRecord.invoiceNumber,
         items: agreementItems,
         totalPurchaseAmount: totalPurchase,
@@ -788,43 +862,192 @@ export const InstallmentsView: React.FC = () => {
         }
       />
 
-      {/* KPI Overview */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
-        <KpiCard
-          tone="navy"
-          moduleId="installments"
-          label={bi('Active Installments', 'সক্রিয় কিস্তি')}
-          value={formatNum(metrics.activeCount)}
-          subtext={bi(
-            `Out of ${installmentAgreements.length} total agreements`,
-            `মোট ${formatNum(installmentAgreements.length)}টি চুক্তির মধ্যে`
-          )}
-        />
-        <KpiCard
-          tone="primary"
-          moduleId="invoice"
-          label={bi('Total Financed Balance', 'মোট কিস্তি অঙ্ক')}
-          value={formatMoney(metrics.totalBalance)}
-          subtext={bi('Original installment principal', 'মূল কিস্তির পরিমাণ')}
-        />
-        <KpiCard
-          tone="warning"
-          moduleId="due-management"
-          label={bi('Remaining Due', 'অবশিষ্ট বকেয়া')}
-          value={formatMoney(metrics.totalRemainingDue)}
-          subtext={bi('Uncollected receivable installments', 'আদায়যোগ্য অবশিষ্ট কিস্তি')}
-        />
-        <KpiCard
-          tone="danger"
-          moduleId="due-management"
-          label={bi('Overdue Installments', 'মেয়াদোত্তীর্ণ কিস্তি')}
-          value={formatMoney(metrics.totalOverdueAmount)}
-          subtext={bi(
-            `${metrics.overdueCount} customer agreement(s) overdue`,
-            `${formatNum(metrics.overdueCount)}টি গ্রাহক চুক্তি মেয়াদোত্তীর্ণ`
-          )}
-        />
+      {/* Data Sync Error State (never silently hide failed queries as zero) */}
+      {(dataLoadErrors.installments || dataLoadErrors.sales) && (
+        <div
+          role="alert"
+          className="rounded-xl border border-rose-300 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-900 flex flex-wrap items-center justify-between gap-2"
+        >
+          <div className="flex items-start gap-2 min-w-0">
+            <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+            <div>
+              <span className="font-bold block">
+                {bi('Failed to load latest installment data', 'সর্বশেষ কিস্তি তথ্য লোড করা যায়নি')}
+              </span>
+              <span className="text-[11px] text-rose-700">
+                {dataLoadErrors.installments || dataLoadErrors.sales}
+              </span>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => void refreshAllData()}
+            disabled={isDataRefreshing}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-semibold cursor-pointer disabled:opacity-60"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${isDataRefreshing ? 'animate-spin' : ''}`} />
+            <span>{bi('Retry', 'আবার চেষ্টা করুন')}</span>
+          </button>
+        </div>
+      )}
+
+      {/* Branch Scope + Time Range Filter Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 text-xs font-semibold text-slate-700">
+          <Building2 className="w-3.5 h-3.5 text-[#1D4ED8] shrink-0" />
+          <span>
+            {branchScope.isAllBranches
+              ? bi(`All Authorized Branches (${branchScope.availableBranches.length})`, `সব অনুমোদিত শাখা (${formatNum(branchScope.availableBranches.length)})`)
+              : activeBranch?.name || bi('Main Branch', 'প্রধান শাখা')}
+          </span>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          {(
+            [
+              { id: 'today', label: bi('Today', 'আজ') },
+              { id: '7d', label: bi('7 Days', '৭ দিন') },
+              { id: '30d', label: bi('30 Days', '৩০ দিন') },
+              { id: 'all', label: bi('All Time', 'সর্বমোট') },
+            ] as { id: DashboardTimeRange; label: string }[]
+          ).map(opt => (
+            <button
+              key={opt.id}
+              type="button"
+              onClick={() => setTimeRange(opt.id)}
+              className={`px-3 py-1.5 min-h-[34px] rounded-lg border text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                timeRange === opt.id
+                  ? 'bg-[#1D4ED8] text-white border-[#1D4ED8] shadow-xs'
+                  : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+              }`}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
       </div>
+
+      {/* Equal-width 3 Installment KPI Cards (matching PC & Mobile Dashboard 100%) */}
+      {isLoading && installmentAgreements.length === 0 ? (
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3" aria-busy="true">
+          {[0, 1, 2].map(idx => (
+            <div key={idx} className="h-24 rounded-xl bg-slate-200/70 animate-pulse" />
+          ))}
+        </div>
+      ) : (
+        <>
+          <div
+            data-testid="installments-kpi-cards"
+            className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-stretch"
+          >
+            <div className="bg-white rounded-xl border border-slate-200 shadow-xs p-4 h-full min-w-0 flex items-center justify-between gap-3">
+              <div className="min-w-0 flex-1">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500 leading-snug">
+                  {bi('Total Installment Sales', 'মোট কিস্তি বিক্রয়')}
+                </div>
+                <div className="mt-1.5 text-lg sm:text-xl font-extrabold font-mono-num text-slate-900 break-words leading-tight">
+                  {dataLoadErrors.installments && installmentAgreements.length === 0
+                    ? bi('Sync Error', 'সিঙ্ক ত্রুটি')
+                    : formatMoney(metrics.installmentSalesTotal)}
+                </div>
+                <div className="mt-1 text-[11px] text-slate-500 leading-snug break-words">
+                  {formatNum(metrics.installmentAgreementCount)}{' '}
+                  {bi(metrics.installmentAgreementCount === 1 ? 'agreement' : 'agreements', 'টি চুক্তি')}
+                </div>
+              </div>
+              <Module2DIcon moduleId="installments" size={32} className="shrink-0" />
+            </div>
+
+            <div className="bg-white rounded-xl border border-slate-200 shadow-xs p-4 h-full min-w-0 flex items-center justify-between gap-3">
+              <div className="min-w-0 flex-1">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-emerald-700 leading-snug">
+                  {bi('Total Installment Collected', 'মোট কিস্তি আদায়')}
+                </div>
+                <div className="mt-1.5 text-lg sm:text-xl font-extrabold font-mono-num text-emerald-700 break-words leading-tight">
+                  {dataLoadErrors.installments && installmentAgreements.length === 0
+                    ? bi('Sync Error', 'সিঙ্ক ত্রুটি')
+                    : formatMoney(metrics.installmentCollectedTotal)}
+                </div>
+                <div className="mt-1 text-[11px] text-slate-500 leading-snug break-words">
+                  {bi('Down', 'ডাউন')}: {formatMoney(metrics.downPaymentsCollected)} · {bi('EMI', 'কিস্তি')}: {formatMoney(metrics.installmentPaymentsCollected)}
+                </div>
+              </div>
+              <Module2DIcon moduleId="accounts" size={32} className="shrink-0" />
+            </div>
+
+            <div className="bg-white rounded-xl border border-slate-200 shadow-xs p-4 h-full min-w-0 flex items-center justify-between gap-3">
+              <div className="min-w-0 flex-1">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-amber-700 leading-snug">
+                  {bi('Remaining Installment Balance', 'অবশিষ্ট কিস্তি পাওনা')}
+                </div>
+                <div className="mt-1.5 text-lg sm:text-xl font-extrabold font-mono-num text-amber-700 break-words leading-tight">
+                  {dataLoadErrors.installments && installmentAgreements.length === 0
+                    ? bi('Sync Error', 'সিঙ্ক ত্রুটি')
+                    : formatMoney(metrics.remainingInstallmentBalance)}
+                </div>
+                <div className="mt-1 text-[11px] text-slate-500 leading-snug break-words">
+                  {formatNum(metrics.activeAgreementsCount)} {bi('active open', 'টি চলমান')} · {formatNum(metrics.totalAgreementsInScope)} {bi('total', 'টি মোট')}
+                </div>
+              </div>
+              <Module2DIcon moduleId="due-management" size={32} className="shrink-0" />
+            </div>
+          </div>
+
+          {/* Scheduled Receivable Breakdown Strip (Overdue / Today / Future) */}
+          <div
+            data-testid="installments-scheduled-breakdown"
+            className="bg-white rounded-xl border border-slate-200 shadow-xs p-3.5 sm:p-4 grid grid-cols-2 lg:grid-cols-4 gap-3"
+          >
+            <div className="min-w-0 pr-2 lg:border-r border-slate-200">
+              <div className="text-[11px] font-semibold text-slate-500">
+                {bi('Scheduled Receivable', 'মোট নির্ধারিত পাওনা')}
+              </div>
+              <div className="mt-1 text-base sm:text-lg font-extrabold font-mono-num text-slate-900 break-words">
+                {formatMoney(metrics.scheduledReceivableTotal)}
+              </div>
+              <div className="text-[10.5px] text-slate-500 mt-0.5">
+                {formatNum(metrics.activeAgreementsCount)} {bi('active plans', 'টি সক্রিয় চুক্তি')}
+              </div>
+            </div>
+
+            <div className="min-w-0 pr-2 lg:border-r border-slate-200">
+              <div className="text-[11px] font-semibold text-rose-700">
+                {bi('Overdue Installments', 'মেয়াদোত্তীর্ণ কিস্তি')}
+              </div>
+              <div className="mt-1 text-base sm:text-lg font-extrabold font-mono-num text-rose-600 break-words">
+                {formatMoney(metrics.overdueScheduledReceivable)}
+              </div>
+              <div className="text-[10.5px] text-slate-500 mt-0.5">
+                {formatNum(metrics.overdueInstallmentCount)} {bi('installments', 'টি কিস্তি')} · {formatNum(metrics.overdueCount)} {bi('plans', 'টি চুক্তি')}
+              </div>
+            </div>
+
+            <div className="min-w-0 pr-2 lg:border-r border-slate-200">
+              <div className="text-[11px] font-semibold text-amber-700">
+                {bi("Today's Installment Due", 'আজকের কিস্তি পাওনা')}
+              </div>
+              <div className="mt-1 text-base sm:text-lg font-extrabold font-mono-num text-amber-600 break-words">
+                {formatMoney(metrics.todayDueScheduledReceivable)}
+              </div>
+              <div className="text-[10.5px] text-slate-500 mt-0.5">
+                {formatNum(metrics.todayInstallmentCount)} {bi('due today', 'টি আজ নির্ধারিত')}
+              </div>
+            </div>
+
+            <div className="min-w-0">
+              <div className="text-[11px] font-semibold text-sky-700">
+                {bi('Future Receivable', 'ভবিষ্যৎ নির্ধারিত পাওনা')}
+              </div>
+              <div className="mt-1 text-base sm:text-lg font-extrabold font-mono-num text-sky-700 break-words">
+                {formatMoney(metrics.futureScheduledReceivable)}
+              </div>
+              <div className="text-[10.5px] text-slate-500 mt-0.5">
+                {formatNum(metrics.futureInstallmentCount)} {bi('upcoming installments', 'টি আসন্ন কিস্তি')}
+              </div>
+            </div>
+          </div>
+        </>
+      )}
 
       {/* Search & Status Filter Toolbar */}
       <FilterBar className="md:flex-nowrap justify-between">

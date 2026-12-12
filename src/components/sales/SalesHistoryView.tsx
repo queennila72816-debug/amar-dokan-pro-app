@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { useActionFeedback } from '../../context/ActionFeedbackContext';
 import { Sale } from '../../types';
@@ -7,6 +7,7 @@ import { InvoiceModal } from '../pos/InvoiceModal';
 import { previewInvoice, printInvoice, PrintPreviewPayload } from '../../utils/printEngine';
 import { PrintPreviewModal } from '../printing/PrintPreviewModal';
 import { Module2DIcon } from '../icons/Protiva2DIcons';
+import { PaymentMethodIcon } from '../icons/PaymentMethodIcons';
 import {
   Receipt,
   Search,
@@ -22,13 +23,44 @@ import {
   History,
   ShieldCheck,
   Trash2,
+  RefreshCw,
 } from 'lucide-react';
 
 import { computeOverdueDays, getLocalIsoDate } from '../../utils/dueManagementUtils';
 import { isSalesmanOrCashierRole } from '../../utils/rbacDefaults';
+import {
+  computeSalesBreakdownMetrics,
+  createSalesRangeMatcher,
+  matchesBranchFilter,
+  resolveBranchScope,
+  SalesHistoryDateRange,
+} from '../../utils/dashboardMetrics';
 
 export const SalesHistoryView: React.FC = () => {
-  const { sales, recordSaleReturn, quickRefundSale, voidSale, deleteSale, isAdmin, currentUserRole, user, sellers, employees, currentEmployee, branches, auditLogs, settings, hasPermission } = useApp();
+  const {
+    sales,
+    installmentAgreements,
+    recordSaleReturn,
+    quickRefundSale,
+    voidSale,
+    deleteSale,
+    isAdmin,
+    currentUserRole,
+    user,
+    sellers,
+    employees,
+    currentEmployee,
+    branches,
+    authorizedBranches,
+    activeBranchId,
+    auditLogs,
+    settings,
+    hasPermission,
+    isLoading,
+    isDataRefreshing,
+    dataLoadErrors,
+    refreshAllData,
+  } = useApp();
   const feedback = useActionFeedback();
   const { bi, formatMoney, formatNum, formatDate, paymentLabel, statusLabel } = useTranslation();
 
@@ -38,15 +70,51 @@ export const SalesHistoryView: React.FC = () => {
   const canDeleteSale = hasPermission('sales_history', 'delete');
   const sellerDisplayName = currentEmployee?.name || user?.user_metadata?.full_name || user?.email?.split('@')[0] || bi('Staff', 'স্টাফ');
 
+  const selectableBranches = useMemo(
+    () => (authorizedBranches.length > 0 ? authorizedBranches : branches),
+    [authorizedBranches, branches]
+  );
+  const authorizedBranchIds = useMemo(
+    () => selectableBranches.map(b => b.id),
+    [selectableBranches]
+  );
+
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'paid' | 'due' | 'partial' | 'returned' | 'voided'>('all');
   const [sellerFilter, setSellerFilter] = useState<string>('all');
-  const [branchFilter, setBranchFilter] = useState<string>('all');
+  const [branchFilter, setBranchFilter] = useState<string>(() => activeBranchId || 'all');
   const [dateFilter, setDateFilter] = useState<'all' | 'today' | 'yesterday' | 'week' | 'month'>('all');
   const [methodFilter, setMethodFilter] = useState<string>('all');
   const [selectedInvoice, setSelectedInvoice] = useState<Sale | null>(null);
   const [previewPayload, setPreviewPayload] = useState<PrintPreviewPayload | null>(null);
   const [printError, setPrintError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (selectableBranches.length === 1) {
+      setBranchFilter(selectableBranches[0].id);
+      return;
+    }
+    if (activeBranchId === 'all' && selectableBranches.length > 1) {
+      setBranchFilter('all');
+    } else if (activeBranchId && selectableBranches.some(b => b.id === activeBranchId)) {
+      setBranchFilter(activeBranchId);
+    } else if (
+      branchFilter !== 'all' &&
+      !selectableBranches.some(b => b.id === branchFilter)
+    ) {
+      setBranchFilter(selectableBranches[0]?.id || 'all');
+    }
+  }, [activeBranchId, selectableBranches]);
+
+  const branchScope = useMemo(
+    () =>
+      resolveBranchScope({
+        branches,
+        activeBranchId: branchFilter,
+        authorizedBranchIds,
+      }),
+    [branches, branchFilter, authorizedBranchIds]
+  );
 
   // Delete Invoice Modal State
   const [saleToDelete, setSaleToDelete] = useState<Sale | null>(null);
@@ -72,24 +140,48 @@ export const SalesHistoryView: React.FC = () => {
   // Audit Logs Modal
   const [showAuditLogsModal, setShowAuditLogsModal] = useState(false);
 
-  // Filter sales based on role, search, status, seller/employee, date, branch, method
-  const filteredSales = useMemo(() => {
-    let dateStart: number | null = null;
-    let dateEnd: number | null = null;
-    if (dateFilter !== 'all') {
-      const now = new Date();
-      if (dateFilter === 'today') {
-        dateStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-      } else if (dateFilter === 'yesterday') {
-        dateStart = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1).getTime();
-        dateEnd = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-      } else if (dateFilter === 'week') {
-        dateStart = Date.now() - 7 * 86400000;
-      } else if (dateFilter === 'month') {
-        dateStart = Date.now() - 30 * 86400000;
-      }
-    }
+  // Shared Sales & Collection Breakdown (Single Source of Truth matching PC & Mobile Dashboard)
+  const mappedDateRange: SalesHistoryDateRange =
+    dateFilter === 'week' ? '7d' : dateFilter === 'month' ? '30d' : dateFilter;
 
+  const salesSummary = useMemo(
+    () =>
+      computeSalesBreakdownMetrics({
+        sales,
+        installmentAgreements,
+        branches,
+        activeBranchId: branchScope.isAllBranches ? 'all' : branchScope.effectiveBranchId,
+        authorizedBranchIds: branchScope.authorizedBranchIds,
+        range: mappedDateRange,
+        sellerScope: {
+          isRestrictedSeller: isSeller,
+          userId: user?.id,
+          userEmail: user?.email,
+          employeeId: currentEmployee?.id,
+          employeeCode: currentEmployee?.employeeCode,
+          sellerDisplayName,
+          sellerFilter,
+        },
+      }),
+    [
+      sales,
+      installmentAgreements,
+      branches,
+      branchScope,
+      mappedDateRange,
+      isSeller,
+      user?.id,
+      user?.email,
+      currentEmployee?.id,
+      currentEmployee?.employeeCode,
+      sellerDisplayName,
+      sellerFilter,
+    ]
+  );
+
+  // Filter sales based on role, search, status, seller/employee, date, authorized branch, method
+  const filteredSales = useMemo(() => {
+    const matchesDateRange = createSalesRangeMatcher(mappedDateRange);
     const q = searchQuery.toLowerCase();
     return sales.filter(s => {
       // 1. Salesman/Cashier Role Restriction: See ONLY their own sales
@@ -114,21 +206,29 @@ export const SalesHistoryView: React.FC = () => {
         if (!match) return false;
       }
 
-      // 3. Branch Filter
-      if (branchFilter !== 'all' && s.branchId !== branchFilter) {
+      // 3. Strict Authorized Branch Isolation (even when 'All Branches' is selected)
+      if (
+        !matchesBranchFilter(
+          s.branchId,
+          branchScope.effectiveBranchId,
+          branchScope.mainBranchId,
+          { authorizedBranchIds: branchScope.authorizedBranchIds }
+        )
+      ) {
         return false;
       }
 
-      // 4. Payment Method Filter
-      if (methodFilter !== 'all' && s.paymentMethod !== methodFilter) {
-        return false;
+      // 4. Payment Method Filter (matches either primary method or split payment rows)
+      if (methodFilter !== 'all') {
+        const hasSplitMethod = Array.isArray(s.payments) && s.payments.some(p => p.method === methodFilter);
+        if (s.paymentMethod !== methodFilter && !hasSplitMethod) {
+          return false;
+        }
       }
 
-      // 5. Date Range Filter
-      if (dateStart !== null) {
-        const saleTime = new Date(s.date).getTime();
-        if (saleTime < dateStart) return false;
-        if (dateEnd !== null && saleTime >= dateEnd) return false;
+      // 5. Asia/Dhaka Date Range Filter
+      if (!matchesDateRange(s.date)) {
+        return false;
       }
 
       // 6. Voided & Returned Filter
@@ -156,9 +256,9 @@ export const SalesHistoryView: React.FC = () => {
     currentEmployee?.employeeCode,
     sellerDisplayName,
     sellerFilter,
-    branchFilter,
+    branchScope,
     methodFilter,
-    dateFilter,
+    mappedDateRange,
     showVoided,
     searchQuery,
     statusFilter,
@@ -347,6 +447,147 @@ export const SalesHistoryView: React.FC = () => {
         </div>
       )}
 
+      {dataLoadErrors.sales && (
+        <div
+          role="alert"
+          className="bg-rose-50 border border-rose-300 text-rose-900 px-4 py-2.5 rounded-xl text-xs flex flex-wrap items-center justify-between gap-2"
+        >
+          <div className="flex items-start gap-2 min-w-0">
+            <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+            <div>
+              <span className="font-bold block">{bi('Unable to refresh sales history', 'বিক্রয়ের তথ্য হালনাগাদ হয়নি')}</span>
+              <span className="text-[11px] text-rose-700">{dataLoadErrors.sales}</span>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => void refreshAllData()}
+            disabled={isDataRefreshing}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-semibold cursor-pointer disabled:opacity-60"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${isDataRefreshing ? 'animate-spin' : ''}`} />
+            <span>{bi('Retry', 'আবার চেষ্টা করুন')}</span>
+          </button>
+        </div>
+      )}
+
+      {/* Sales & Payment Method Summary Strip (Single Source of Truth matching Dashboard) */}
+      {isLoading && sales.length === 0 ? (
+        <div className="h-28 rounded-xl bg-slate-200/70 animate-pulse" aria-busy="true" />
+      ) : (
+        <div
+          data-testid="sales-history-summary"
+          className="bg-white rounded-xl border border-slate-200 p-3.5 sm:p-4 shadow-xs space-y-3"
+        >
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+            <div className="min-w-0">
+              <div className="text-[11px] font-semibold text-slate-500">{bi('Net Sales', 'নিট বিক্রয়')}</div>
+              <div className="mt-0.5 text-sm sm:text-base font-extrabold font-mono-num text-slate-900 break-words">
+                {dataLoadErrors.sales && sales.length === 0 ? bi('Sync Error', 'সিঙ্ক ত্রুটি') : formatMoney(salesSummary.totalSalesNet)}
+              </div>
+              <div className="text-[10.5px] text-slate-500">
+                {formatNum(salesSummary.salesCount)} {bi('valid orders', 'টি বৈধ অর্ডার')}
+              </div>
+            </div>
+
+            <div className="min-w-0">
+              <div className="text-[11px] font-semibold text-slate-500">{bi('Gross & Discounts', 'মোট মূল্য ও ছাড়')}</div>
+              <div className="mt-0.5 text-sm sm:text-base font-extrabold font-mono-num text-slate-900 break-words">
+                {formatMoney(salesSummary.grossSales)}
+              </div>
+              <div className="text-[10.5px] text-slate-500">
+                {bi('Disc', 'ছাড়')}: {formatMoney(salesSummary.discountsTotal)}
+              </div>
+            </div>
+
+            <div className="min-w-0">
+              <div className="text-[11px] font-semibold text-slate-500">{bi('Returns & Refunds', 'রিটার্ন ও রিফান্ড')}</div>
+              <div className="mt-0.5 text-sm sm:text-base font-extrabold font-mono-num text-rose-600 break-words">
+                {formatMoney(salesSummary.returnsAndRefundsTotal)}
+              </div>
+              <div className="text-[10.5px] text-slate-500">
+                {formatNum(salesSummary.returnedSalesCount)} {bi('ret', 'ফেরত')} · {formatNum(salesSummary.voidedSalesCount)} {bi('void', 'বাতিল')}
+              </div>
+            </div>
+
+            <div className="min-w-0">
+              <div className="text-[11px] font-semibold text-emerald-700">{bi('Paid Collected', 'নগদ/ডিজিটাল আদায়')}</div>
+              <div className="mt-0.5 text-sm sm:text-base font-extrabold font-mono-num text-emerald-700 break-words">
+                {formatMoney(salesSummary.paidTotal)}
+              </div>
+              <div className="text-[10.5px] text-slate-500">
+                {bi("Today's", 'আজ')}: {formatMoney(salesSummary.todaySalesTotal)}
+              </div>
+            </div>
+
+            <div className="min-w-0">
+              <div className="text-[11px] font-semibold text-amber-700">{bi('Credit / Due', 'বাকি বিক্রয়')}</div>
+              <div className="mt-0.5 text-sm sm:text-base font-extrabold font-mono-num text-amber-700 break-words">
+                {formatMoney(salesSummary.dueTotal)}
+              </div>
+              <div className="text-[10.5px] text-slate-500">
+                {bi('Reconciled due balance', 'সমন্বিত বাকি')}
+              </div>
+            </div>
+
+            <div className="min-w-0">
+              <div className="text-[11px] font-semibold text-[#1D4ED8]">{bi('Installment Sales', 'কিস্তি বিক্রয়')}</div>
+              <div className="mt-0.5 text-sm sm:text-base font-extrabold font-mono-num text-[#1D4ED8] break-words">
+                {formatMoney(salesSummary.installmentSalesTotal)}
+              </div>
+              <div className="text-[10.5px] text-slate-500">
+                {formatNum(salesSummary.installmentSalesCount)} {bi('plans', 'টি চুক্তি')}
+              </div>
+            </div>
+          </div>
+
+          <div className="pt-2.5 border-t border-slate-100 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 text-xs">
+            <div className="flex items-center justify-between gap-2 py-0.5">
+              <span className="inline-flex items-center gap-1.5 text-slate-600 font-medium whitespace-nowrap">
+                <PaymentMethodIcon method="cash" size={16} />
+                <span>{paymentLabel('cash')}</span>
+              </span>
+              <span className="font-mono-num font-bold text-slate-900">{formatMoney(salesSummary.cashTotal)}</span>
+            </div>
+            <div className="flex items-center justify-between gap-2 py-0.5">
+              <span className="inline-flex items-center gap-1.5 text-slate-600 font-medium whitespace-nowrap">
+                <PaymentMethodIcon method="bkash" size={16} />
+                <span>{paymentLabel('bkash')}</span>
+              </span>
+              <span className="font-mono-num font-bold text-slate-900">{formatMoney(salesSummary.bkashTotal)}</span>
+            </div>
+            <div className="flex items-center justify-between gap-2 py-0.5">
+              <span className="inline-flex items-center gap-1.5 text-slate-600 font-medium whitespace-nowrap">
+                <PaymentMethodIcon method="nagad" size={16} />
+                <span>{paymentLabel('nagad')}</span>
+              </span>
+              <span className="font-mono-num font-bold text-slate-900">{formatMoney(salesSummary.nagadTotal)}</span>
+            </div>
+            <div className="flex items-center justify-between gap-2 py-0.5">
+              <span className="inline-flex items-center gap-1.5 text-slate-600 font-medium whitespace-nowrap">
+                <PaymentMethodIcon method="rocket" size={16} />
+                <span>{paymentLabel('rocket')}</span>
+              </span>
+              <span className="font-mono-num font-bold text-slate-900">{formatMoney(salesSummary.rocketTotal)}</span>
+            </div>
+            <div className="flex items-center justify-between gap-2 py-0.5">
+              <span className="inline-flex items-center gap-1.5 text-slate-600 font-medium whitespace-nowrap">
+                <PaymentMethodIcon method="bank" size={16} />
+                <span>{paymentLabel('bank')}</span>
+              </span>
+              <span className="font-mono-num font-bold text-slate-900">{formatMoney(salesSummary.bankTotal)}</span>
+            </div>
+            <div className="flex items-center justify-between gap-2 py-0.5">
+              <span className="inline-flex items-center gap-1.5 text-slate-600 font-medium whitespace-nowrap">
+                <PaymentMethodIcon method="mixed" size={16} />
+                <span>{paymentLabel('mixed')}</span>
+              </span>
+              <span className="font-mono-num font-bold text-slate-900">{formatMoney(salesSummary.mixedSalesTotal)}</span>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Filter Bar with Multi-Filter Options */}
       <div className="bg-white rounded-xl border border-slate-200 p-3 shadow-xs space-y-2.5 text-xs">
         <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-2.5">
@@ -433,15 +674,19 @@ export const SalesHistoryView: React.FC = () => {
             <option value="month">{bi('This Month', 'এই মাস')}</option>
           </select>
 
-          {/* Branch Filter */}
+          {/* Authorized Branch Filter */}
           <select
             aria-label={bi('Filter by Branch', 'শাখা অনুযায়ী ফিল্টার')}
-            value={branchFilter}
+            value={branchScope.isAllBranches ? 'all' : branchScope.effectiveBranchId || branchFilter}
             onChange={(e) => setBranchFilter(e.target.value)}
             className="py-1.5 px-2.5 border border-slate-200 rounded-lg bg-white focus:outline-none focus:ring-1 focus:ring-emerald-500 font-medium text-slate-700"
           >
-            <option value="all">{bi('All Branches', 'সব শাখা')}</option>
-            {branches.map(b => (
+            {selectableBranches.length > 1 && (
+              <option value="all">
+                {bi(`All Authorized Branches (${selectableBranches.length})`, `সব অনুমোদিত শাখা (${formatNum(selectableBranches.length)})`)}
+              </option>
+            )}
+            {selectableBranches.map(b => (
               <option key={b.id} value={b.id}>
                 {b.name}
               </option>

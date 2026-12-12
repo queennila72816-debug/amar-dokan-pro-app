@@ -249,9 +249,9 @@ function runTests() {
     ];
 
     const payments: InstallmentPaymentRecord[] = [
-      makePayment({ id: 'p_today', paymentDate: '2026-12-03', amount: 1500, status: 'posted' }),
-      makePayment({ id: 'p_reversed', paymentDate: '2026-12-03', amount: 9999, status: 'reversed' }),
-      makePayment({ id: 'p_5d', paymentDate: '2026-11-29', amount: 5000, status: 'posted' }),
+      makePayment({ id: 'p_today', agreementId: 'agr_today', paymentDate: '2026-12-03', amount: 1500, status: 'posted' }),
+      makePayment({ id: 'p_reversed', agreementId: 'agr_today', paymentDate: '2026-12-03', amount: 9999, status: 'reversed' }),
+      makePayment({ id: 'p_5d', agreementId: 'agr_5d_ago', paymentDate: '2026-11-29', amount: 5000, status: 'posted' }),
     ];
 
     const todayStats = computeInstallmentDashboardStats({ agreements, payments, range: 'today', now });
@@ -402,11 +402,11 @@ function runTests() {
       { id: 'br_2', name: 'Chattogram Branch', location: 'CTG', mobile: '01822222222', isMain: false },
     ];
 
-    const localEarly = new Date(2026, 11, 3, 0, 30, 0);
-    const localLate = new Date(2026, 11, 3, 23, 30, 0);
+    const localEarly = new Date('2026-12-03T00:30:00+06:00');
+    const localLate = new Date('2026-12-03T23:30:00+06:00');
     const localIsoToday = localEarly.toISOString();
 
-    assert.equal(getLocalDateKey('2026-12-03'), '2026-12-03', 'Calendar YYYY-MM-DD must stay exact in local space');
+    assert.equal(getLocalDateKey('2026-12-03'), '2026-12-03', 'Calendar YYYY-MM-DD must stay exact in Asia/Dhaka space');
     assert.equal(getLocalDateKey(localEarly), '2026-12-03');
     assert.equal(getLocalDateKey(localLate), '2026-12-03');
 

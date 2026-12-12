@@ -14,13 +14,27 @@ import {
 } from '../types';
 import {
   formatDhakaMonthDayLabel,
+  getDhakaDateParts,
   getDhakaIsoDate,
   shiftDhakaIsoDate,
   toDhakaDateKey,
 } from './clockUtils';
-import { computeDashboardDueSummary } from './dueManagementUtils';
+import {
+  computeDashboardDueSummary,
+  computeInstallmentScheduledReceivableBreakdown,
+} from './dueManagementUtils';
 
 export type DashboardTimeRange = 'today' | '7d' | '30d' | 'all';
+export type SalesHistoryDateRange =
+  | 'all'
+  | 'today'
+  | 'yesterday'
+  | '7d'
+  | '30d'
+  | 'week'
+  | 'month'
+  | 'this_month'
+  | 'year';
 
 export interface InstallmentDashboardStats {
   installmentSalesTotal: number;
@@ -30,6 +44,38 @@ export interface InstallmentDashboardStats {
   installmentPaymentsCollected: number;
   remainingInstallmentBalance: number;
   activeAgreementsCount: number;
+  scheduledReceivableTotal: number;
+  overdueScheduledReceivable: number;
+  todayDueScheduledReceivable: number;
+  futureScheduledReceivable: number;
+  overdueInstallmentCount: number;
+  todayInstallmentCount: number;
+  futureInstallmentCount: number;
+  overdueAgreementCount: number;
+}
+
+export interface SalesBreakdownMetrics {
+  todaySalesTotal: number;
+  todaySalesCount: number;
+  totalSalesNet: number;
+  salesCount: number;
+  grossSales: number;
+  discountsTotal: number;
+  returnsAndRefundsTotal: number;
+  returnedSalesCount: number;
+  voidedSalesCount: number;
+  voidedSalesTotal: number;
+  paidTotal: number;
+  dueTotal: number;
+  cashTotal: number;
+  bkashTotal: number;
+  nagadTotal: number;
+  rocketTotal: number;
+  bankTotal: number;
+  mixedSalesTotal: number;
+  mixedSalesCount: number;
+  installmentSalesTotal: number;
+  installmentSalesCount: number;
 }
 
 export interface DailyAnalyticsPoint {
@@ -98,6 +144,23 @@ export function getLocalDateKey(isoOrDate: string | Date): string {
 
 export function resolveMainBranchId(branches: Branch[]): string | undefined {
   return (branches.find(b => b.isMain) || branches[0])?.id;
+}
+
+/**
+ * Resolves a concrete branch ID when persisting new operational records (sales, purchases,
+ * installment agreements). Never returns `'all'`.
+ */
+export function resolveConcreteBranchId(
+  preferredBranchId: string | undefined,
+  branches: Branch[]
+): string {
+  const clean = String(preferredBranchId || '').trim();
+  if (clean && clean !== 'all') {
+    if (branches.length === 0 || branches.some(b => b.id === clean)) {
+      return clean;
+    }
+  }
+  return resolveMainBranchId(branches) || '';
 }
 
 export function resolveBranchScope(params: {
@@ -177,7 +240,10 @@ export function isWithinRange(dateStr: string, range: DashboardTimeRange, now = 
   return targetKey >= cutoffKey && targetKey <= todayKey;
 }
 
-function createRangeMatcher(range: DashboardTimeRange, now: Date): (dateStr: string) => boolean {
+export function createSalesRangeMatcher(
+  range: SalesHistoryDateRange,
+  now = new Date()
+): (dateStr: string) => boolean {
   if (range === 'all') return () => true;
   const todayKey = getLocalDateKey(now);
   if (range === 'today') {
@@ -186,12 +252,47 @@ function createRangeMatcher(range: DashboardTimeRange, now: Date): (dateStr: str
       return Boolean(targetKey) && targetKey === todayKey;
     };
   }
-  const days = range === '7d' ? 7 : 30;
+  if (range === 'yesterday') {
+    const yesterdayKey = shiftDhakaIsoDate(todayKey, -1);
+    return (dateStr: string) => {
+      const targetKey = getLocalDateKey(dateStr);
+      return Boolean(targetKey) && targetKey === yesterdayKey;
+    };
+  }
+  if (range === 'this_month') {
+    const { year, month } = getDhakaDateParts(now);
+    const monthStartKey = `${year}-${String(month).padStart(2, '0')}-01`;
+    return (dateStr: string) => {
+      const targetKey = getLocalDateKey(dateStr);
+      return Boolean(targetKey) && targetKey >= monthStartKey && targetKey <= todayKey;
+    };
+  }
+  if (range === 'year') {
+    const { year } = getDhakaDateParts(now);
+    const yearStartKey = `${year}-01-01`;
+    return (dateStr: string) => {
+      const targetKey = getLocalDateKey(dateStr);
+      return Boolean(targetKey) && targetKey >= yearStartKey && targetKey <= todayKey;
+    };
+  }
+  const days = range === '7d' || range === 'week' ? 7 : 30;
   const cutoffKey = shiftDhakaIsoDate(todayKey, -(days - 1));
   return (dateStr: string) => {
     const targetKey = getLocalDateKey(dateStr);
     return Boolean(targetKey) && targetKey >= cutoffKey && targetKey <= todayKey;
   };
+}
+
+export function isWithinSalesRange(
+  dateStr: string,
+  range: SalesHistoryDateRange,
+  now = new Date()
+): boolean {
+  return createSalesRangeMatcher(range, now)(dateStr);
+}
+
+function createRangeMatcher(range: DashboardTimeRange, now: Date): (dateStr: string) => boolean {
+  return createSalesRangeMatcher(range, now);
 }
 
 interface SaleReturnIndex {
@@ -763,10 +864,20 @@ export function computeInstallmentDashboardStats(params: {
       .map(s => s.id)
   );
 
-  const validAgreementsList = agreements.filter(
-    agr => !agr.isCancelled && !(agr.saleId && invalidSaleIds.has(agr.saleId))
-  );
-  const allAgreementsById = new Map(validAgreementsList.map(a => [a.id, a]));
+  // Deduplicate agreements by id and exclude cancelled or voided/returned sale agreements
+  const seenAgreementIds = new Set<string>();
+  const validAgreementsList: InstallmentAgreement[] = [];
+  for (const agr of agreements) {
+    if (!agr) continue;
+    if (agr.id) {
+      if (seenAgreementIds.has(agr.id)) continue;
+      seenAgreementIds.add(agr.id);
+    }
+    if (agr.isCancelled) continue;
+    if (agr.saleId && invalidSaleIds.has(agr.saleId)) continue;
+    validAgreementsList.push(agr);
+  }
+
   const branchAgreements = validAgreementsList.filter(agr =>
     matchesBranchFilter(agr.branchId, effectiveBranchId, mainBranchId, {
       authorizedBranchIds: authorizedSet,
@@ -778,13 +889,25 @@ export function computeInstallmentDashboardStats(params: {
   const scopedAgreements = branchAgreements.filter(agr =>
     matchesRange(agr.agreementDate || agr.createdAt)
   );
+
+  // Deduplicate posted payments by id and clientTxId, strictly scoped to valid branch agreements
+  const seenPaymentIds = new Set<string>();
+  const seenPaymentClientTxIds = new Set<string>();
   const postedPayments = payments.filter(p => {
-    if (p.status === 'reversed') return false;
-    if (allAgreementsById.has(p.agreementId)) {
-      return validBranchAgreementIds.has(p.agreementId);
+    if (!p || p.status === 'reversed') return false;
+    if (!validBranchAgreementIds.has(p.agreementId)) return false;
+    if (p.id) {
+      if (seenPaymentIds.has(p.id)) return false;
+      seenPaymentIds.add(p.id);
     }
-    return false;
+    const txId = String(p.clientTxId || '').trim();
+    if (txId) {
+      if (seenPaymentClientTxIds.has(txId)) return false;
+      seenPaymentClientTxIds.add(txId);
+    }
+    return true;
   });
+
   const scopedPayments = postedPayments.filter(p =>
     matchesRange(p.paymentDate || p.createdAt)
   );
@@ -812,6 +935,12 @@ export function computeInstallmentDashboardStats(params: {
     0
   );
 
+  const scheduledBreakdown = computeInstallmentScheduledReceivableBreakdown({
+    installmentAgreements: branchAgreements,
+    sales,
+    todayIso: getDhakaIsoDate(now),
+  });
+
   return {
     installmentSalesTotal: round2(installmentSalesTotal),
     installmentAgreementCount: scopedAgreements.length,
@@ -820,6 +949,262 @@ export function computeInstallmentDashboardStats(params: {
     installmentPaymentsCollected: round2(installmentPaymentsCollected),
     remainingInstallmentBalance: round2(remainingInstallmentBalance),
     activeAgreementsCount: activeAgreements.length,
+    scheduledReceivableTotal: scheduledBreakdown.scheduledReceivableTotal,
+    overdueScheduledReceivable: scheduledBreakdown.overdueScheduledReceivable,
+    todayDueScheduledReceivable: scheduledBreakdown.todayDueScheduledReceivable,
+    futureScheduledReceivable: scheduledBreakdown.futureScheduledReceivable,
+    overdueInstallmentCount: scheduledBreakdown.overdueInstallmentCount,
+    todayInstallmentCount: scheduledBreakdown.todayInstallmentCount,
+    futureInstallmentCount: scheduledBreakdown.futureInstallmentCount,
+    overdueAgreementCount: scheduledBreakdown.overdueAgreementCount,
+  };
+}
+
+/**
+ * Single Source of Truth for Sales Accounting & Payment Breakdown across Dashboard & Sales History.
+ * Excludes voided/returned invoices from active net sales, accurately accounts for partial refunds
+ * & discounts, reconciles installment-linked dues without double-counting collections, and tracks
+ * all payment methods (including mixed split payments) using Asia/Dhaka date boundaries.
+ */
+export function computeSalesBreakdownMetrics(params: {
+  sales: Sale[];
+  installmentAgreements?: InstallmentAgreement[];
+  branches: Branch[];
+  activeBranchId?: string;
+  authorizedBranchIds?: string[];
+  range?: SalesHistoryDateRange;
+  sellerScope?: {
+    isRestrictedSeller?: boolean;
+    userId?: string;
+    userEmail?: string;
+    employeeId?: string;
+    employeeCode?: string;
+    sellerDisplayName?: string;
+    sellerFilter?: string;
+  };
+  now?: Date;
+}): SalesBreakdownMetrics {
+  const {
+    sales,
+    installmentAgreements = [],
+    branches,
+    activeBranchId,
+    authorizedBranchIds,
+    range = 'all',
+    sellerScope,
+    now = new Date(),
+  } = params;
+
+  const branchScope = resolveBranchScope({ branches, activeBranchId, authorizedBranchIds });
+  const authorizedSet = toBranchSet(branchScope.authorizedBranchIds);
+  const branchOpts = { authorizedBranchIds: authorizedSet };
+
+  const invalidSaleIds = new Set(
+    sales.filter(s => s.status === 'voided' || s.status === 'returned').map(s => s.id)
+  );
+  const agreementBySaleId = new Map<string, InstallmentAgreement>();
+  const seenAgreementIds = new Set<string>();
+  const validBranchAgreements: InstallmentAgreement[] = [];
+
+  for (const agr of installmentAgreements) {
+    if (!agr) continue;
+    if (agr.id) {
+      if (seenAgreementIds.has(agr.id)) continue;
+      seenAgreementIds.add(agr.id);
+    }
+    if (agr.isCancelled) continue;
+    if (agr.saleId && invalidSaleIds.has(agr.saleId)) continue;
+    if (
+      !matchesBranchFilter(
+        agr.branchId,
+        branchScope.effectiveBranchId,
+        branchScope.mainBranchId,
+        branchOpts
+      )
+    ) {
+      continue;
+    }
+    validBranchAgreements.push(agr);
+    if (agr.saleId) agreementBySaleId.set(agr.saleId, agr);
+  }
+
+  const matchesSeller = (s: Sale): boolean => {
+    if (!sellerScope) return true;
+    if (sellerScope.isRestrictedSeller) {
+      return (
+        (Boolean(sellerScope.userId) && s.sellerId === sellerScope.userId) ||
+        (Boolean(sellerScope.employeeId) && s.employeeId === sellerScope.employeeId) ||
+        (Boolean(sellerScope.employeeCode) && s.employeeCode === sellerScope.employeeCode) ||
+        (Boolean(sellerScope.sellerDisplayName) &&
+          (s.employeeName === sellerScope.sellerDisplayName ||
+            s.sellerName === sellerScope.sellerDisplayName ||
+            s.servedBy === sellerScope.sellerDisplayName)) ||
+        (Boolean(sellerScope.userEmail) && s.servedBy === sellerScope.userEmail)
+      );
+    }
+    if (sellerScope.sellerFilter && sellerScope.sellerFilter !== 'all') {
+      const f = sellerScope.sellerFilter;
+      return (
+        s.employeeId === f ||
+        s.employeeCode === f ||
+        s.employeeName === f ||
+        s.sellerId === f ||
+        s.sellerName === f ||
+        s.servedBy === f
+      );
+    }
+    return true;
+  };
+
+  const branchAndSellerSales = sales.filter(
+    s =>
+      matchesBranchFilter(
+        s.branchId,
+        branchScope.effectiveBranchId,
+        branchScope.mainBranchId,
+        branchOpts
+      ) && matchesSeller(s)
+  );
+
+  const matchesToday = createSalesRangeMatcher('today', now);
+  const matchesSelectedRange = createSalesRangeMatcher(range, now);
+
+  let todaySalesTotal = 0;
+  let todaySalesCount = 0;
+  for (const s of branchAndSellerSales) {
+    if (s.status === 'voided' || s.status === 'returned') continue;
+    if (!matchesToday(s.date)) continue;
+    todaySalesTotal += Math.max(0, (s.total || 0) - (s.refundedAmount || 0));
+    todaySalesCount += 1;
+  }
+
+  const scopedSales = branchAndSellerSales.filter(s => matchesSelectedRange(s.date));
+
+  let totalSalesNet = 0;
+  let salesCount = 0;
+  let grossSales = 0;
+  let discountsTotal = 0;
+  let returnsAndRefundsTotal = 0;
+  let returnedSalesCount = 0;
+  let voidedSalesCount = 0;
+  let voidedSalesTotal = 0;
+  let paidTotal = 0;
+  let dueTotal = 0;
+  let cashTotal = 0;
+  let bkashTotal = 0;
+  let nagadTotal = 0;
+  let rocketTotal = 0;
+  let bankTotal = 0;
+  let mixedSalesTotal = 0;
+  let mixedSalesCount = 0;
+
+  for (const s of scopedSales) {
+    if (s.status === 'voided') {
+      voidedSalesCount += 1;
+      voidedSalesTotal += Math.max(0, Number(s.total || 0));
+      continue;
+    }
+
+    if (s.status === 'returned') {
+      returnedSalesCount += 1;
+      const retAmt = Math.max(0, Number(s.refundedAmount || s.total || 0));
+      returnsAndRefundsTotal += retAmt;
+      continue;
+    }
+
+    const total = Math.max(0, Number(s.total || 0));
+    const partialRefund = Math.min(total, Math.max(0, Number(s.refundedAmount || 0)));
+    const netSale = Math.max(0, total - partialRefund);
+    const disc = Math.max(0, Number(s.discount || 0));
+    const vat = Math.max(0, Number(s.vatTaxAmount || 0));
+    const gross =
+      Number(s.subtotal || 0) > 0
+        ? Math.max(total, Number(s.subtotal || 0) + vat)
+        : total + disc;
+
+    salesCount += 1;
+    grossSales += gross;
+    discountsTotal += disc;
+    returnsAndRefundsTotal += partialRefund;
+    totalSalesNet += netSale;
+
+    const linkedAgr = agreementBySaleId.get(s.id);
+    const effectiveDue = linkedAgr
+      ? Math.max(0, Number(linkedAgr.remainingDue || 0))
+      : Math.max(0, Number(s.due || 0));
+    const rawPaid = Math.max(0, Number(s.paid || 0));
+    const effectivePaid = Math.max(0, Math.min(rawPaid, netSale));
+
+    paidTotal += effectivePaid;
+    dueTotal += effectiveDue;
+
+    const isMixed =
+      s.paymentMethod === 'mixed' || (Array.isArray(s.payments) && s.payments.length > 1);
+    if (isMixed) {
+      mixedSalesCount += 1;
+      mixedSalesTotal += netSale;
+    }
+
+    const payRows = Array.isArray(s.payments) ? s.payments : [];
+    if (payRows.length > 0 && effectivePaid > 0) {
+      const paySum = payRows.reduce((acc, p) => acc + Math.max(0, Number(p.amount || 0)), 0);
+      const scale = paySum > 0 ? Math.min(1, effectivePaid / paySum) : 0;
+      for (const p of payRows) {
+        const amt = Math.max(0, Number(p.amount || 0)) * scale;
+        if (p.method === 'cash') cashTotal += amt;
+        else if (p.method === 'bkash') bkashTotal += amt;
+        else if (p.method === 'nagad') nagadTotal += amt;
+        else if (p.method === 'rocket') rocketTotal += amt;
+        else if (p.method === 'bank' || p.method === 'card') bankTotal += amt;
+        else if (p.method !== 'due') cashTotal += amt;
+      }
+    } else if (effectivePaid > 0) {
+      if (s.paymentMethod === 'cash') cashTotal += effectivePaid;
+      else if (s.paymentMethod === 'bkash') bkashTotal += effectivePaid;
+      else if (s.paymentMethod === 'nagad') nagadTotal += effectivePaid;
+      else if (s.paymentMethod === 'rocket') rocketTotal += effectivePaid;
+      else if (s.paymentMethod === 'bank' || s.paymentMethod === 'card') bankTotal += effectivePaid;
+      else if (s.paymentMethod !== 'due') cashTotal += effectivePaid;
+    }
+  }
+
+  // Installment Sales in the same branch & date scope (respecting seller scope if filtered)
+  const branchSellerSaleIds = new Set(branchAndSellerSales.map(s => s.id));
+  const scopedInstallments = validBranchAgreements.filter(agr => {
+    if (!matchesSelectedRange(agr.agreementDate || agr.createdAt)) return false;
+    if (sellerScope?.isRestrictedSeller || (sellerScope?.sellerFilter && sellerScope.sellerFilter !== 'all')) {
+      return Boolean(agr.saleId && branchSellerSaleIds.has(agr.saleId));
+    }
+    return true;
+  });
+
+  const installmentSalesTotal = scopedInstallments.reduce(
+    (sum, agr) => sum + Math.max(0, Number(agr.totalPurchaseAmount || 0)),
+    0
+  );
+
+  return {
+    todaySalesTotal: round2(todaySalesTotal),
+    todaySalesCount,
+    totalSalesNet: round2(totalSalesNet),
+    salesCount,
+    grossSales: round2(grossSales),
+    discountsTotal: round2(discountsTotal),
+    returnsAndRefundsTotal: round2(returnsAndRefundsTotal),
+    returnedSalesCount,
+    voidedSalesCount,
+    voidedSalesTotal: round2(voidedSalesTotal),
+    paidTotal: round2(paidTotal),
+    dueTotal: round2(dueTotal),
+    cashTotal: round2(cashTotal),
+    bkashTotal: round2(bkashTotal),
+    nagadTotal: round2(nagadTotal),
+    rocketTotal: round2(rocketTotal),
+    bankTotal: round2(bankTotal),
+    mixedSalesTotal: round2(mixedSalesTotal),
+    mixedSalesCount,
+    installmentSalesTotal: round2(installmentSalesTotal),
+    installmentSalesCount: scopedInstallments.length,
   };
 }
 
@@ -893,7 +1278,13 @@ export function computeUnifiedDashboardSnapshot(params: {
     sales.filter(s => s.status === 'voided' || s.status === 'returned').map(s => s.id)
   );
   const allValidInstallmentSaleIds = new Set<string>();
+  const seenAgreementIds = new Set<string>();
   const branchInstallmentAgreements = installmentAgreements.filter(agr => {
+    if (!agr) return false;
+    if (agr.id) {
+      if (seenAgreementIds.has(agr.id)) return false;
+      seenAgreementIds.add(agr.id);
+    }
     if (agr.isCancelled) return false;
     if (agr.saleId && invalidSaleIds.has(agr.saleId)) return false;
     if (agr.saleId) allValidInstallmentSaleIds.add(agr.saleId);
@@ -927,6 +1318,16 @@ export function computeUnifiedDashboardSnapshot(params: {
     now,
   });
 
+  const salesBreakdown = computeSalesBreakdownMetrics({
+    sales,
+    installmentAgreements,
+    branches,
+    activeBranchId: branchScope.isAllBranches ? 'all' : branchScope.effectiveBranchId,
+    authorizedBranchIds: branchScope.authorizedBranchIds,
+    range,
+    now,
+  });
+
   const dueAlertMetrics = computeDashboardDueSummary({
     sales: branchSales,
     installmentAgreements: branchInstallmentAgreements,
@@ -956,6 +1357,7 @@ export function computeUnifiedDashboardSnapshot(params: {
     branchInstallmentAgreements,
     agreementBySaleId,
     metrics,
+    salesBreakdown,
     dueAlertMetrics,
     installmentKpis,
   };

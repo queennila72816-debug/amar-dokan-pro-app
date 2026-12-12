@@ -90,6 +90,7 @@ import {
 } from '../../utils/minPriceUtils';
 import { addDaysToIsoDate } from '../../utils/dueManagementUtils';
 import { belowFloorService } from '../../services/belowFloorService';
+import { resolveConcreteBranchId } from '../../utils/dashboardMetrics';
 import { speakVoiceEvent } from '../../utils/voiceAssistant';
 import { isSupabaseConfigured } from '../../lib/supabase';
 
@@ -107,6 +108,7 @@ export const POSView: React.FC<POSViewProps> = ({ onOpenMobileWirelessScanner })
     recordSale,
     settings,
     branches,
+    authorizedBranches,
     activeBranchId,
     activeBusinessId,
     currentUserRole,
@@ -1506,7 +1508,10 @@ export const POSView: React.FC<POSViewProps> = ({ onOpenMobileWirelessScanner })
         employeeId: matchedEmployee?.id,
         employeeCode: matchedEmployee?.employeeCode,
         employeeName: staffDisplayName,
-        branchId: activeBranchId,
+        branchId: resolveConcreteBranchId(
+          activeBranchId,
+          authorizedBranches.length > 0 ? authorizedBranches : branches
+        ),
         notes: effectiveAdminApprover
           ? `${notes ? notes + ' | ' : ''}Below-floor approved by ${effectiveAdminApprover}${effectiveReason ? ` (${effectiveReason})` : ''}`
           : notes,
@@ -1524,6 +1529,7 @@ export const POSView: React.FC<POSViewProps> = ({ onOpenMobileWirelessScanner })
           createdAgreement = await createInstallmentAgreement({
             customerId: selectedCustomer.id,
             saleId: saleRecord.id,
+            branchId: saleRecord.branchId,
             invoiceNumber: saleRecord.invoiceNumber,
             items: buildInstallmentItemsFromSaleItems(combinedSaleItems),
             totalPurchaseAmount: grandTotal,

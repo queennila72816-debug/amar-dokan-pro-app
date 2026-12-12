@@ -43,8 +43,15 @@ export const SellerDashboardView: React.FC<SellerDashboardViewProps> = ({ onOpen
     branches,
     authorizedBranches,
     activeBranchId,
+    isLoading,
+    isDataRefreshing,
+    dataLoadErrors,
+    refreshAllData,
   } = useApp();
   const { t, bi, formatMoney, formatNum, formatDate: fmtDate, paymentLabel, statusLabel } = useTranslation();
+
+  const salesSyncError = dataLoadErrors.sales;
+  const hasSalesSyncFailure = Boolean(salesSyncError && sales.length === 0);
 
   const [selectedInvoice, setSelectedInvoice] = useState<Sale | null>(null);
   const [isPasswordModalOpen, setIsPasswordModalOpen] = useState(false);
@@ -189,52 +196,87 @@ export const SellerDashboardView: React.FC<SellerDashboardViewProps> = ({ onOpen
         </div>
       </div>
 
+      {(dataLoadErrors.sales || dataLoadErrors.installments) && (
+        <div
+          role="alert"
+          className="adp-card p-3.5 sm:p-4 bg-rose-50 dark:bg-rose-950/30 border border-rose-300 dark:border-rose-800/60 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+        >
+          <div className="flex items-start gap-2.5">
+            <AlertCircle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
+            <div className="text-xs text-rose-900 dark:text-rose-100">
+              <div className="font-bold">
+                {bi('Unable to sync live sales records', 'লাইভ বিক্রয় তথ্য সিঙ্ক করা যায়নি')}
+              </div>
+              <p className="text-rose-700 dark:text-rose-300 mt-0.5">
+                {dataLoadErrors.sales || dataLoadErrors.installments}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            disabled={isDataRefreshing}
+            onClick={() => void refreshAllData()}
+            className="px-3 py-1.5 text-xs font-bold rounded-[8px] bg-rose-600 hover:bg-rose-700 text-white disabled:opacity-60 cursor-pointer whitespace-nowrap self-start sm:self-auto"
+          >
+            {isDataRefreshing ? bi('Refreshing...', 'রিফ্রেশ হচ্ছে...') : bi('Retry Sync', 'পুনরায় চেষ্টা করুন')}
+          </button>
+        </div>
+      )}
+
       {/* Gradient KPI Cards */}
+      {isLoading && sales.length === 0 ? (
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-2 sm:gap-3.5" aria-busy="true">
+          {[0, 1, 2, 3].map(idx => (
+            <div key={idx} className="rounded-[12px] sm:rounded-[14px] p-4 bg-slate-200/70 dark:bg-slate-800/60 animate-pulse h-24" />
+          ))}
+        </div>
+      ) : (
       <div className="grid grid-cols-2 md:grid-cols-4 gap-2 sm:gap-3.5">
-        <div className="group rounded-[12px] sm:rounded-[14px] p-3 sm:p-4 text-white bg-[#10B981] bg-gradient-to-br from-[#10B981] to-[#059669] shadow-md shadow-[#10B981]/20">
-          <div className="flex items-center justify-between text-[#ECFDF5] mb-1 sm:mb-1.5">
+        <div className="group rounded-[12px] sm:rounded-[14px] p-3 sm:p-4 text-white bg-[#10B981] bg-gradient-to-br from-[#10B981] to-[#059669] shadow-md shadow-[#10B981]/20 flex flex-col justify-between">
+          <div className="flex items-center justify-between text-[#ECFDF5] mb-1 sm:mb-1.5 gap-1.5">
             <span className="text-[10.5px] sm:text-xs font-semibold uppercase tracking-wider">{bi("Today's Sales", 'আজকের বিক্রয়')}</span>
             <Module2DIcon moduleId="sales" size={30} variant="glass" />
           </div>
-          <p className="text-lg sm:text-2xl font-bold font-mono-num">
-            {formatMoney(todayTotalAmount)}
+          <p className="text-base sm:text-2xl font-bold font-mono-num break-words leading-tight">
+            {hasSalesSyncFailure ? bi('Sync Error', 'সিঙ্ক ত্রুটি') : formatMoney(todayTotalAmount)}
           </p>
-          <span className="text-[10.5px] sm:text-[11px] text-[#ECFDF5] font-medium">{bi('Your counter sales today', 'আজ আপনার কাউন্টারের বিক্রয়')}</span>
+          <span className="text-[10.5px] sm:text-[11px] text-[#ECFDF5] font-medium mt-1">{bi('Your counter sales today', 'আজ আপনার কাউন্টারের বিক্রয়')}</span>
         </div>
 
-        <div className="group rounded-[12px] sm:rounded-[14px] p-3 sm:p-4 text-white bg-[#4169E1] bg-gradient-to-br from-[#4169E1] to-[#284BC2] shadow-md shadow-[#4169E1]/20">
-          <div className="flex items-center justify-between text-[#EFF6FF] mb-1 sm:mb-1.5">
+        <div className="group rounded-[12px] sm:rounded-[14px] p-3 sm:p-4 text-white bg-[#4169E1] bg-gradient-to-br from-[#4169E1] to-[#284BC2] shadow-md shadow-[#4169E1]/20 flex flex-col justify-between">
+          <div className="flex items-center justify-between text-[#EFF6FF] mb-1 sm:mb-1.5 gap-1.5">
             <span className="text-[10.5px] sm:text-xs font-semibold uppercase tracking-wider">{bi('Transactions', 'লেনদেন')}</span>
             <Module2DIcon moduleId="invoice" size={30} variant="glass" />
           </div>
-          <p className="text-lg sm:text-2xl font-bold font-mono-num">
-            {formatNum(todayTransactionCount)}
+          <p className="text-base sm:text-2xl font-bold font-mono-num break-words leading-tight">
+            {hasSalesSyncFailure ? '—' : formatNum(todayTransactionCount)}
           </p>
-          <span className="text-[10.5px] sm:text-[11px] text-[#EFF6FF] font-medium">{bi('Invoices completed', 'সম্পন্ন ইনভয়েস')}</span>
+          <span className="text-[10.5px] sm:text-[11px] text-[#EFF6FF] font-medium mt-1">{bi('Invoices completed', 'সম্পন্ন ইনভয়েস')}</span>
         </div>
 
-        <div className="group rounded-[12px] sm:rounded-[14px] p-3 sm:p-4 text-white bg-[#087F8C] bg-gradient-to-br from-[#087F8C] to-[#055B65] shadow-md shadow-[#087F8C]/20">
-          <div className="flex items-center justify-between text-[#F0FDFA] mb-1 sm:mb-1.5">
+        <div className="group rounded-[12px] sm:rounded-[14px] p-3 sm:p-4 text-white bg-[#087F8C] bg-gradient-to-br from-[#087F8C] to-[#055B65] shadow-md shadow-[#087F8C]/20 flex flex-col justify-between">
+          <div className="flex items-center justify-between text-[#F0FDFA] mb-1 sm:mb-1.5 gap-1.5">
             <span className="text-[10.5px] sm:text-xs font-semibold uppercase tracking-wider">{bi('Cash Collected', 'নগদ আদায়')}</span>
             <Module2DIcon moduleId="accounts" size={30} variant="glass" />
           </div>
-          <p className="text-lg sm:text-2xl font-bold font-mono-num">
-            {formatMoney(methodBreakdown.cash)}
+          <p className="text-base sm:text-2xl font-bold font-mono-num break-words leading-tight">
+            {hasSalesSyncFailure ? '—' : formatMoney(methodBreakdown.cash)}
           </p>
-          <span className="text-[10.5px] sm:text-[11px] text-[#F0FDFA] font-medium">{bi('In cash drawer', 'ক্যাশ ড্রয়ারে')}</span>
+          <span className="text-[10.5px] sm:text-[11px] text-[#F0FDFA] font-medium mt-1">{bi('In cash drawer', 'ক্যাশ ড্রয়ারে')}</span>
         </div>
 
-        <div className="group rounded-[12px] sm:rounded-[14px] p-3 sm:p-4 text-white bg-[#7357D9] bg-gradient-to-br from-[#7357D9] to-[#563AB8] shadow-md shadow-[#7357D9]/20">
-          <div className="flex items-center justify-between text-[#FAF5FF] mb-1 sm:mb-1.5">
+        <div className="group rounded-[12px] sm:rounded-[14px] p-3 sm:p-4 text-white bg-[#7357D9] bg-gradient-to-br from-[#7357D9] to-[#563AB8] shadow-md shadow-[#7357D9]/20 flex flex-col justify-between">
+          <div className="flex items-center justify-between text-[#FAF5FF] mb-1 sm:mb-1.5 gap-1.5">
             <span className="text-[10.5px] sm:text-xs font-semibold uppercase tracking-wider">{bi('Average Sale', 'গড় বিক্রয়')}</span>
             <Module2DIcon moduleId="reports" size={30} variant="glass" />
           </div>
-          <p className="text-lg sm:text-2xl font-bold font-mono-num">
-            {formatMoney(todayAvgTicket)}
+          <p className="text-base sm:text-2xl font-bold font-mono-num break-words leading-tight">
+            {hasSalesSyncFailure ? '—' : formatMoney(todayAvgTicket)}
           </p>
-          <span className="text-[10.5px] sm:text-[11px] text-[#FAF5FF] font-medium">{bi('Per transaction', 'প্রতি লেনদেনে')}</span>
+          <span className="text-[10.5px] sm:text-[11px] text-[#FAF5FF] font-medium mt-1">{bi('Per transaction', 'প্রতি লেনদেনে')}</span>
         </div>
       </div>
+      )}
 
       {/* Payment Method Breakdown */}
       <div className="adp-card p-4 sm:p-5">

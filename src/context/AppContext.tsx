@@ -133,7 +133,7 @@ import { generateSafeUuid } from '../utils/polyfills';
 import { useLanguage } from '../i18n';
 import { loadLocalUserLanguage } from '../utils/userPreferencesService';
 import { appQueryCache, buildScopedCacheKey } from '../utils/queryCache';
-import { resolveMainBranchId } from '../utils/dashboardMetrics';
+import { resolveConcreteBranchId, resolveMainBranchId } from '../utils/dashboardMetrics';
 import {
   supabase,
   isSupabaseConfigured,
@@ -147,6 +147,18 @@ import {
 } from '../lib/supabase';
 import { User, Session } from '@supabase/supabase-js';
 
+export interface DataLoadErrors {
+  products?: string;
+  customers?: string;
+  suppliers?: string;
+  accounts?: string;
+  expenses?: string;
+  sales?: string;
+  saleReturns?: string;
+  purchases?: string;
+  installments?: string;
+}
+
 interface AppContextType {
   // Auth & Session
   user: User | null;
@@ -154,6 +166,8 @@ interface AppContextType {
   activeBusinessId: string;
   signOut: () => Promise<void>;
   isLoading: boolean;
+  isDataRefreshing: boolean;
+  dataLoadErrors: DataLoadErrors;
   isMigrated: boolean;
   migrateLegacyData: () => Promise<boolean>;
   dbError: string | null;
@@ -337,6 +351,7 @@ interface AppContextType {
   createInstallmentAgreement: (input: {
     customerId: string;
     saleId?: string;
+    branchId?: string;
     invoiceNumber?: string;
     items: InstallmentProductItem[];
     totalPurchaseAmount: number;
@@ -600,6 +615,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [user, setUser] = useState<User | null>(null);
   const [activeBusinessId, setActiveBusinessId] = useState<string>('');
   const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [isDataRefreshing, setIsDataRefreshing] = useState<boolean>(false);
+  const [dataLoadErrors, setDataLoadErrors] = useState<DataLoadErrors>({});
   const [isMigrated, setIsMigrated] = useState<boolean>(false);
   const [dbError, setDbError] = useState<string | null>(null);
   const [initError, setInitError] = useState<string | null>(null);
@@ -1010,26 +1027,66 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // Helper: Selective fast reloads from Supabase so React state matches DB after atomic RPCs
   const refreshAfterSale = useCallback(async (businessId: string) => {
-    const [salesList, saleReturnList, prods, custs, custTxs, accs, accTxs, moves, approvals] = await Promise.all([
+    appQueryCache.invalidateByBusiness(businessId);
+    const [
+      salesRes,
+      saleReturnRes,
+      prodsRes,
+      custsRes,
+      custTxsRes,
+      accsRes,
+      accTxsRes,
+      movesRes,
+      approvalsRes,
+      instRes,
+    ] = await Promise.allSettled([
       salesService.fetchSales(businessId),
-      salesService.fetchSaleReturns(businessId).catch(() => []),
+      salesService.fetchSaleReturns(businessId),
       productService.fetchProducts(businessId),
       customerService.fetchCustomers(businessId),
-      customerService.fetchCustomerTransactions(businessId).catch(() => []),
+      customerService.fetchCustomerTransactions(businessId),
       financeService.fetchAccounts(businessId),
-      financeService.fetchAccountTransactions(businessId).catch(() => []),
-      inventoryService.fetchStockMovements(businessId).catch(() => []),
-      belowFloorService.fetchApprovals(businessId).catch(() => []),
+      financeService.fetchAccountTransactions(businessId),
+      inventoryService.fetchStockMovements(businessId),
+      belowFloorService.fetchApprovals(businessId),
+      installmentService.fetchAll(businessId),
     ]);
-    setSales(salesList);
-    setSaleReturns(saleReturnList);
-    setProducts(prods);
-    setCustomers(custs);
-    setCustomerTransactions(custTxs);
-    setAccounts(accs);
-    setAccountTransactions(accTxs);
-    setStockMovements(moves);
-    setBelowFloorApprovals(approvals);
+
+    if (salesRes.status === 'fulfilled') setSales(salesRes.value);
+    if (saleReturnRes.status === 'fulfilled') setSaleReturns(saleReturnRes.value);
+    if (prodsRes.status === 'fulfilled') setProducts(prodsRes.value);
+    if (custsRes.status === 'fulfilled') setCustomers(custsRes.value);
+    if (custTxsRes.status === 'fulfilled') setCustomerTransactions(custTxsRes.value);
+    if (accsRes.status === 'fulfilled') setAccounts(accsRes.value);
+    if (accTxsRes.status === 'fulfilled') setAccountTransactions(accTxsRes.value);
+    if (movesRes.status === 'fulfilled') setStockMovements(movesRes.value);
+    if (approvalsRes.status === 'fulfilled') setBelowFloorApprovals(approvalsRes.value);
+    if (instRes.status === 'fulfilled') {
+      setInstallmentAgreements(instRes.value.agreements);
+      setInstallmentPayments(instRes.value.payments);
+    }
+
+    setDataLoadErrors(prev => {
+      const next: DataLoadErrors = { ...prev };
+      if (salesRes.status === 'fulfilled') delete next.sales;
+      else next.sales = formatSupabaseError(salesRes.reason, 'Failed to load sales records.');
+
+      if (saleReturnRes.status === 'fulfilled') delete next.saleReturns;
+      else next.saleReturns = formatSupabaseError(saleReturnRes.reason, 'Failed to load sale returns.');
+
+      if (prodsRes.status === 'fulfilled') delete next.products;
+      else next.products = formatSupabaseError(prodsRes.reason, 'Failed to load products.');
+
+      if (custsRes.status === 'fulfilled') delete next.customers;
+      else next.customers = formatSupabaseError(custsRes.reason, 'Failed to load customers.');
+
+      if (accsRes.status === 'fulfilled') delete next.accounts;
+      else next.accounts = formatSupabaseError(accsRes.reason, 'Failed to load accounts.');
+
+      if (instRes.status === 'fulfilled') delete next.installments;
+      else next.installments = formatSupabaseError(instRes.reason, 'Failed to load installment plans.');
+      return next;
+    });
   }, []);
 
   const refreshAfterPurchase = useCallback(async (businessId: string) => {
@@ -1071,6 +1128,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const effectiveUserId = authUserId || userIdRef.current;
 
     const execPromise = (async () => {
+    setIsDataRefreshing(true);
     try {
       setDbError(null);
 
@@ -1225,15 +1283,32 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ]);
 
       const loadedSales = salesRes.status === 'fulfilled' ? salesRes.value : [];
+      const nextLoadErrors: DataLoadErrors = {};
 
       if (prodsRes.status === 'fulfilled') setProducts(prodsRes.value);
+      else nextLoadErrors.products = formatSupabaseError(prodsRes.reason, 'Failed to load products.');
+
       if (custsRes.status === 'fulfilled') setCustomers(custsRes.value);
+      else nextLoadErrors.customers = formatSupabaseError(custsRes.reason, 'Failed to load customers.');
+
       if (suppsRes.status === 'fulfilled') setSuppliers(suppsRes.value);
+      else nextLoadErrors.suppliers = formatSupabaseError(suppsRes.reason, 'Failed to load suppliers.');
+
       if (accsRes.status === 'fulfilled') setAccounts(accsRes.value);
+      else nextLoadErrors.accounts = formatSupabaseError(accsRes.reason, 'Failed to load accounts.');
+
       if (expsRes.status === 'fulfilled') setExpenses(expsRes.value);
+      else nextLoadErrors.expenses = formatSupabaseError(expsRes.reason, 'Failed to load expenses.');
+
       if (salesRes.status === 'fulfilled') setSales(loadedSales);
+      else nextLoadErrors.sales = formatSupabaseError(salesRes.reason, 'Failed to load sales records.');
+
       if (saleReturnsRes.status === 'fulfilled') setSaleReturns(saleReturnsRes.value);
+      else nextLoadErrors.saleReturns = formatSupabaseError(saleReturnsRes.reason, 'Failed to load sale returns.');
+
       if (purRes.status === 'fulfilled') setPurchases(purRes.value);
+      else nextLoadErrors.purchases = formatSupabaseError(purRes.reason, 'Failed to load purchases.');
+
       if (offersRes.status === 'fulfilled') setComboOffers(offersRes.value);
       if (rolesRes.status === 'fulfilled') setRoles(rolesRes.value);
       if (employeesRes.status === 'fulfilled') setEmployees(employeesRes.value);
@@ -1248,6 +1323,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (installmentsRes.status === 'fulfilled') {
         setInstallmentAgreements(installmentsRes.value.agreements);
         setInstallmentPayments(installmentsRes.value.payments);
+      } else {
+        nextLoadErrors.installments = formatSupabaseError(
+          installmentsRes.reason,
+          'Failed to load installment plans and collections.'
+        );
       }
       if (protectionRes.status === 'fulfilled' && protectionRes.value) {
         const prot = protectionRes.value;
@@ -1260,8 +1340,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
       offlineSyncDb.listByBusiness(businessId).then(setOfflineQueue).catch(() => {});
 
+      setDataLoadErrors(nextLoadErrors);
+
       // Surface critical data load failures cleanly
-      const firstCriticalFailure = [prodsRes, accsRes, salesRes, purRes].find(r => r.status === 'rejected');
+      const firstCriticalFailure = [
+        prodsRes,
+        accsRes,
+        salesRes,
+        purRes,
+        installmentsRes,
+        custsRes,
+        expsRes,
+      ].find(r => r.status === 'rejected');
       if (firstCriticalFailure && firstCriticalFailure.status === 'rejected') {
         const msg = formatSupabaseError(firstCriticalFailure.reason, 'Failed to sync some cloud records.');
         setDbError(msg);
@@ -1318,6 +1408,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const msg = formatSupabaseError(err, 'Error loading business data from Supabase.');
       setDbError(msg);
       setLastSyncError(msg);
+      setDataLoadErrors(prev => ({
+        ...prev,
+        sales: prev.sales || msg,
+        installments: prev.installments || msg,
+      }));
+    } finally {
+      setIsDataRefreshing(false);
     }
     })();
 
@@ -1334,6 +1431,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // Fallback: Read local storage ONLY when Supabase is NOT configured
   const loadFromLocalStorageFallback = () => {
     try {
+      setDataLoadErrors({});
+      setIsDataRefreshing(false);
       const isConfigured = localStorage.getItem(`${STORAGE_KEY}_IS_CONFIGURED`) === 'true';
       const storedBizId = localStorage.getItem(`${STORAGE_KEY}_CURRENT_BIZ_ID`) || '';
 
@@ -4477,8 +4576,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         : saleData.employeeId || finalEmployee?.id || user?.id;
       const currentEmployeeCode = saleData.employeeCode || finalEmployee?.employeeCode;
 
+      const concreteBranchId = resolveConcreteBranchId(
+        saleData.branchId || activeBranchId,
+        authorizedBranches.length > 0 ? authorizedBranches : branches
+      );
+
       const draftSale: Sale = {
         ...saleData,
+        branchId: concreteBranchId || branches[0]?.id || 'main',
         id: `sale-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
         invoiceNumber,
         date: now,
@@ -5071,6 +5176,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           s.id === saleId ? { ...s, status: 'returned', refundedAmount: sale.paid, refundReason, refundedAt: now } : s
         )
       );
+      if (installmentAgreements.some(a => a.saleId === saleId && !a.isCancelled)) {
+        const nextAgreements = installmentAgreements.map(a =>
+          a.saleId === saleId ? { ...a, isCancelled: true, remainingDue: 0, overdueAmount: 0, updatedAt: now } : a
+        );
+        setInstallmentAgreements(nextAgreements);
+        installmentService.saveLocalSnapshot(activeBusinessId || 'default', nextAgreements, installmentPayments);
+      }
     }
 
     addAuditLog('SALE_REFUNDED', 'sale', sale.id, `Sale refunded: ${sale.invoiceNumber}`);
@@ -5209,6 +5321,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           s.id === saleId ? { ...s, status: 'voided', refundedAmount: sale.paid, refundReason: voidReason, refundedAt: now } : s
         )
       );
+      if (installmentAgreements.some(a => a.saleId === saleId && !a.isCancelled)) {
+        const nextAgreements = installmentAgreements.map(a =>
+          a.saleId === saleId ? { ...a, isCancelled: true, remainingDue: 0, overdueAmount: 0, updatedAt: now } : a
+        );
+        setInstallmentAgreements(nextAgreements);
+        installmentService.saveLocalSnapshot(activeBusinessId || 'default', nextAgreements, installmentPayments);
+      }
     }
 
     addAuditLog('SALE_VOIDED', 'sale', sale.id, `Sale voided: ${sale.invoiceNumber}`);
@@ -5399,6 +5518,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             : s
         )
       );
+      if (nextStatus === 'returned' && installmentAgreements.some(a => a.saleId === saleId && !a.isCancelled)) {
+        const nextAgreements = installmentAgreements.map(a =>
+          a.saleId === saleId ? { ...a, isCancelled: true, remainingDue: 0, overdueAmount: 0, updatedAt: now } : a
+        );
+        setInstallmentAgreements(nextAgreements);
+        installmentService.saveLocalSnapshot(activeBusinessId || 'default', nextAgreements, installmentPayments);
+      }
       setSaleReturns(prev => [
         {
           id: `sret-${Date.now()}`,
@@ -6184,14 +6310,27 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const reloadInstallments = async (): Promise<void> => {
     const biz = activeBusinessId || 'default';
-    const data = await installmentService.fetchAll(biz);
-    setInstallmentAgreements(data.agreements);
-    setInstallmentPayments(data.payments);
+    try {
+      const data = await installmentService.fetchAll(biz);
+      setInstallmentAgreements(data.agreements);
+      setInstallmentPayments(data.payments);
+      setDataLoadErrors(prev => {
+        if (!prev.installments) return prev;
+        const next = { ...prev };
+        delete next.installments;
+        return next;
+      });
+    } catch (err: any) {
+      const msg = formatSupabaseError(err, 'Failed to load installment plans and collections.');
+      setDataLoadErrors(prev => ({ ...prev, installments: msg }));
+      throw new Error(msg);
+    }
   };
 
   const createInstallmentAgreement = async (input: {
     customerId: string;
     saleId?: string;
+    branchId?: string;
     invoiceNumber?: string;
     items: InstallmentProductItem[];
     totalPurchaseAmount: number;
@@ -6226,11 +6365,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       user?.email?.split('@')[0] ||
       'Admin';
 
+    const linkedSaleBranchId =
+      input.branchId ||
+      (input.saleId ? sales.find(s => s.id === input.saleId)?.branchId : undefined);
+    const resolvedAgreementBranchId = resolveConcreteBranchId(
+      linkedSaleBranchId || activeBranchId,
+      authorizedBranches.length > 0 ? authorizedBranches : branches
+    );
+
     const draft: InstallmentAgreement = recomputeAgreementFromPayments(
       {
         id: `ins-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         businessId: biz,
-        branchId: activeBranchId || branches[0]?.id || '',
+        branchId: resolvedAgreementBranchId,
         agreementCode: generateAgreementCode(installmentAgreements.length),
         customerId: cust.id,
         customerCode: resolvedCustomerCode,
@@ -7544,6 +7691,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
       }
       setSales(prev => prev.filter(s => s.id !== saleId));
+      if (installmentAgreements.some(a => a.saleId === saleId && !a.isCancelled)) {
+        const now = new Date().toISOString();
+        const nextAgreements = installmentAgreements.map(a =>
+          a.saleId === saleId ? { ...a, isCancelled: true, remainingDue: 0, overdueAmount: 0, updatedAt: now } : a
+        );
+        setInstallmentAgreements(nextAgreements);
+        installmentService.saveLocalSnapshot(activeBusinessId || 'default', nextAgreements, installmentPayments);
+      }
     }
 
     logUserActivity(
@@ -8311,6 +8466,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       activeBusinessId,
       signOut,
       isLoading,
+      isDataRefreshing,
+      dataLoadErrors,
       isMigrated,
       migrateLegacyData,
       dbError,
@@ -8510,6 +8667,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       session,
       activeBusinessId,
       isLoading,
+      isDataRefreshing,
+      dataLoadErrors,
       isMigrated,
       dbError,
       initError,

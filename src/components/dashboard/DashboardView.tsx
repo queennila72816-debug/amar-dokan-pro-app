@@ -9,8 +9,9 @@ import {
   DashboardTimeRange,
 } from '../../utils/dashboardMetrics';
 import { Module2DIcon } from '../icons/Protiva2DIcons';
+import { PaymentMethodIcon } from '../icons/PaymentMethodIcons';
 import { prefetchRoute } from '../../utils/routePrefetch';
-import { Store, Building2 } from 'lucide-react';
+import { Store, Building2, AlertTriangle, RefreshCw } from 'lucide-react';
 
 interface DashboardViewProps {
   onNavigate: (tab: string) => void;
@@ -57,6 +58,10 @@ export const DashboardView: React.FC<DashboardViewProps> = React.memo(({
     saleReturns,
     installmentAgreements,
     installmentPayments,
+    isLoading,
+    isDataRefreshing,
+    dataLoadErrors,
+    refreshAllData,
   } = useApp();
 
   const { t, bi, formatMoney, formatNum, formatDate: fmtDate, paymentLabel, statusLabel } = useTranslation();
@@ -121,9 +126,29 @@ export const DashboardView: React.FC<DashboardViewProps> = React.memo(({
     branchAccountTransactions,
     agreementBySaleId,
     metrics,
+    salesBreakdown,
     dueAlertMetrics,
     installmentKpis,
   } = snapshot;
+
+  const salesSyncFailedEmpty = Boolean(dataLoadErrors.sales && sales.length === 0);
+  const purchasesSyncFailedEmpty = Boolean(dataLoadErrors.purchases && purchases.length === 0);
+  const expensesSyncFailedEmpty = Boolean(dataLoadErrors.expenses && expenses.length === 0);
+  const customersSyncFailedEmpty = Boolean(dataLoadErrors.customers && customers.length === 0);
+  const productsSyncFailedEmpty = Boolean(dataLoadErrors.products && products.length === 0);
+  const installmentsSyncFailedEmpty = Boolean(
+    dataLoadErrors.installments && installmentAgreements.length === 0
+  );
+  const criticalDataErrors = [
+    dataLoadErrors.sales,
+    dataLoadErrors.installments,
+    dataLoadErrors.purchases,
+    dataLoadErrors.expenses,
+    dataLoadErrors.customers,
+    dataLoadErrors.products,
+  ].filter(Boolean) as string[];
+  const isInitialDashboardLoading =
+    isLoading && sales.length === 0 && purchases.length === 0 && installmentAgreements.length === 0;
 
   const activeBranch = branchScope.activeBranch;
   const effectiveBranchId = branchScope.effectiveBranchId;
@@ -360,27 +385,77 @@ export const DashboardView: React.FC<DashboardViewProps> = React.memo(({
         </div>
       </div>
 
+      {/* Cloud Sync Failure Alert */}
+      {criticalDataErrors.length > 0 && (
+        <div
+          role="alert"
+          data-testid="dashboard-sync-error-banner"
+          className="adp-card p-3.5 sm:p-4 bg-rose-50 dark:bg-rose-950/30 border border-rose-300 dark:border-rose-800/60 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+        >
+          <div className="flex items-start gap-2.5 min-w-0">
+            <AlertTriangle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
+            <div className="min-w-0 text-xs text-rose-900 dark:text-rose-100">
+              <div className="font-bold">
+                {bi(
+                  'Some live financial records could not load completely',
+                  'কিছু লাইভ আর্থিক তথ্য সম্পূর্ণ লোড করা যায়নি'
+                )}
+              </div>
+              <p className="text-rose-700 dark:text-rose-300 mt-0.5 break-words">
+                {criticalDataErrors[0]}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            disabled={isDataRefreshing}
+            onClick={() => void refreshAllData()}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 rounded-[8px] disabled:opacity-60 cursor-pointer whitespace-nowrap self-start sm:self-auto"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${isDataRefreshing ? 'animate-spin' : ''}`} />
+            <span>{isDataRefreshing ? bi('Refreshing...', 'রিফ্রেশ হচ্ছে...') : bi('Retry Sync', 'পুনরায় চেষ্টা করুন')}</span>
+          </button>
+        </div>
+      )}
+
       {/* 6 GRADIENT KPI CARDS (Mobile: compact 2-col, Tablet: 3-col, Desktop 1200px+: 6-col) */}
-      <div className="grid grid-cols-2 md:grid-cols-3 min-[1200px]:grid-cols-6 gap-2 sm:gap-3.5">
+      {isInitialDashboardLoading ? (
+        <div className="space-y-3" aria-busy="true">
+          <div className="grid grid-cols-2 md:grid-cols-3 min-[1200px]:grid-cols-6 gap-2.5 sm:gap-3.5">
+            {[0, 1, 2, 3, 4, 5].map(idx => (
+              <div key={idx} className="h-28 rounded-[12px] sm:rounded-[14px] bg-slate-200/70 dark:bg-slate-800/60 animate-pulse" />
+            ))}
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3.5">
+            {[0, 1, 2].map(idx => (
+              <div key={idx} className="h-24 rounded-[12px] sm:rounded-[14px] bg-slate-200/70 dark:bg-slate-800/60 animate-pulse" />
+            ))}
+          </div>
+        </div>
+      ) : (
+      <>
+      <div className="grid grid-cols-2 md:grid-cols-3 min-[1200px]:grid-cols-6 gap-2.5 sm:gap-3.5 items-stretch">
         {/* 1. Total Sales (Emerald) */}
         <button
           type="button"
           data-testid="kpi-total-sales"
           onClick={() => onNavigate('sales')}
           {...getPrefetchProps('sales')}
-          className="group min-w-0 text-left rounded-[12px] sm:rounded-[14px] p-3 sm:p-4 text-white bg-[#10B981] bg-gradient-to-br from-[#10B981] to-[#059669] shadow-md shadow-[#10B981]/20 hover:translate-y-[-2px] transition-all cursor-pointer"
+          className="group h-full min-w-0 text-left rounded-[12px] sm:rounded-[14px] p-3 sm:p-4 text-white bg-[#10B981] bg-gradient-to-br from-[#10B981] to-[#059669] shadow-md shadow-[#10B981]/20 hover:translate-y-[-2px] transition-all cursor-pointer flex flex-col justify-between"
         >
-          <div className="flex items-center justify-between gap-1.5 sm:gap-2">
-            <span className="text-[10px] sm:text-[11px] font-semibold uppercase tracking-wider text-[#ECFDF5] leading-tight">
+          <div className="flex items-start justify-between gap-2">
+            <span className="text-[10.5px] sm:text-[11px] font-semibold uppercase tracking-wider text-[#ECFDF5] leading-snug">
               {bi('Total Sales', 'মোট বিক্রয়')}
             </span>
-            <Module2DIcon moduleId="invoice" size={30} variant="glass" className="shrink-0" />
+            <Module2DIcon moduleId="invoice" size={28} variant="glass" className="shrink-0" />
           </div>
-          <div className="mt-1.5 sm:mt-2 text-base sm:text-xl font-bold font-mono-num tracking-tight truncate">
-            {formatMoney(metrics.salesTotal)}
+          <div className="mt-2 text-[15px] sm:text-xl font-bold font-mono-num tracking-tight break-words leading-tight">
+            {salesSyncFailedEmpty ? bi('Sync Error', 'সিঙ্ক ত্রুটি') : formatMoney(metrics.salesTotal)}
           </div>
-          <div className="mt-1 sm:mt-1.5 text-[10.5px] sm:text-[11px] text-[#ECFDF5] font-medium truncate">
-            {formatNum(metrics.salesCount)} {metrics.salesCount === 1 ? bi('invoice', 'ইনভয়েস') : bi('invoices', 'ইনভয়েস')} · {rangeLabel}
+          <div className="mt-1.5 text-[10.5px] sm:text-[11px] text-[#ECFDF5] font-medium leading-snug break-words">
+            {salesSyncFailedEmpty
+              ? bi('Retry to load sales', 'পুনরায় লোড করুন')
+              : `${formatNum(metrics.salesCount)} ${metrics.salesCount === 1 ? bi('invoice', 'ইনভয়েস') : bi('invoices', 'ইনভয়েস')} · ${rangeLabel}`}
           </div>
         </button>
 
@@ -390,19 +465,21 @@ export const DashboardView: React.FC<DashboardViewProps> = React.memo(({
           data-testid="kpi-total-purchases"
           onClick={() => onNavigate('purchases')}
           {...getPrefetchProps('purchases')}
-          className="group min-w-0 text-left rounded-[12px] sm:rounded-[14px] p-3 sm:p-4 text-white bg-[#4169E1] bg-gradient-to-br from-[#4169E1] to-[#284BC2] shadow-md shadow-[#4169E1]/20 hover:translate-y-[-2px] transition-all cursor-pointer"
+          className="group h-full min-w-0 text-left rounded-[12px] sm:rounded-[14px] p-3 sm:p-4 text-white bg-[#4169E1] bg-gradient-to-br from-[#4169E1] to-[#284BC2] shadow-md shadow-[#4169E1]/20 hover:translate-y-[-2px] transition-all cursor-pointer flex flex-col justify-between"
         >
-          <div className="flex items-center justify-between gap-1.5 sm:gap-2">
-            <span className="text-[10px] sm:text-[11px] font-semibold uppercase tracking-wider text-[#EFF6FF] leading-tight">
+          <div className="flex items-start justify-between gap-2">
+            <span className="text-[10.5px] sm:text-[11px] font-semibold uppercase tracking-wider text-[#EFF6FF] leading-snug">
               {bi('Total Purchases', 'মোট ক্রয়')}
             </span>
-            <Module2DIcon moduleId="purchases" size={30} variant="glass" className="shrink-0" />
+            <Module2DIcon moduleId="purchases" size={28} variant="glass" className="shrink-0" />
           </div>
-          <div className="mt-1.5 sm:mt-2 text-base sm:text-xl font-bold font-mono-num tracking-tight truncate">
-            {formatMoney(metrics.purchasesTotal)}
+          <div className="mt-2 text-[15px] sm:text-xl font-bold font-mono-num tracking-tight break-words leading-tight">
+            {purchasesSyncFailedEmpty ? bi('Sync Error', 'সিঙ্ক ত্রুটি') : formatMoney(metrics.purchasesTotal)}
           </div>
-          <div className="mt-1 sm:mt-1.5 text-[10.5px] sm:text-[11px] text-[#EFF6FF] font-medium truncate">
-            {formatNum(metrics.purchasesCount)} {bi(metrics.purchasesCount === 1 ? 'PO' : 'POs', 'ক্রয় অর্ডার')} · {rangeLabel}
+          <div className="mt-1.5 text-[10.5px] sm:text-[11px] text-[#EFF6FF] font-medium leading-snug break-words">
+            {purchasesSyncFailedEmpty
+              ? bi('Retry to load purchases', 'পুনরায় লোড করুন')
+              : `${formatNum(metrics.purchasesCount)} ${bi(metrics.purchasesCount === 1 ? 'PO' : 'POs', 'ক্রয় অর্ডার')} · ${rangeLabel}`}
           </div>
         </button>
 
@@ -412,19 +489,27 @@ export const DashboardView: React.FC<DashboardViewProps> = React.memo(({
           data-testid="kpi-total-profit"
           onClick={() => onNavigate('reports')}
           {...getPrefetchProps('reports')}
-          className="group min-w-0 text-left rounded-[12px] sm:rounded-[14px] p-3 sm:p-4 text-white bg-[#087F8C] bg-gradient-to-br from-[#087F8C] to-[#055B65] shadow-md shadow-[#087F8C]/20 hover:translate-y-[-2px] transition-all cursor-pointer"
+          className="group h-full min-w-0 text-left rounded-[12px] sm:rounded-[14px] p-3 sm:p-4 text-white bg-[#087F8C] bg-gradient-to-br from-[#087F8C] to-[#055B65] shadow-md shadow-[#087F8C]/20 hover:translate-y-[-2px] transition-all cursor-pointer flex flex-col justify-between"
         >
-          <div className="flex items-center justify-between gap-1.5 sm:gap-2">
-            <span className="text-[10px] sm:text-[11px] font-semibold uppercase tracking-wider text-[#F0FDFA] leading-tight">
+          <div className="flex items-start justify-between gap-2">
+            <span className="text-[10.5px] sm:text-[11px] font-semibold uppercase tracking-wider text-[#F0FDFA] leading-snug">
               {bi('Total Profit', 'মোট লাভ')}
             </span>
-            <Module2DIcon moduleId="reports" size={30} variant="glass" className="shrink-0" />
+            <Module2DIcon moduleId="reports" size={28} variant="glass" className="shrink-0" />
           </div>
-          <div className="mt-1.5 sm:mt-2 text-base sm:text-xl font-bold font-mono-num tracking-tight truncate">
-            {isStaffMasked ? '•••' : formatMoney(metrics.netProfit)}
+          <div className="mt-2 text-[15px] sm:text-xl font-bold font-mono-num tracking-tight break-words leading-tight">
+            {salesSyncFailedEmpty
+              ? bi('Sync Error', 'সিঙ্ক ত্রুটি')
+              : isStaffMasked
+              ? '•••'
+              : formatMoney(metrics.netProfit)}
           </div>
-          <div className="mt-1 sm:mt-1.5 text-[10.5px] sm:text-[11px] text-[#F0FDFA] font-medium truncate">
-            {isStaffMasked ? bi('Restricted access', 'সীমাবদ্ধ তথ্য') : `${bi('Gross', 'মোট আয়')}: ${formatMoney(metrics.grossProfit)}`}
+          <div className="mt-1.5 text-[10.5px] sm:text-[11px] text-[#F0FDFA] font-medium leading-snug break-words">
+            {isStaffMasked
+              ? bi('Restricted access', 'সীমাবদ্ধ তথ্য')
+              : salesSyncFailedEmpty
+              ? bi('Profit unavailable', 'তথ্য লোড হয়নি')
+              : `${bi('Gross', 'মোট আয়')}: ${formatMoney(metrics.grossProfit)}`}
           </div>
         </button>
 
@@ -434,19 +519,21 @@ export const DashboardView: React.FC<DashboardViewProps> = React.memo(({
           data-testid="kpi-total-expenses"
           onClick={() => onNavigate('accounts')}
           {...getPrefetchProps('accounts')}
-          className="group min-w-0 text-left rounded-[12px] sm:rounded-[14px] p-3 sm:p-4 text-white bg-[#E24E4E] bg-gradient-to-br from-[#F06464] to-[#D44444] shadow-md shadow-[#F06464]/20 hover:translate-y-[-2px] transition-all cursor-pointer"
+          className="group h-full min-w-0 text-left rounded-[12px] sm:rounded-[14px] p-3 sm:p-4 text-white bg-[#E24E4E] bg-gradient-to-br from-[#F06464] to-[#D44444] shadow-md shadow-[#F06464]/20 hover:translate-y-[-2px] transition-all cursor-pointer flex flex-col justify-between"
         >
-          <div className="flex items-center justify-between gap-1.5 sm:gap-2">
-            <span className="text-[10px] sm:text-[11px] font-semibold uppercase tracking-wider text-[#FFF1F2] leading-tight">
+          <div className="flex items-start justify-between gap-2">
+            <span className="text-[10.5px] sm:text-[11px] font-semibold uppercase tracking-wider text-[#FFF1F2] leading-snug">
               {bi('Total Expenses', 'মোট খরচ')}
             </span>
-            <Module2DIcon moduleId="accounts" size={30} variant="glass" className="shrink-0" />
+            <Module2DIcon moduleId="accounts" size={28} variant="glass" className="shrink-0" />
           </div>
-          <div className="mt-1.5 sm:mt-2 text-base sm:text-xl font-bold font-mono-num tracking-tight truncate">
-            {formatMoney(metrics.expensesTotal)}
+          <div className="mt-2 text-[15px] sm:text-xl font-bold font-mono-num tracking-tight break-words leading-tight">
+            {expensesSyncFailedEmpty ? bi('Sync Error', 'সিঙ্ক ত্রুটি') : formatMoney(metrics.expensesTotal)}
           </div>
-          <div className="mt-1 sm:mt-1.5 text-[10.5px] sm:text-[11px] text-[#FFF1F2] font-medium truncate">
-            {formatNum(metrics.expensesCount)} {bi('entries', 'টি এন্ট্রি')} · {rangeLabel}
+          <div className="mt-1.5 text-[10.5px] sm:text-[11px] text-[#FFF1F2] font-medium leading-snug break-words">
+            {expensesSyncFailedEmpty
+              ? bi('Retry to load expenses', 'পুনরায় লোড করুন')
+              : `${formatNum(metrics.expensesCount)} ${bi('entries', 'টি এন্ট্রি')} · ${rangeLabel}`}
           </div>
         </button>
 
@@ -456,19 +543,21 @@ export const DashboardView: React.FC<DashboardViewProps> = React.memo(({
           data-testid="kpi-total-due"
           onClick={() => onNavigate('customers')}
           {...getPrefetchProps('customers')}
-          className="group min-w-0 text-left rounded-[12px] sm:rounded-[14px] p-3 sm:p-4 text-white bg-[#D97706] bg-gradient-to-br from-[#F59E0B] to-[#D97706] shadow-md shadow-[#F59E0B]/20 hover:translate-y-[-2px] transition-all cursor-pointer"
+          className="group h-full min-w-0 text-left rounded-[12px] sm:rounded-[14px] p-3 sm:p-4 text-white bg-[#D97706] bg-gradient-to-br from-[#F59E0B] to-[#D97706] shadow-md shadow-[#F59E0B]/20 hover:translate-y-[-2px] transition-all cursor-pointer flex flex-col justify-between"
         >
-          <div className="flex items-center justify-between gap-1.5 sm:gap-2">
-            <span className="text-[10px] sm:text-[11px] font-semibold uppercase tracking-wider text-[#FFFBEB] leading-tight">
+          <div className="flex items-start justify-between gap-2">
+            <span className="text-[10.5px] sm:text-[11px] font-semibold uppercase tracking-wider text-[#FFFBEB] leading-snug">
               {bi('Total Due', 'মোট বাকি')}
             </span>
-            <Module2DIcon moduleId="due-management" size={30} variant="glass" className="shrink-0" />
+            <Module2DIcon moduleId="due-management" size={28} variant="glass" className="shrink-0" />
           </div>
-          <div className="mt-1.5 sm:mt-2 text-base sm:text-xl font-bold font-mono-num tracking-tight truncate">
-            {formatMoney(metrics.totalCustomerDue)}
+          <div className="mt-2 text-[15px] sm:text-xl font-bold font-mono-num tracking-tight break-words leading-tight">
+            {customersSyncFailedEmpty ? bi('Sync Error', 'সিঙ্ক ত্রুটি') : formatMoney(metrics.totalCustomerDue)}
           </div>
-          <div className="mt-1 sm:mt-1.5 text-[10.5px] sm:text-[11px] text-[#FFFBEB] font-medium truncate">
-            {formatNum(metrics.dueCustomersCount)} {bi('due', 'বাকি')} · {bi('Payable', 'দেনা')} {formatMoney(metrics.totalSupplierDue)}
+          <div className="mt-1.5 text-[10.5px] sm:text-[11px] text-[#FFFBEB] font-medium leading-snug break-words">
+            {customersSyncFailedEmpty
+              ? bi('Retry to load dues', 'পুনরায় লোড করুন')
+              : `${formatNum(metrics.dueCustomersCount)} ${bi('due', 'বাকি')} · ${bi('Payable', 'দেনা')} ${formatMoney(metrics.totalSupplierDue)}`}
           </div>
         </button>
 
@@ -478,44 +567,49 @@ export const DashboardView: React.FC<DashboardViewProps> = React.memo(({
           data-testid="kpi-stock-value"
           onClick={() => onNavigate('inventory')}
           {...getPrefetchProps('inventory')}
-          className="group min-w-0 text-left rounded-[12px] sm:rounded-[14px] p-3 sm:p-4 text-white bg-[#7357D9] bg-gradient-to-br from-[#7357D9] to-[#563AB8] shadow-md shadow-[#7357D9]/20 hover:translate-y-[-2px] transition-all cursor-pointer"
+          className="group h-full min-w-0 text-left rounded-[12px] sm:rounded-[14px] p-3 sm:p-4 text-white bg-[#7357D9] bg-gradient-to-br from-[#7357D9] to-[#563AB8] shadow-md shadow-[#7357D9]/20 hover:translate-y-[-2px] transition-all cursor-pointer flex flex-col justify-between"
         >
-          <div className="flex items-center justify-between gap-1.5 sm:gap-2">
-            <span className="text-[10px] sm:text-[11px] font-semibold uppercase tracking-wider text-[#FAF5FF] leading-tight">
+          <div className="flex items-start justify-between gap-2">
+            <span className="text-[10.5px] sm:text-[11px] font-semibold uppercase tracking-wider text-[#FAF5FF] leading-snug">
               {bi('Stock Value', 'স্টক মূল্য')}
             </span>
-            <Module2DIcon moduleId="inventory" size={30} variant="glass" className="shrink-0" />
+            <Module2DIcon moduleId="inventory" size={28} variant="glass" className="shrink-0" />
           </div>
-          <div className="mt-1.5 sm:mt-2 text-base sm:text-xl font-bold font-mono-num tracking-tight truncate">
-            {formatMoney(metrics.totalStockValue)}
+          <div className="mt-2 text-[15px] sm:text-xl font-bold font-mono-num tracking-tight break-words leading-tight">
+            {productsSyncFailedEmpty ? bi('Sync Error', 'সিঙ্ক ত্রুটি') : formatMoney(metrics.totalStockValue)}
           </div>
-          <div className="mt-1 sm:mt-1.5 text-[10.5px] sm:text-[11px] text-[#FAF5FF] font-medium truncate">
-            {formatNum(metrics.totalStockUnits)} {bi('pcs', 'পিস')} · {bi('Retail', 'খুচরা')} {formatMoney(metrics.totalRetailStockValue)}
+          <div className="mt-1.5 text-[10.5px] sm:text-[11px] text-[#FAF5FF] font-medium leading-snug break-words">
+            {productsSyncFailedEmpty
+              ? bi('Retry to load stock', 'পুনরায় লোড করুন')
+              : `${formatNum(metrics.totalStockUnits)} ${bi('pcs', 'পিস')} · ${bi('Retail', 'খুচরা')} ${formatMoney(metrics.totalRetailStockValue)}`}
           </div>
         </button>
       </div>
 
-      {/* Installment Sales Financial KPIs (Mobile: compact 2+1 grid, Tablet/Desktop: horizontal 3-col row) */}
+      {/* Installment Sales Financial KPIs (Mobile: clean stacked 1-col, Tablet/Desktop: 3 equal-width & equal-height cards) */}
       <div
         data-testid="dashboard-installment-kpis"
-        className="grid grid-cols-2 sm:grid-cols-3 gap-2 sm:gap-3.5"
+        className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3.5 items-stretch"
       >
         <button
           type="button"
           data-testid="kpi-installment-sales"
           onClick={() => onNavigate('installments')}
           {...getPrefetchProps('installments')}
-          className="adp-card min-w-0 p-3 sm:p-4 text-left hover:border-emerald-400 dark:hover:border-emerald-600 transition-all cursor-pointer flex items-center justify-between gap-2 sm:gap-3"
+          className="adp-card h-full min-w-0 p-3.5 sm:p-4 text-left hover:border-emerald-400 dark:hover:border-emerald-600 transition-all cursor-pointer flex items-center justify-between gap-3"
         >
-          <div className="min-w-0">
-            <div className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-[#64748B] dark:text-slate-400 leading-tight">
+          <div className="min-w-0 flex-1">
+            <div className="text-[11px] font-bold uppercase tracking-wider text-[#64748B] dark:text-slate-400 leading-snug">
               {bi(`Total Installment Sales (${rangeLabel})`, `মোট কিস্তি বিক্রয় (${rangeLabel})`)}
             </div>
-            <div className="mt-1 text-base sm:text-xl font-extrabold font-mono-num text-[#172033] dark:text-white truncate">
-              {formatMoney(installmentKpis.installmentSalesTotal)}
+            <div className="mt-1.5 text-lg sm:text-xl font-extrabold font-mono-num text-[#172033] dark:text-white break-words leading-tight">
+              {installmentsSyncFailedEmpty
+                ? bi('Sync Error', 'সিঙ্ক ত্রুটি')
+                : formatMoney(installmentKpis.installmentSalesTotal)}
             </div>
-            <div className="mt-0.5 text-[10.5px] sm:text-[11px] text-[#64748B] dark:text-slate-400 truncate">
-              {formatNum(installmentKpis.installmentAgreementCount)} {bi(installmentKpis.installmentAgreementCount === 1 ? 'agreement' : 'agreements', 'টি চুক্তি')} · {rangeLabel}
+            <div className="mt-1 text-[11px] text-[#64748B] dark:text-slate-400 leading-snug break-words">
+              {formatNum(installmentKpis.installmentAgreementCount)}{' '}
+              {bi(installmentKpis.installmentAgreementCount === 1 ? 'agreement' : 'agreements', 'টি চুক্তি')} · {rangeLabel}
             </div>
           </div>
           <Module2DIcon moduleId="installments" size={32} className="shrink-0" />
@@ -526,17 +620,19 @@ export const DashboardView: React.FC<DashboardViewProps> = React.memo(({
           data-testid="kpi-installment-collected"
           onClick={() => onNavigate('installments')}
           {...getPrefetchProps('installments')}
-          className="adp-card min-w-0 p-3 sm:p-4 text-left hover:border-emerald-400 dark:hover:border-emerald-600 transition-all cursor-pointer flex items-center justify-between gap-2 sm:gap-3"
+          className="adp-card h-full min-w-0 p-3.5 sm:p-4 text-left hover:border-emerald-400 dark:hover:border-emerald-600 transition-all cursor-pointer flex items-center justify-between gap-3"
         >
-          <div className="min-w-0">
-            <div className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400 leading-tight">
+          <div className="min-w-0 flex-1">
+            <div className="text-[11px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400 leading-snug">
               {bi(`Total Installment Collected (${rangeLabel})`, `মোট কিস্তি আদায় (${rangeLabel})`)}
             </div>
-            <div className="mt-1 text-base sm:text-xl font-extrabold font-mono-num text-emerald-700 dark:text-emerald-300 truncate">
-              {formatMoney(installmentKpis.installmentCollectedTotal)}
+            <div className="mt-1.5 text-lg sm:text-xl font-extrabold font-mono-num text-emerald-700 dark:text-emerald-300 break-words leading-tight">
+              {installmentsSyncFailedEmpty
+                ? bi('Sync Error', 'সিঙ্ক ত্রুটি')
+                : formatMoney(installmentKpis.installmentCollectedTotal)}
             </div>
-            <div className="mt-0.5 text-[10.5px] sm:text-[11px] text-[#64748B] dark:text-slate-400 truncate">
-              {bi('Down payments + EMI collections', 'ডাউন পেমেন্ট + কিস্তি আদায়')}
+            <div className="mt-1 text-[11px] text-[#64748B] dark:text-slate-400 leading-snug break-words">
+              {bi('Down payments', 'ডাউন পেমেন্ট')}: {formatMoney(installmentKpis.downPaymentsCollected)} · {bi('EMI', 'কিস্তি')}: {formatMoney(installmentKpis.installmentPaymentsCollected)}
             </div>
           </div>
           <Module2DIcon moduleId="accounts" size={32} className="shrink-0" />
@@ -547,22 +643,238 @@ export const DashboardView: React.FC<DashboardViewProps> = React.memo(({
           data-testid="kpi-installment-remaining"
           onClick={() => onNavigate('installments')}
           {...getPrefetchProps('installments')}
-          className="col-span-2 sm:col-span-1 adp-card min-w-0 p-3 sm:p-4 text-left hover:border-amber-400 dark:hover:border-amber-500 transition-all cursor-pointer flex items-center justify-between gap-2 sm:gap-3"
+          className="adp-card h-full min-w-0 p-3.5 sm:p-4 text-left hover:border-amber-400 dark:hover:border-amber-500 transition-all cursor-pointer flex items-center justify-between gap-3"
         >
-          <div className="min-w-0">
-            <div className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-400 leading-tight">
+          <div className="min-w-0 flex-1">
+            <div className="text-[11px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-400 leading-snug">
               {bi('Remaining Installment Balance', 'অবশিষ্ট কিস্তি পাওনা')}
             </div>
-            <div className="mt-1 text-base sm:text-xl font-extrabold font-mono-num text-amber-700 dark:text-amber-300 truncate">
-              {formatMoney(installmentKpis.remainingInstallmentBalance)}
+            <div className="mt-1.5 text-lg sm:text-xl font-extrabold font-mono-num text-amber-700 dark:text-amber-300 break-words leading-tight">
+              {installmentsSyncFailedEmpty
+                ? bi('Sync Error', 'সিঙ্ক ত্রুটি')
+                : formatMoney(installmentKpis.remainingInstallmentBalance)}
             </div>
-            <div className="mt-0.5 text-[10.5px] sm:text-[11px] text-[#64748B] dark:text-slate-400 truncate">
-              {formatNum(installmentKpis.activeAgreementsCount)} {bi(installmentKpis.activeAgreementsCount === 1 ? 'active plan open' : 'active plans open', 'টি চলমান কিস্তি')}
+            <div className="mt-1 text-[11px] text-[#64748B] dark:text-slate-400 leading-snug break-words">
+              {formatNum(installmentKpis.activeAgreementsCount)}{' '}
+              {bi(installmentKpis.activeAgreementsCount === 1 ? 'active plan open' : 'active plans open', 'টি চলমান কিস্তি')} · {bi('Scheduled', 'নির্ধারিত')}: {formatMoney(installmentKpis.scheduledReceivableTotal)}
             </div>
           </div>
           <Module2DIcon moduleId="due-management" size={32} className="shrink-0" />
         </button>
       </div>
+
+      {/* Scheduled Installment Receivable Breakdown (Overdue / Today's Due / Future) */}
+      <div
+        data-testid="dashboard-scheduled-receivable-breakdown"
+        className="adp-card p-3.5 sm:p-4 flex flex-col gap-3"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E2E8F0] dark:border-[#1F3158] pb-2.5">
+          <div>
+            <h3 className="text-xs sm:text-sm font-bold text-[#172033] dark:text-white">
+              {bi('Scheduled Installment Receivable Breakdown', 'নির্ধারিত কিস্তি পাওনার বিভাজন')}
+            </h3>
+            <p className="text-[11px] text-[#64748B] dark:text-slate-400">
+              {bi(
+                'Active unpaid schedule rows reconciled against agreement remaining balances (Overdue + Today + Future)',
+                'চলমান চুক্তির অবশিষ্ট পাওনার সাথে সমন্বিত কিস্তি সময়সূচি (মেয়াদোত্তীর্ণ + আজকের + ভবিষ্যৎ)'
+              )}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => onNavigate('installments')}
+            className="text-xs font-semibold text-emerald-700 dark:text-emerald-400 hover:underline cursor-pointer whitespace-nowrap"
+          >
+            {bi('Manage Installments →', 'কিস্তি পরিচালনা →')}
+          </button>
+        </div>
+
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 divide-y-0">
+          <div className="min-w-0 pr-2 lg:border-r border-[#E2E8F0] dark:border-[#1F3158]">
+            <div className="text-[11px] font-semibold text-[#64748B] dark:text-slate-400">
+              {bi('Scheduled Receivable', 'মোট নির্ধারিত পাওনা')}
+            </div>
+            <div className="mt-1 text-base sm:text-lg font-extrabold font-mono-num text-[#172033] dark:text-white break-words">
+              {installmentsSyncFailedEmpty ? '—' : formatMoney(installmentKpis.scheduledReceivableTotal)}
+            </div>
+            <div className="text-[10.5px] text-[#64748B] dark:text-slate-400 mt-0.5">
+              {formatNum(installmentKpis.activeAgreementsCount)} {bi('active agreements', 'টি সক্রিয় চুক্তি')}
+            </div>
+          </div>
+
+          <div className="min-w-0 pr-2 lg:border-r border-[#E2E8F0] dark:border-[#1F3158]">
+            <div className="text-[11px] font-semibold text-rose-700 dark:text-rose-400">
+              {bi('Overdue Installments', 'মেয়াদোত্তীর্ণ কিস্তি')}
+            </div>
+            <div className="mt-1 text-base sm:text-lg font-extrabold font-mono-num text-rose-600 dark:text-rose-400 break-words">
+              {installmentsSyncFailedEmpty ? '—' : formatMoney(installmentKpis.overdueScheduledReceivable)}
+            </div>
+            <div className="text-[10.5px] text-[#64748B] dark:text-slate-400 mt-0.5">
+              {formatNum(installmentKpis.overdueInstallmentCount)} {bi('installments', 'টি কিস্তি')} · {formatNum(installmentKpis.overdueAgreementCount)} {bi('plans', 'টি চুক্তি')}
+            </div>
+          </div>
+
+          <div className="min-w-0 pr-2 lg:border-r border-[#E2E8F0] dark:border-[#1F3158]">
+            <div className="text-[11px] font-semibold text-amber-700 dark:text-amber-400">
+              {bi("Today's Installment Due", 'আজকের কিস্তি পাওনা')}
+            </div>
+            <div className="mt-1 text-base sm:text-lg font-extrabold font-mono-num text-amber-600 dark:text-amber-400 break-words">
+              {installmentsSyncFailedEmpty ? '—' : formatMoney(installmentKpis.todayDueScheduledReceivable)}
+            </div>
+            <div className="text-[10.5px] text-[#64748B] dark:text-slate-400 mt-0.5">
+              {formatNum(installmentKpis.todayInstallmentCount)} {bi('due today', 'টি আজ নির্ধারিত')}
+            </div>
+          </div>
+
+          <div className="min-w-0">
+            <div className="text-[11px] font-semibold text-sky-700 dark:text-sky-400">
+              {bi('Future Receivable', 'ভবিষ্যৎ নির্ধারিত পাওনা')}
+            </div>
+            <div className="mt-1 text-base sm:text-lg font-extrabold font-mono-num text-sky-700 dark:text-sky-300 break-words">
+              {installmentsSyncFailedEmpty ? '—' : formatMoney(installmentKpis.futureScheduledReceivable)}
+            </div>
+            <div className="text-[10.5px] text-[#64748B] dark:text-slate-400 mt-0.5">
+              {formatNum(installmentKpis.futureInstallmentCount)} {bi('upcoming installments', 'টি আসন্ন কিস্তি')}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Sales & Payment Method Summary Strip (Single Source of Truth) */}
+      <div
+        data-testid="dashboard-sales-breakdown"
+        className="adp-card p-3.5 sm:p-4 space-y-3"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E2E8F0] dark:border-[#1F3158] pb-2.5">
+          <div>
+            <h3 className="text-xs sm:text-sm font-bold text-[#172033] dark:text-white">
+              {bi(`Sales & Collection Summary (${rangeLabel})`, `বিক্রয় ও আদায়ের সারসংক্ষেপ (${rangeLabel})`)}
+            </h3>
+            <p className="text-[11px] text-[#64748B] dark:text-slate-400">
+              {bi(
+                'Net POS revenue excluding voided/returned invoices, matching Sales History & Seller counters',
+                'বাতিল ও ফেরতকৃত ইনভয়েস বাদে প্রকৃত বিক্রয় এবং পেমেন্ট মাধ্যম অনুযায়ী বিভাজন'
+              )}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => onNavigate('sales')}
+            className="text-xs font-semibold text-[#1D4ED8] dark:text-sky-400 hover:underline cursor-pointer whitespace-nowrap"
+          >
+            {bi('View Sales Records →', 'বিক্রয় রেকর্ড দেখুন →')}
+          </button>
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+          <div className="min-w-0">
+            <div className="text-[11px] text-[#64748B] dark:text-slate-400">{bi("Today's Sales", 'আজকের বিক্রয়')}</div>
+            <div className="mt-0.5 text-sm sm:text-base font-extrabold font-mono-num text-[#172033] dark:text-white break-words">
+              {salesSyncFailedEmpty ? '—' : formatMoney(salesBreakdown.todaySalesTotal)}
+            </div>
+            <div className="text-[10.5px] text-[#64748B] dark:text-slate-400">
+              {formatNum(salesBreakdown.todaySalesCount)} {bi('invoices', 'টি')}
+            </div>
+          </div>
+
+          <div className="min-w-0">
+            <div className="text-[11px] text-[#64748B] dark:text-slate-400">{bi('Gross Sales', 'মোট মূল বিক্রয়')}</div>
+            <div className="mt-0.5 text-sm sm:text-base font-extrabold font-mono-num text-[#172033] dark:text-white break-words">
+              {salesSyncFailedEmpty ? '—' : formatMoney(salesBreakdown.grossSales)}
+            </div>
+            <div className="text-[10.5px] text-[#64748B] dark:text-slate-400">
+              {bi('Discount', 'ছাড়')}: {formatMoney(salesBreakdown.discountsTotal)}
+            </div>
+          </div>
+
+          <div className="min-w-0">
+            <div className="text-[11px] text-[#64748B] dark:text-slate-400">{bi('Returns & Refunds', 'রিটার্ন ও রিফান্ড')}</div>
+            <div className="mt-0.5 text-sm sm:text-base font-extrabold font-mono-num text-rose-600 dark:text-rose-400 break-words">
+              {salesSyncFailedEmpty ? '—' : formatMoney(salesBreakdown.returnsAndRefundsTotal)}
+            </div>
+            <div className="text-[10.5px] text-[#64748B] dark:text-slate-400">
+              {formatNum(salesBreakdown.returnedSalesCount)} {bi('ret', 'ফেরত')} · {formatNum(salesBreakdown.voidedSalesCount)} {bi('void', 'বাতিল')}
+            </div>
+          </div>
+
+          <div className="min-w-0">
+            <div className="text-[11px] text-emerald-700 dark:text-emerald-400 font-semibold">{bi('Paid Collected', 'নগদ/ডিজিটাল আদায়')}</div>
+            <div className="mt-0.5 text-sm sm:text-base font-extrabold font-mono-num text-emerald-700 dark:text-emerald-300 break-words">
+              {salesSyncFailedEmpty ? '—' : formatMoney(salesBreakdown.paidTotal)}
+            </div>
+            <div className="text-[10.5px] text-[#64748B] dark:text-slate-400">
+              {formatNum(salesBreakdown.salesCount)} {bi('valid orders', 'টি বৈধ অর্ডার')}
+            </div>
+          </div>
+
+          <div className="min-w-0">
+            <div className="text-[11px] text-amber-700 dark:text-amber-400 font-semibold">{bi('Credit / Due', 'বাকি বিক্রয়')}</div>
+            <div className="mt-0.5 text-sm sm:text-base font-extrabold font-mono-num text-amber-700 dark:text-amber-300 break-words">
+              {salesSyncFailedEmpty ? '—' : formatMoney(salesBreakdown.dueTotal)}
+            </div>
+            <div className="text-[10.5px] text-[#64748B] dark:text-slate-400">
+              {bi('Remaining receivable', 'ইনভয়েস বকেয়া')}
+            </div>
+          </div>
+
+          <div className="min-w-0">
+            <div className="text-[11px] text-[#1D4ED8] dark:text-sky-400 font-semibold">{bi('Installment Sales', 'কিস্তি বিক্রয়')}</div>
+            <div className="mt-0.5 text-sm sm:text-base font-extrabold font-mono-num text-[#1D4ED8] dark:text-sky-300 break-words">
+              {salesSyncFailedEmpty ? '—' : formatMoney(salesBreakdown.installmentSalesTotal)}
+            </div>
+            <div className="text-[10.5px] text-[#64748B] dark:text-slate-400">
+              {formatNum(salesBreakdown.installmentSalesCount)} {bi('plans', 'টি চুক্তি')}
+            </div>
+          </div>
+        </div>
+
+        <div className="pt-2.5 border-t border-[#E2E8F0] dark:border-[#1F3158] grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 text-xs">
+          <div className="flex items-center justify-between gap-2 py-1 pr-2">
+            <span className="inline-flex items-center gap-1.5 text-[#475569] dark:text-slate-300 font-medium whitespace-nowrap">
+              <PaymentMethodIcon method="cash" size={16} />
+              <span>{paymentLabel('cash')}</span>
+            </span>
+            <span className="font-mono-num font-bold text-[#172033] dark:text-white">{formatMoney(salesBreakdown.cashTotal)}</span>
+          </div>
+          <div className="flex items-center justify-between gap-2 py-1 pr-2">
+            <span className="inline-flex items-center gap-1.5 text-[#475569] dark:text-slate-300 font-medium whitespace-nowrap">
+              <PaymentMethodIcon method="bkash" size={16} />
+              <span>{paymentLabel('bkash')}</span>
+            </span>
+            <span className="font-mono-num font-bold text-[#172033] dark:text-white">{formatMoney(salesBreakdown.bkashTotal)}</span>
+          </div>
+          <div className="flex items-center justify-between gap-2 py-1 pr-2">
+            <span className="inline-flex items-center gap-1.5 text-[#475569] dark:text-slate-300 font-medium whitespace-nowrap">
+              <PaymentMethodIcon method="nagad" size={16} />
+              <span>{paymentLabel('nagad')}</span>
+            </span>
+            <span className="font-mono-num font-bold text-[#172033] dark:text-white">{formatMoney(salesBreakdown.nagadTotal)}</span>
+          </div>
+          <div className="flex items-center justify-between gap-2 py-1 pr-2">
+            <span className="inline-flex items-center gap-1.5 text-[#475569] dark:text-slate-300 font-medium whitespace-nowrap">
+              <PaymentMethodIcon method="rocket" size={16} />
+              <span>{paymentLabel('rocket')}</span>
+            </span>
+            <span className="font-mono-num font-bold text-[#172033] dark:text-white">{formatMoney(salesBreakdown.rocketTotal)}</span>
+          </div>
+          <div className="flex items-center justify-between gap-2 py-1 pr-2">
+            <span className="inline-flex items-center gap-1.5 text-[#475569] dark:text-slate-300 font-medium whitespace-nowrap">
+              <PaymentMethodIcon method="bank" size={16} />
+              <span>{paymentLabel('bank')}</span>
+            </span>
+            <span className="font-mono-num font-bold text-[#172033] dark:text-white">{formatMoney(salesBreakdown.bankTotal)}</span>
+          </div>
+          <div className="flex items-center justify-between gap-2 py-1">
+            <span className="inline-flex items-center gap-1.5 text-[#475569] dark:text-slate-300 font-medium whitespace-nowrap">
+              <PaymentMethodIcon method="mixed" size={16} />
+              <span>{paymentLabel('mixed')}</span>
+            </span>
+            <span className="font-mono-num font-bold text-[#172033] dark:text-white">{formatMoney(salesBreakdown.mixedSalesTotal)}</span>
+          </div>
+        </div>
+      </div>
+      </>
+      )}
 
       {/* Critical Alerts (Loss-Making Pricing & Stock Alerts) */}
       {(metrics.lossMakingProducts.length > 0 ||

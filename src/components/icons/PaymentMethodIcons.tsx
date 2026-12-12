@@ -5,6 +5,7 @@ import { PaymentMethod } from '../../types';
 interface BrandLogoProps {
   selected?: boolean;
   className?: string;
+  size?: number;
 }
 
 /**
@@ -15,14 +16,18 @@ interface BrandLogoProps {
 export const BkashBrandLogo: React.FC<BrandLogoProps> = ({
   selected = false,
   className = '',
+  size,
 }) => {
+  const dim = size ? `${size}px` : selected ? '16px' : '18px';
+  const tileDim = size ? `${Math.max(18, size + 2)}px` : '20px';
   const iconSvg = (
     <svg
       viewBox="0 0 64 64"
       fill="none"
       xmlns="http://www.w3.org/2000/svg"
       aria-hidden="true"
-      className={`${selected ? 'w-4 h-4' : 'w-[18px] h-[18px]'} shrink-0`}
+      style={{ width: dim, height: dim }}
+      className="shrink-0"
     >
       {/* Upper wing facet */}
       <path d="M27.5 11L44 27.5L31.5 34.5L22 20.5L27.5 11Z" fill="#C40C5B" />
@@ -42,7 +47,8 @@ export const BkashBrandLogo: React.FC<BrandLogoProps> = ({
   if (selected) {
     return (
       <span
-        className={`w-5 h-5 inline-flex items-center justify-center rounded-[5px] bg-white shadow-2xs shrink-0 ${className}`}
+        style={{ width: tileDim, height: tileDim }}
+        className={`inline-flex items-center justify-center rounded-[5px] bg-white shadow-2xs shrink-0 ${className}`}
       >
         {iconSvg}
       </span>
@@ -50,7 +56,10 @@ export const BkashBrandLogo: React.FC<BrandLogoProps> = ({
   }
 
   return (
-    <span className={`w-[18px] h-[18px] inline-flex items-center justify-center shrink-0 ${className}`}>
+    <span
+      style={{ width: dim, height: dim }}
+      className={`inline-flex items-center justify-center shrink-0 ${className}`}
+    >
       {iconSvg}
     </span>
   );
@@ -64,10 +73,13 @@ export const BkashBrandLogo: React.FC<BrandLogoProps> = ({
 export const NagadBrandLogo: React.FC<BrandLogoProps> = ({
   selected = false,
   className = '',
+  size,
 }) => {
   const rawId = useId().replace(/:/g, '');
   const gradMainId = `nagad-grad-${rawId}`;
   const gradAccentId = `nagad-accent-${rawId}`;
+  const dim = size ? `${size}px` : selected ? '16px' : '18px';
+  const tileDim = size ? `${Math.max(18, size + 2)}px` : '20px';
 
   const iconSvg = (
     <svg
@@ -75,7 +87,8 @@ export const NagadBrandLogo: React.FC<BrandLogoProps> = ({
       fill="none"
       xmlns="http://www.w3.org/2000/svg"
       aria-hidden="true"
-      className={`${selected ? 'w-4 h-4' : 'w-[18px] h-[18px]'} shrink-0`}
+      style={{ width: dim, height: dim }}
+      className="shrink-0"
     >
       <defs>
         <linearGradient id={gradMainId} x1="10" y1="10" x2="54" y2="54" gradientUnits="userSpaceOnUse">
@@ -106,7 +119,8 @@ export const NagadBrandLogo: React.FC<BrandLogoProps> = ({
   if (selected) {
     return (
       <span
-        className={`w-5 h-5 inline-flex items-center justify-center rounded-[5px] bg-white shadow-2xs shrink-0 ${className}`}
+        style={{ width: tileDim, height: tileDim }}
+        className={`inline-flex items-center justify-center rounded-[5px] bg-white shadow-2xs shrink-0 ${className}`}
       >
         {iconSvg}
       </span>
@@ -114,7 +128,10 @@ export const NagadBrandLogo: React.FC<BrandLogoProps> = ({
   }
 
   return (
-    <span className={`w-[18px] h-[18px] inline-flex items-center justify-center shrink-0 ${className}`}>
+    <span
+      style={{ width: dim, height: dim }}
+      className={`inline-flex items-center justify-center shrink-0 ${className}`}
+    >
       {iconSvg}
     </span>
   );
@@ -123,28 +140,32 @@ export const NagadBrandLogo: React.FC<BrandLogoProps> = ({
 interface PaymentMethodIconProps {
   method: PaymentMethod;
   selected?: boolean;
+  size?: number;
 }
 
 export const PaymentMethodIcon: React.FC<PaymentMethodIconProps> = ({
   method,
   selected = false,
+  size = 18,
 }) => {
-  const iconClass = `w-[18px] h-[18px] shrink-0 ${selected ? 'text-white' : 'text-slate-600'}`;
+  const iconClass = `shrink-0 ${selected ? 'text-white' : 'text-slate-600'}`;
+  const iconStyle = { width: `${size}px`, height: `${size}px` };
 
   switch (method) {
     case 'cash':
-      return <Wallet strokeWidth={2} className={iconClass} />;
+      return <Wallet strokeWidth={2} style={iconStyle} className={iconClass} />;
     case 'bkash':
-      return <BkashBrandLogo selected={selected} />;
+      return <BkashBrandLogo selected={selected} size={size} />;
     case 'nagad':
-      return <NagadBrandLogo selected={selected} />;
+      return <NagadBrandLogo selected={selected} size={size} />;
     case 'bank':
-      return <Landmark strokeWidth={2} className={iconClass} />;
+    case 'card':
+      return <Landmark strokeWidth={2} style={iconStyle} className={iconClass} />;
     case 'due':
-      return <Clock strokeWidth={2} className={iconClass} />;
+      return <Clock strokeWidth={2} style={iconStyle} className={iconClass} />;
     case 'mixed':
-      return <Layers strokeWidth={2} className={iconClass} />;
+      return <Layers strokeWidth={2} style={iconStyle} className={iconClass} />;
     default:
-      return <Wallet strokeWidth={2} className={iconClass} />;
+      return <Wallet strokeWidth={2} style={iconStyle} className={iconClass} />;
   }
 };

@@ -19,22 +19,58 @@ import {
 import { Module2DIcon } from '../icons/Protiva2DIcons';
 import { PageHeader, KpiCard, ActionButton, FilterChipGroup } from '../ui';
 import {
+  AlertTriangle,
   TrendingUp,
   Download,
   Printer,
   CheckCircle2,
   Clock,
+  RefreshCw,
   RotateCcw,
   ShieldAlert,
   Search,
 } from 'lucide-react';
+import {
+  createSalesRangeMatcher,
+  matchesBranchFilter,
+  resolveBranchScope,
+  SalesHistoryDateRange,
+} from '../../utils/dashboardMetrics';
 
 export const ReportsView: React.FC = () => {
-  const { sales, purchases, expenses, employees, accounts, products, customers, suppliers, settings, branches, activeBranchId, hasPermission, belowFloorApprovals } = useApp();
+  const {
+    sales,
+    saleReturns,
+    purchases,
+    expenses,
+    employees,
+    accounts,
+    products,
+    customers,
+    suppliers,
+    settings,
+    branches,
+    authorizedBranches,
+    activeBranchId,
+    hasPermission,
+    belowFloorApprovals,
+    isDataRefreshing,
+    dataLoadErrors,
+    refreshAllData,
+  } = useApp();
   const feedback = useActionFeedback();
   const { language: lang, bi, formatNum, formatMoney, paymentLabel, statusLabel } = useTranslation();
   const canExportReport = hasPermission('profit_loss_reports', 'export') || hasPermission('sales_reports', 'export');
-  const activeBranch = branches.find(b => b.id === activeBranchId) || branches[0];
+
+  const authorizedBranchIds = useMemo(
+    () => (authorizedBranches.length > 0 ? authorizedBranches : branches).map(b => b.id),
+    [authorizedBranches, branches]
+  );
+  const branchScope = useMemo(
+    () => resolveBranchScope({ branches, activeBranchId, authorizedBranchIds }),
+    [branches, activeBranchId, authorizedBranchIds]
+  );
+  const activeBranch = branchScope.activeBranch || branches[0];
   const biz = resolveBusinessProfile(settings, activeBranch);
   const shopLogo = getShopLogo(settings);
 
@@ -63,45 +99,114 @@ export const ReportsView: React.FC = () => {
     }
   };
 
-  // Filter by Date Range (memoized timestamp avoids breaking downstream useMemo on every render)
-  const filterDate = useMemo(() => {
-    const now = new Date();
-    if (dateRange === 'today') {
-      return new Date(now.getFullYear(), now.getMonth(), now.getDate());
-    } else if (dateRange === '7days') {
-      return new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6);
-    } else if (dateRange === 'month') {
-      return new Date(now.getFullYear(), now.getMonth(), 1);
-    } else if (dateRange === 'year') {
-      return new Date(now.getFullYear(), 0, 1);
+  // Authoritative Asia/Dhaka date matcher & branch isolation
+  const mappedRange: SalesHistoryDateRange =
+    dateRange === '7days' ? '7d' : dateRange === 'month' ? 'this_month' : dateRange;
+
+  const matchesTopDateRange = useMemo(
+    () => createSalesRangeMatcher(mappedRange),
+    [mappedRange]
+  );
+
+  const branchSales = useMemo(
+    () =>
+      sales.filter(s =>
+        matchesBranchFilter(
+          s.branchId,
+          branchScope.effectiveBranchId,
+          branchScope.mainBranchId,
+          { authorizedBranchIds: branchScope.authorizedBranchIds }
+        )
+      ),
+    [sales, branchScope]
+  );
+
+  const filteredSales = useMemo(
+    () =>
+      branchSales.filter(
+        s => matchesTopDateRange(s.date) && s.status !== 'voided' && s.status !== 'returned'
+      ),
+    [branchSales, matchesTopDateRange]
+  );
+
+  const filteredPurchases = useMemo(
+    () =>
+      purchases.filter(
+        p =>
+          matchesBranchFilter(
+            p.branchId,
+            branchScope.effectiveBranchId,
+            branchScope.mainBranchId,
+            { authorizedBranchIds: branchScope.authorizedBranchIds }
+          ) && matchesTopDateRange(p.date)
+      ),
+    [purchases, branchScope, matchesTopDateRange]
+  );
+
+  const branchExpenses = useMemo(
+    () =>
+      expenses.filter(e =>
+        matchesBranchFilter(
+          e.branchId,
+          branchScope.effectiveBranchId,
+          branchScope.mainBranchId,
+          { authorizedBranchIds: branchScope.authorizedBranchIds }
+        )
+      ),
+    [expenses, branchScope]
+  );
+
+  const filteredExpenses = useMemo(
+    () => branchExpenses.filter(e => matchesTopDateRange(e.date)),
+    [branchExpenses, matchesTopDateRange]
+  );
+
+  const returnQtyBySaleAndProduct = useMemo(() => {
+    const outer = new Map<string, Map<string, number>>();
+    for (const ret of saleReturns) {
+      if (!ret.saleId || !Array.isArray(ret.items)) continue;
+      let inner = outer.get(ret.saleId);
+      if (!inner) {
+        inner = new Map<string, number>();
+        outer.set(ret.saleId, inner);
+      }
+      for (const it of ret.items) {
+        if (!it.productId) continue;
+        inner.set(it.productId, (inner.get(it.productId) || 0) + Math.max(0, Number(it.quantity || 0)));
+      }
     }
-    return new Date(2000, 0, 1); // all
-  }, [dateRange]);
-  const filterTimestamp = filterDate.getTime();
+    return outer;
+  }, [saleReturns]);
 
-  const filteredSales = useMemo(() => {
-    return sales.filter(
-      s => new Date(s.date).getTime() >= filterTimestamp && s.status !== 'voided' && s.status !== 'returned'
-    );
-  }, [sales, filterTimestamp]);
-
-  const filteredPurchases = useMemo(() => {
-    return purchases.filter(p => new Date(p.date).getTime() >= filterTimestamp);
-  }, [purchases, filterTimestamp]);
-
-  const filteredExpenses = useMemo(() => {
-    return expenses.filter(e => new Date(e.date).getTime() >= filterTimestamp);
-  }, [expenses, filterTimestamp]);
-
-  // Financial Metrics (memoized)
+  // Financial Metrics (memoized, deducting partial returns from revenue & COGS)
   const { totalSalesRevenue, totalCOGS, grossProfit, totalExpensesAmount, netProfit } = useMemo(() => {
     let rev = 0;
     let cogs = 0;
     for (let i = 0; i < filteredSales.length; i++) {
       const s = filteredSales[i];
       rev += Math.max(0, s.total - (s.refundedAmount || 0));
-      for (let j = 0; j < s.items.length; j++) {
-        cogs += s.items[j].purchasePrice * s.items[j].quantity;
+      let saleOrigCogs = 0;
+      const retMap = returnQtyBySaleAndProduct.get(s.id);
+      if (retMap && retMap.size > 0) {
+        const remRet = new Map(retMap);
+        for (let j = 0; j < s.items.length; j++) {
+          const it = s.items[j];
+          const retAvail = remRet.get(it.productId) || 0;
+          const used = Math.min(Math.max(0, it.quantity), retAvail);
+          if (used > 0) remRet.set(it.productId, retAvail - used);
+          cogs += (it.purchasePrice || 0) * Math.max(0, it.quantity - used);
+        }
+      } else {
+        for (let j = 0; j < s.items.length; j++) {
+          saleOrigCogs += (s.items[j].purchasePrice || 0) * (s.items[j].quantity || 0);
+        }
+        const refunded = Math.max(0, s.refundedAmount || 0);
+        if (refunded > 0 && (s.total || 0) > 0) {
+          const ratio = Math.max(0, 1 - Math.min(1, refunded / s.total));
+          cogs += saleOrigCogs * ratio;
+        } else {
+          cogs += saleOrigCogs;
+        }
       }
     }
     let exp = 0;
@@ -110,16 +215,32 @@ export const ReportsView: React.FC = () => {
     }
     const gp = rev - cogs;
     return {
-      totalSalesRevenue: rev,
-      totalCOGS: cogs,
-      grossProfit: gp,
-      totalExpensesAmount: exp,
-      netProfit: gp - exp,
+      totalSalesRevenue: Math.round(rev * 100) / 100,
+      totalCOGS: Math.round(cogs * 100) / 100,
+      grossProfit: Math.round(gp * 100) / 100,
+      totalExpensesAmount: Math.round(exp * 100) / 100,
+      netProfit: Math.round((gp - exp) * 100) / 100,
     };
-  }, [filteredSales, filteredExpenses]);
+  }, [filteredSales, filteredExpenses, returnQtyBySaleAndProduct]);
 
-  // Stock Valuation (exclude archived/inactive products)
-  const activeProducts = useMemo(() => products.filter(p => p.isActive !== false), [products]);
+  // Stock Valuation (branch-scoped & exclude archived/inactive products)
+  const activeProducts = useMemo(
+    () =>
+      products.filter(
+        p =>
+          p.isActive !== false &&
+          matchesBranchFilter(
+            p.branchId,
+            branchScope.effectiveBranchId,
+            branchScope.mainBranchId,
+            {
+              includeUnassignedOnNonMain: true,
+              authorizedBranchIds: branchScope.authorizedBranchIds,
+            }
+          )
+      ),
+    [products, branchScope]
+  );
   const { stockCostValue, stockSaleValue } = useMemo(() => {
     let cost = 0;
     let saleVal = 0;
@@ -131,14 +252,39 @@ export const ReportsView: React.FC = () => {
     return { stockCostValue: cost, stockSaleValue: saleVal };
   }, [activeProducts]);
 
+  const branchCustomers = useMemo(
+    () =>
+      customers.filter(c =>
+        matchesBranchFilter(
+          c.branchId,
+          branchScope.effectiveBranchId,
+          branchScope.mainBranchId,
+          { authorizedBranchIds: branchScope.authorizedBranchIds }
+        )
+      ),
+    [customers, branchScope]
+  );
+  const branchSuppliers = useMemo(
+    () =>
+      suppliers.filter(s =>
+        matchesBranchFilter(
+          s.branchId,
+          branchScope.effectiveBranchId,
+          branchScope.mainBranchId,
+          { authorizedBranchIds: branchScope.authorizedBranchIds }
+        )
+      ),
+    [suppliers, branchScope]
+  );
+
   // Customer & Supplier Dues
   const totalCustomerDue = useMemo(
-    () => customers.reduce((sum, c) => sum + c.currentDue, 0),
-    [customers]
+    () => branchCustomers.reduce((sum, c) => sum + c.currentDue, 0),
+    [branchCustomers]
   );
   const totalSupplierDue = useMemo(
-    () => suppliers.reduce((sum, s) => sum + s.currentDue, 0),
-    [suppliers]
+    () => branchSuppliers.reduce((sum, s) => sum + s.currentDue, 0),
+    [branchSuppliers]
   );
 
   // Product-wise sales breakdown
@@ -221,28 +367,28 @@ export const ReportsView: React.FC = () => {
   // Dedicated Expense Breakdown & Month-wise Expense Report lists
   const expenseReportCategories = useMemo(() => {
     const set = new Set<string>(EXPENSE_CATEGORIES);
-    expenses.forEach(e => {
+    branchExpenses.forEach(e => {
       if (e.category?.trim()) set.add(e.category.trim());
     });
     return Array.from(set);
-  }, [expenses]);
+  }, [branchExpenses]);
 
   const expenseReportStaffList = useMemo(() => {
     const set = new Set<string>();
     employees.forEach(emp => {
       if (emp.name?.trim()) set.add(emp.name.trim());
     });
-    expenses.forEach(e => {
+    branchExpenses.forEach(e => {
       const s = getExpenseStaffDisplay(e, employees);
       if (s) set.add(s);
     });
     return Array.from(set).sort((a, b) => a.localeCompare(b));
-  }, [employees, expenses]);
+  }, [employees, branchExpenses]);
 
   const detailedReportExpenses = useMemo(() => {
     const monthNorm = parseYearMonth(expMonthFilter);
-    return expenses.filter(e => {
-      if (expUseTopDateRange && new Date(e.date) < filterDate) return false;
+    return branchExpenses.filter(e => {
+      if (expUseTopDateRange && !matchesTopDateRange(e.date)) return false;
       if (expCategoryFilter !== 'all' && e.category !== expCategoryFilter) return false;
       if (monthNorm && getEffectiveExpenseMonth(e) !== monthNorm) return false;
       if (expPaymentDateFilter && getEffectivePaymentDate(e) !== expPaymentDateFilter) return false;
@@ -256,10 +402,10 @@ export const ReportsView: React.FC = () => {
       return true;
     });
   }, [
-    expenses,
+    branchExpenses,
     employees,
     expUseTopDateRange,
-    filterDate,
+    matchesTopDateRange,
     expCategoryFilter,
     expMonthFilter,
     expPaymentDateFilter,
@@ -309,7 +455,17 @@ export const ReportsView: React.FC = () => {
   const filteredBelowFloorApprovals = useMemo(() => {
     const q = belowFloorSearch.trim().toLowerCase();
     return belowFloorApprovals.filter(rec => {
-      if (new Date(rec.approvedAt || rec.createdAt) < filterDate) return false;
+      if (
+        !matchesBranchFilter(
+          rec.branchId,
+          branchScope.effectiveBranchId,
+          branchScope.mainBranchId,
+          { authorizedBranchIds: branchScope.authorizedBranchIds }
+        )
+      ) {
+        return false;
+      }
+      if (!matchesTopDateRange(rec.approvedAt || rec.createdAt)) return false;
       if (!q) return true;
       return [
         rec.invoiceNumber,
@@ -324,7 +480,7 @@ export const ReportsView: React.FC = () => {
         .toLowerCase()
         .includes(q);
     });
-  }, [belowFloorApprovals, filterDate, belowFloorSearch]);
+  }, [belowFloorApprovals, branchScope, matchesTopDateRange, belowFloorSearch]);
 
   const belowFloorTotalLoss = useMemo(
     () =>
@@ -480,8 +636,8 @@ export const ReportsView: React.FC = () => {
         bi(`Exported ${variantSalesList.length} variant rows.`, `${formatNum(variantSalesList.length)}টি ভ্যারিয়েন্ট সারি রপ্তানি হয়েছে।`)
       );
     } else if (reportTab === 'dues') {
-      const dueCustomers = customers.filter(c => c.currentDue > 0);
-      const dueSuppliers = suppliers.filter(s => s.currentDue > 0);
+      const dueCustomers = branchCustomers.filter(c => c.currentDue > 0);
+      const dueSuppliers = branchSuppliers.filter(s => s.currentDue > 0);
       const rows = [
         [bi('Business Name', 'ব্যবসার নাম'), biz.shopName],
         [bi('Receivable & Payable Due Report', 'প্রাপ্য ও প্রদেয় বাকি রিপোর্ট')],
@@ -750,34 +906,60 @@ export const ReportsView: React.FC = () => {
         }
       />
 
+      {(dataLoadErrors.sales || dataLoadErrors.expenses || dataLoadErrors.purchases) && (
+        <div
+          role="alert"
+          className="rounded-xl border border-rose-300 bg-rose-50 px-4 py-2.5 text-xs text-rose-900 flex flex-wrap items-center justify-between gap-2"
+        >
+          <div className="flex items-start gap-2 min-w-0">
+            <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+            <div>
+              <span className="font-bold block">{bi('Report data sync error', 'রিপোর্টের তথ্য লোড করতে সমস্যা হয়েছে')}</span>
+              <span className="text-[11px] text-rose-700">
+                {dataLoadErrors.sales || dataLoadErrors.expenses || dataLoadErrors.purchases}
+              </span>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => void refreshAllData()}
+            disabled={isDataRefreshing}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-semibold cursor-pointer disabled:opacity-60"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${isDataRefreshing ? 'animate-spin' : ''}`} />
+            <span>{bi('Retry', 'আবার চেষ্টা করুন')}</span>
+          </button>
+        </div>
+      )}
+
       {/* P&L Key Summary Cards */}
       <div className="grid grid-cols-2 min-[1200px]:grid-cols-4 gap-3">
         <KpiCard
           tone="primary"
           moduleId="sales"
           label={bi('Total Revenue', 'মোট বিক্রয় আয়')}
-          value={formatCurrency(totalSalesRevenue, lang)}
+          value={dataLoadErrors.sales && sales.length === 0 ? bi('Sync Error', 'সিঙ্ক ত্রুটি') : formatCurrency(totalSalesRevenue, lang)}
           subtext={`${toBnNumber(filteredSales.length, lang)} ${bi('orders', 'টি অর্ডার')}`}
         />
         <KpiCard
           tone="navy"
           moduleId="purchases"
           label={bi('Cost of Goods Sold', 'বিক্রীত পণ্যের ক্রয়মূল্য')}
-          value={formatCurrency(totalCOGS, lang)}
+          value={dataLoadErrors.sales && sales.length === 0 ? bi('Sync Error', 'সিঙ্ক ত্রুটি') : formatCurrency(totalCOGS, lang)}
           subtext={bi('Cost of sold items', 'বিক্রীত পণ্যের খরচ')}
         />
         <KpiCard
           tone="danger"
           moduleId="accounts"
           label={bi('Total Expenses', 'মোট খরচ')}
-          value={formatCurrency(totalExpensesAmount, lang)}
+          value={dataLoadErrors.expenses && expenses.length === 0 ? bi('Sync Error', 'সিঙ্ক ত্রুটি') : formatCurrency(totalExpensesAmount, lang)}
           subtext={`${toBnNumber(filteredExpenses.length, lang)} ${bi('expense entries', 'টি খরচের এন্ট্রি')}`}
         />
         <KpiCard
           tone={netProfit >= 0 ? 'success' : 'danger'}
           moduleId="reports"
           label={bi('Net Profit', 'নিট মুনাফা')}
-          value={formatCurrency(netProfit, lang)}
+          value={(dataLoadErrors.sales && sales.length === 0) ? bi('Sync Error', 'সিঙ্ক ত্রুটি') : formatCurrency(netProfit, lang)}
           subtext={bi('Gross Margin - Operating Costs', 'মোট মুনাফা - পরিচালন ব্যয়')}
         />
       </div>
@@ -1422,13 +1604,13 @@ export const ReportsView: React.FC = () => {
               <span className="font-bold font-mono-num text-amber-800 text-sm">{formatCurrency(totalCustomerDue, lang)}</span>
             </div>
             <div className="divide-y max-h-60 overflow-y-auto text-xs">
-              {customers.filter(c => c.currentDue > 0).map(c => (
+              {branchCustomers.filter(c => c.currentDue > 0).map(c => (
                 <div key={c.id} className="py-2 flex justify-between">
                   <span className="text-slate-800 font-medium">{c.name}</span>
                   <span className="font-mono-num font-bold text-amber-800">{formatCurrency(c.currentDue, lang)}</span>
                 </div>
               ))}
-              {customers.filter(c => c.currentDue > 0).length === 0 && (
+              {branchCustomers.filter(c => c.currentDue > 0).length === 0 && (
                 <div className="py-8 text-center text-slate-400 text-xs">
                   {bi('No outstanding customer dues.', 'গ্রাহকদের কোনো বকেয়া নেই।')}
                 </div>
@@ -1442,13 +1624,13 @@ export const ReportsView: React.FC = () => {
               <span className="font-bold font-mono-num text-rose-800 text-sm">{formatCurrency(totalSupplierDue, lang)}</span>
             </div>
             <div className="divide-y max-h-60 overflow-y-auto text-xs">
-              {suppliers.filter(s => s.currentDue > 0).map(s => (
+              {branchSuppliers.filter(s => s.currentDue > 0).map(s => (
                 <div key={s.id} className="py-2 flex justify-between">
                   <span className="text-slate-800 font-medium">{s.company}</span>
                   <span className="font-mono-num font-bold text-rose-800">{formatCurrency(s.currentDue, lang)}</span>
                 </div>
               ))}
-              {suppliers.filter(s => s.currentDue > 0).length === 0 && (
+              {branchSuppliers.filter(s => s.currentDue > 0).length === 0 && (
                 <div className="py-8 text-center text-slate-400 text-xs">
                   {bi('No outstanding supplier dues.', 'সরবরাহকারীদের কোনো বকেয়া পাওনা নেই।')}
                 </div>

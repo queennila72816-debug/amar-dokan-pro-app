@@ -21,24 +21,27 @@ import {
   Supplier,
 } from '../src/types';
 
+import { getLocalDateKey } from '../src/utils/dashboardMetrics';
+
 function localIsoAt(year: number, month: number, day: number, hour = 12, minute = 0): string {
-  return new Date(year, month - 1, day, hour, minute, 0, 0).toISOString();
+  const m = String(month).padStart(2, '0');
+  const d = String(day).padStart(2, '0');
+  const h = String(hour).padStart(2, '0');
+  const min = String(minute).padStart(2, '0');
+  return `${year}-${m}-${d}T${h}:${min}:00+06:00`;
 }
 
 function localDateKey(d: Date): string {
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${y}-${m}-${day}`;
+  return getLocalDateKey(d);
 }
 
 async function runTests() {
-  const now = new Date(2026, 11, 7, 15, 30, 0, 0); // Dec 7, 2026 15:30 local
+  const now = new Date('2026-12-07T15:30:00+06:00'); // Dec 7, 2026 15:30 Asia/Dhaka
   const todayIso = localDateKey(now); // '2026-12-07'
-  const yesterdayIso = localDateKey(new Date(2026, 11, 6, 12, 0, 0, 0)); // '2026-12-06'
-  const sixDaysAgoDate = new Date(2026, 11, 1, 10, 0, 0, 0); // within 7d
-  const tenDaysAgoDate = new Date(2026, 10, 27, 10, 0, 0, 0); // within 30d, outside 7d
-  const fortyDaysAgoDate = new Date(2026, 9, 25, 10, 0, 0, 0); // outside 30d, inside all
+  const yesterdayIso = localDateKey(new Date('2026-12-06T12:00:00+06:00')); // '2026-12-06'
+  const sixDaysAgoDate = new Date('2026-12-01T10:00:00+06:00'); // within 7d
+  const tenDaysAgoDate = new Date('2026-11-27T10:00:00+06:00'); // within 30d, outside 7d
+  const fortyDaysAgoDate = new Date('2026-10-25T10:00:00+06:00'); // outside 30d, inside all
 
   const branches: Branch[] = [
     { id: 'br-main', name: 'Main Branch', location: 'Dhaka', mobile: '01700000001', isMain: true },
