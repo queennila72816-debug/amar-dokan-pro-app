@@ -132,15 +132,25 @@ export const generateInvoiceNumber = (prefix: string = 'INV'): string => {
   return `${prefix}-${year}${month}${day}-${randomSuffix}`;
 };
 
+export const sanitizeCsvCell = (val: string | number | null | undefined): string => {
+  if (val === null || val === undefined) return '';
+  if (typeof val === 'number') {
+    return Number.isFinite(val) ? String(val) : '';
+  }
+  const raw = String(val);
+  const trimmedLeading = raw.replace(/^[\t\r\n ]+/, '');
+  const startsWithDanger = /^[=+\-@\t\r]/.test(raw) || /^[=+\-@]/.test(trimmedLeading);
+  const isPlainNegativeNumber = /^-\d+(\.\d+)?$/.test(raw.trim());
+  const safe = startsWithDanger && !isPlainNegativeNumber ? `'${raw}` : raw;
+  if (safe.includes('"') || safe.includes(',') || safe.includes('\n') || safe.includes('\r')) {
+    return `"${safe.replace(/"/g, '""')}"`;
+  }
+  return safe;
+};
+
 export const exportToCSV = (filename: string, rows: (string | number)[][]) => {
   const processRow = (row: (string | number)[]) => {
-    return row.map(val => {
-      let stringVal = val === null || val === undefined ? '' : String(val);
-      if (stringVal.includes('"') || stringVal.includes(',') || stringVal.includes('\n')) {
-        stringVal = `"${stringVal.replace(/"/g, '""')}"`;
-      }
-      return stringVal;
-    }).join(',');
+    return row.map(val => sanitizeCsvCell(val)).join(',');
   };
 
   const csvContent = '\uFEFF' + rows.map(processRow).join('\r\n');

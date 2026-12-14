@@ -13,7 +13,6 @@ export const NAV_ITEMS: NavItemConfig[] = [
   { id: 'pos', label: 'POS / New Sale', shortLabel: 'POS', moduleKey: 'pos', group: 'Sales & POS' },
   { id: 'scanner', label: 'Barcode & QR Scanner', shortLabel: 'Scan', moduleKey: 'scanner', group: 'Sales & POS' },
   { id: 'sales', label: 'Sales & Invoices', shortLabel: 'Sales', moduleKey: 'sales', group: 'Sales & POS' },
-  { id: 'installments', label: 'Installment Sales', shortLabel: 'Install.', moduleKey: 'installments', group: 'Sales & POS' },
   { id: 'returns', label: 'Exchange & Returns', shortLabel: 'Returns', moduleKey: 'returns', group: 'Sales & POS' },
   { id: 'products', label: 'Products & Variants', shortLabel: 'Products', moduleKey: 'products', group: 'Catalog & Pricing' },
   { id: 'catalog', label: 'Apparel Photo Catalog', shortLabel: 'Catalog', moduleKey: 'catalog', group: 'Catalog & Pricing' },
@@ -73,7 +72,7 @@ export function getMobileBottomTabs(
 ): NavItemConfig[] {
   const isCashier = isSalesmanOrCashierRole(currentUserRole);
   const preferredOrder = isCashier
-    ? ['dashboard', 'pos', 'sales', 'customers', 'products', 'installments', 'inventory']
+    ? ['dashboard', 'pos', 'sales', 'customers', 'products', 'inventory']
     : ['dashboard', 'pos', 'products', 'customers', 'sales', 'inventory', 'accounts'];
 
   const selected: NavItemConfig[] = [];

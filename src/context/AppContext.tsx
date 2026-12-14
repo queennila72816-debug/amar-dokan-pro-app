@@ -47,10 +47,6 @@ import {
   PlatformBillingSettings,
   BusinessType,
   InvoicePaperSize,
-  InstallmentAgreement,
-  InstallmentDurationMonths,
-  InstallmentPaymentRecord,
-  InstallmentProductItem,
   BelowFloorApprovalRecord,
   OfflineSaleQueueEntry,
   NetworkSyncIndicatorState,
@@ -106,7 +102,6 @@ import {
   branchService,
 } from '../services/businessServices';
 import { comboOfferService } from '../services/comboOfferService';
-import { installmentService } from '../services/installmentService';
 import {
   belowFloorService,
   readLocalBelowFloorApprovals,
@@ -118,16 +113,6 @@ import {
   generateOfflineInvoiceNumber,
   generateOfflineTxId,
 } from '../utils/offlineSyncDb';
-import {
-  calculateInstallmentSchedule,
-  clampInstallmentDuration,
-  generateAgreementCode,
-  generateInstallmentReceiptNumber,
-  getDefaultFirstDueDate,
-  getTodayIsoDate,
-  recomputeAgreementFromPayments,
-  roundMoney,
-} from '../utils/installmentUtils';
 import { getPrinterSettings, getShopLogo, savePrinterSettings, saveShopLogo } from '../utils/printEngine';
 import { generateSafeUuid } from '../utils/polyfills';
 import { useLanguage } from '../i18n';
@@ -156,7 +141,6 @@ export interface DataLoadErrors {
   sales?: string;
   saleReturns?: string;
   purchases?: string;
-  installments?: string;
 }
 
 interface AppContextType {
@@ -343,40 +327,6 @@ interface AppContextType {
     options?: { saleId?: string; clientTxId?: string }
   ) => Promise<void>;
   updateSaleDueDate: (saleId: string, dueDate: string | null) => Promise<void>;
-  updateInstallmentDueDate: (agreementId: string, nextDueDate: string) => Promise<void>;
-
-  // Installment Sales & Collections
-  installmentAgreements: InstallmentAgreement[];
-  installmentPayments: InstallmentPaymentRecord[];
-  createInstallmentAgreement: (input: {
-    customerId: string;
-    saleId?: string;
-    branchId?: string;
-    invoiceNumber?: string;
-    items: InstallmentProductItem[];
-    totalPurchaseAmount: number;
-    downPayment: number;
-    durationMonths: InstallmentDurationMonths;
-    firstDueDate?: string;
-    agreementDate?: string;
-    notes?: string;
-  }) => Promise<InstallmentAgreement>;
-  collectInstallmentPayment: (input: {
-    agreementId: string;
-    paymentDate: string;
-    amount: number;
-    paymentMethod: PaymentMethod;
-    accountId: string;
-    receiptNumber?: string;
-    collectedBy?: string;
-    remarks?: string;
-    clientTxId?: string;
-  }) => Promise<InstallmentPaymentRecord>;
-  reverseInstallmentPayment: (
-    paymentId: string,
-    reason: string
-  ) => Promise<void>;
-  reloadInstallments: () => Promise<void>;
 
   // Suppliers & Due
   suppliers: Supplier[];
@@ -745,8 +695,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [comboOffers, setComboOffers] = useState<ComboOffer[]>([]);
   const [comboUsageLogs, setComboUsageLogs] = useState<ComboOfferUsage[]>([]);
   const [marketplaceOrders, setMarketplaceOrders] = useState<MarketplaceComboOrder[]>([]);
-  const [installmentAgreements, setInstallmentAgreements] = useState<InstallmentAgreement[]>([]);
-  const [installmentPayments, setInstallmentPayments] = useState<InstallmentPaymentRecord[]>([]);
   const [belowFloorApprovals, setBelowFloorApprovals] = useState<BelowFloorApprovalRecord[]>([]);
   const [offlineQueue, setOfflineQueue] = useState<OfflineSaleQueueEntry[]>([]);
   const [isOfflineSyncing, setIsOfflineSyncing] = useState<boolean>(false);
@@ -755,7 +703,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const processedClientTxIdsRef = useRef<Map<string, Sale>>(new Map());
   const inFlightClientTxIdsRef = useRef<Set<string>>(new Set());
   const processedReturnTxIdsRef = useRef<Set<string>>(new Set());
-  const processedInstallmentTxIdsRef = useRef<Map<string, InstallmentPaymentRecord>>(new Map());
 
   // Multi-Tenant SaaS & Platform Super Admin State
   const [platformAdmin, setPlatformAdmin] = useState<PlatformAdmin | null>(null);
@@ -1038,7 +985,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       accTxsRes,
       movesRes,
       approvalsRes,
-      instRes,
     ] = await Promise.allSettled([
       salesService.fetchSales(businessId),
       salesService.fetchSaleReturns(businessId),
@@ -1049,7 +995,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       financeService.fetchAccountTransactions(businessId),
       inventoryService.fetchStockMovements(businessId),
       belowFloorService.fetchApprovals(businessId),
-      installmentService.fetchAll(businessId),
     ]);
 
     if (salesRes.status === 'fulfilled') setSales(salesRes.value);
@@ -1061,10 +1006,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (accTxsRes.status === 'fulfilled') setAccountTransactions(accTxsRes.value);
     if (movesRes.status === 'fulfilled') setStockMovements(movesRes.value);
     if (approvalsRes.status === 'fulfilled') setBelowFloorApprovals(approvalsRes.value);
-    if (instRes.status === 'fulfilled') {
-      setInstallmentAgreements(instRes.value.agreements);
-      setInstallmentPayments(instRes.value.payments);
-    }
 
     setDataLoadErrors(prev => {
       const next: DataLoadErrors = { ...prev };
@@ -1082,9 +1023,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       if (accsRes.status === 'fulfilled') delete next.accounts;
       else next.accounts = formatSupabaseError(accsRes.reason, 'Failed to load accounts.');
-
-      if (instRes.status === 'fulfilled') delete next.installments;
-      else next.installments = formatSupabaseError(instRes.reason, 'Failed to load installment plans.');
       return next;
     });
   }, []);
@@ -1263,7 +1201,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         rolesRes,
         employeesRes,
         branchAccessRes,
-        installmentsRes,
         protectionRes,
       ] = await Promise.allSettled([
         productService.fetchProducts(businessId),
@@ -1278,7 +1215,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         staffRbacService.fetchRolesAndPermissions(businessId),
         staffRbacService.fetchEmployees(businessId),
         staffRbacService.fetchUserBranchAccess(businessId, effectiveUserId),
-        installmentService.fetchAll(businessId),
         belowFloorService.fetchProtectionStatus(businessId),
       ]);
 
@@ -1320,15 +1256,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setStaffBranchAccessIds([]);
         setStaffDefaultBranchId('');
       }
-      if (installmentsRes.status === 'fulfilled') {
-        setInstallmentAgreements(installmentsRes.value.agreements);
-        setInstallmentPayments(installmentsRes.value.payments);
-      } else {
-        nextLoadErrors.installments = formatSupabaseError(
-          installmentsRes.reason,
-          'Failed to load installment plans and collections.'
-        );
-      }
       if (protectionRes.status === 'fulfilled' && protectionRes.value) {
         const prot = protectionRes.value;
         setSettings(prev => ({
@@ -1348,7 +1275,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         accsRes,
         salesRes,
         purRes,
-        installmentsRes,
         custsRes,
         expsRes,
       ].find(r => r.status === 'rejected');
@@ -1411,7 +1337,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setDataLoadErrors(prev => ({
         ...prev,
         sales: prev.sales || msg,
-        installments: prev.installments || msg,
       }));
     } finally {
       setIsDataRefreshing(false);
@@ -1459,8 +1384,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setComboOffers([]);
       setComboUsageLogs([]);
       setMarketplaceOrders([]);
-      setInstallmentAgreements([]);
-      setInstallmentPayments([]);
       setEmployees([]);
       setSellers([]);
       setRoles(createDefaultRolesForBusiness('local'));
@@ -1477,10 +1400,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     comboOfferService.fetchOffers(storedBizId || 'default-business').then(setComboOffers);
     comboOfferService.fetchUsageLogs(storedBizId || 'default-business').then(setComboUsageLogs);
     marketplaceOrderService.fetchOrders(storedBizId || 'default-business').then(setMarketplaceOrders);
-    installmentService.fetchAll(storedBizId || 'default').then(res => {
-      setInstallmentAgreements(res.agreements);
-      setInstallmentPayments(res.payments);
-    });
 
       const bizPrefix = storedBizId ? `${STORAGE_KEY}_${storedBizId}` : STORAGE_KEY;
 
@@ -2316,13 +2235,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setSupplierTransactions(suppTxs);
     };
 
-    const refreshInstallmentsGroup = async () => {
-      const res = await installmentService.fetchAll(activeBusinessId);
-      if (isDisposed) return;
-      setInstallmentAgreements(res.agreements);
-      setInstallmentPayments(res.payments);
-    };
-
     const refreshComboGroup = async () => {
       const [offers, usage, orders] = await Promise.all([
         comboOfferService.fetchOffers(activeBusinessId),
@@ -2420,12 +2332,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       )
       .on('postgres_changes', { event: '*', schema: 'public', table: 'supplier_transactions', filter: filterBiz }, () =>
         scheduleDomain('parties', refreshPartiesGroup)
-      )
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'installment_agreements', filter: filterBiz }, () =>
-        scheduleDomain('installments', refreshInstallmentsGroup)
-      )
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'installment_payments', filter: filterBiz }, () =>
-        scheduleDomain('installments', refreshInstallmentsGroup)
       )
       .on('postgres_changes', { event: '*', schema: 'public', table: 'expenses', filter: filterBiz }, () =>
         scheduleDomain('finance', () => refreshAfterFinance(activeBusinessId))
@@ -5176,13 +5082,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           s.id === saleId ? { ...s, status: 'returned', refundedAmount: sale.paid, refundReason, refundedAt: now } : s
         )
       );
-      if (installmentAgreements.some(a => a.saleId === saleId && !a.isCancelled)) {
-        const nextAgreements = installmentAgreements.map(a =>
-          a.saleId === saleId ? { ...a, isCancelled: true, remainingDue: 0, overdueAmount: 0, updatedAt: now } : a
-        );
-        setInstallmentAgreements(nextAgreements);
-        installmentService.saveLocalSnapshot(activeBusinessId || 'default', nextAgreements, installmentPayments);
-      }
     }
 
     addAuditLog('SALE_REFUNDED', 'sale', sale.id, `Sale refunded: ${sale.invoiceNumber}`);
@@ -5321,13 +5220,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           s.id === saleId ? { ...s, status: 'voided', refundedAmount: sale.paid, refundReason: voidReason, refundedAt: now } : s
         )
       );
-      if (installmentAgreements.some(a => a.saleId === saleId && !a.isCancelled)) {
-        const nextAgreements = installmentAgreements.map(a =>
-          a.saleId === saleId ? { ...a, isCancelled: true, remainingDue: 0, overdueAmount: 0, updatedAt: now } : a
-        );
-        setInstallmentAgreements(nextAgreements);
-        installmentService.saveLocalSnapshot(activeBusinessId || 'default', nextAgreements, installmentPayments);
-      }
     }
 
     addAuditLog('SALE_VOIDED', 'sale', sale.id, `Sale voided: ${sale.invoiceNumber}`);
@@ -5518,13 +5410,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             : s
         )
       );
-      if (nextStatus === 'returned' && installmentAgreements.some(a => a.saleId === saleId && !a.isCancelled)) {
-        const nextAgreements = installmentAgreements.map(a =>
-          a.saleId === saleId ? { ...a, isCancelled: true, remainingDue: 0, overdueAmount: 0, updatedAt: now } : a
-        );
-        setInstallmentAgreements(nextAgreements);
-        installmentService.saveLocalSnapshot(activeBusinessId || 'default', nextAgreements, installmentPayments);
-      }
       setSaleReturns(prev => [
         {
           id: `sret-${Date.now()}`,
@@ -6276,472 +6161,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
 
     addAuditLog('SALE_DUE_DATE_UPDATED', 'sale', saleId, `Updated payment due date to ${cleanDate || 'unset'}`);
-  };
-
-  const updateInstallmentDueDate = async (agreementId: string, nextDueDate: string): Promise<void> => {
-    const authorized =
-      isAdmin ||
-      hasPermission('due_collection', 'edit') ||
-      hasPermission('customer_management', 'edit');
-    if (!authorized) {
-      throw new Error('Permission denied: Only authorized users can edit installment due dates.');
-    }
-
-    const cleanDate = nextDueDate.slice(0, 10);
-    await installmentService.updateDueDate(agreementId, cleanDate, activeBusinessId || 'default');
-    setInstallmentAgreements(prev =>
-      prev.map(agr => {
-        if (agr.id !== agreementId) return agr;
-        let updatedFirst = false;
-        const nextSchedule = agr.schedule.map(row => {
-          if (!updatedFirst && row.status !== 'paid') {
-            updatedFirst = true;
-            return { ...row, dueDate: cleanDate };
-          }
-          return row;
-        });
-        return { ...agr, nextDueDate: cleanDate, schedule: nextSchedule, updatedAt: new Date().toISOString() };
-      })
-    );
-    addAuditLog('INSTALLMENT_DUE_DATE_UPDATED', 'installment', agreementId, `Updated installment due date to ${cleanDate}`);
-  };
-
-  // ==================== INSTALLMENT SALES & COLLECTIONS ====================
-
-  const reloadInstallments = async (): Promise<void> => {
-    const biz = activeBusinessId || 'default';
-    try {
-      const data = await installmentService.fetchAll(biz);
-      setInstallmentAgreements(data.agreements);
-      setInstallmentPayments(data.payments);
-      setDataLoadErrors(prev => {
-        if (!prev.installments) return prev;
-        const next = { ...prev };
-        delete next.installments;
-        return next;
-      });
-    } catch (err: any) {
-      const msg = formatSupabaseError(err, 'Failed to load installment plans and collections.');
-      setDataLoadErrors(prev => ({ ...prev, installments: msg }));
-      throw new Error(msg);
-    }
-  };
-
-  const createInstallmentAgreement = async (input: {
-    customerId: string;
-    saleId?: string;
-    branchId?: string;
-    invoiceNumber?: string;
-    items: InstallmentProductItem[];
-    totalPurchaseAmount: number;
-    downPayment: number;
-    durationMonths: InstallmentDurationMonths;
-    firstDueDate?: string;
-    agreementDate?: string;
-    notes?: string;
-  }): Promise<InstallmentAgreement> => {
-    const biz = activeBusinessId || 'default';
-    const cust = customers.find(c => c.id === input.customerId);
-    if (!cust) throw new Error('Please select a valid customer for installment agreement.');
-
-    const totalPurchase = roundMoney(Math.max(0, Number(input.totalPurchaseAmount) || 0));
-    const downPay = roundMoney(Math.max(0, Math.min(totalPurchase, Number(input.downPayment) || 0)));
-    const balance = roundMoney(Math.max(0, totalPurchase - downPay));
-    const duration = clampInstallmentDuration(input.durationMonths);
-    const agrDate = (input.agreementDate || getTodayIsoDate()).slice(0, 10);
-    const firstDue = (input.firstDueDate || getDefaultFirstDueDate(agrDate)).slice(0, 10);
-    const calc = calculateInstallmentSchedule(balance, duration, firstDue);
-    const nowIso = new Date().toISOString();
-
-    const codeIndex = customers.length > 0
-      ? Math.max(1, customers.findIndex(c => c.id === cust.id) + 1)
-      : 1;
-    const resolvedCustomerCode =
-      cust.customerCode || `IC-${String(codeIndex).padStart(4, '0')}`;
-
-    const staffName =
-      currentEmployee?.name ||
-      user?.user_metadata?.full_name ||
-      user?.email?.split('@')[0] ||
-      'Admin';
-
-    const linkedSaleBranchId =
-      input.branchId ||
-      (input.saleId ? sales.find(s => s.id === input.saleId)?.branchId : undefined);
-    const resolvedAgreementBranchId = resolveConcreteBranchId(
-      linkedSaleBranchId || activeBranchId,
-      authorizedBranches.length > 0 ? authorizedBranches : branches
-    );
-
-    const draft: InstallmentAgreement = recomputeAgreementFromPayments(
-      {
-        id: `ins-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        businessId: biz,
-        branchId: resolvedAgreementBranchId,
-        agreementCode: generateAgreementCode(installmentAgreements.length),
-        customerId: cust.id,
-        customerCode: resolvedCustomerCode,
-        customerName: cust.name,
-        customerMobile: cust.mobile,
-        customerAddress: cust.address,
-        customerPhotoUrl: cust.photoUrl,
-        customerNidNumber: cust.nidNumber,
-        hasIdentityDocuments: Boolean(cust.nidNumber || cust.nidFrontUrl || cust.nidBackUrl),
-        saleId: input.saleId,
-        invoiceNumber: input.invoiceNumber,
-        items: input.items,
-        totalPurchaseAmount: totalPurchase,
-        downPayment: downPay,
-        installmentBalance: balance,
-        durationMonths: duration,
-        monthlyInstallment: calc.monthlyInstallment,
-        firstDueDate: firstDue,
-        agreementDate: agrDate,
-        totalPaidAmount: downPay,
-        installmentsPaid: 0,
-        remainingDue: balance,
-        overdueAmount: 0,
-        status: balance <= 0 ? 'paid' : downPay > 0 ? 'partial' : 'unpaid',
-        schedule: calc.schedule,
-        notes: input.notes,
-        createdBy: staffName,
-        createdAt: nowIso,
-        updatedAt: nowIso,
-      },
-      []
-    );
-
-    const saved = await installmentService.createAgreement(draft, biz);
-    setInstallmentAgreements(prev => [saved, ...prev.filter(a => a.id !== saved.id)]);
-    addAuditLog(
-      'INSTALLMENT_CREATED',
-      'installment_agreement',
-      saved.id,
-      `Installment ${saved.agreementCode} created for ${cust.name}: Purchase ৳${totalPurchase}, Down ৳${downPay}, Balance ৳${balance} (${duration}M)`
-    );
-    return saved;
-  };
-
-  const collectInstallmentPayment = async (input: {
-    agreementId: string;
-    paymentDate: string;
-    amount: number;
-    paymentMethod: PaymentMethod;
-    accountId: string;
-    receiptNumber?: string;
-    collectedBy?: string;
-    remarks?: string;
-    clientTxId?: string;
-  }): Promise<InstallmentPaymentRecord> => {
-    const biz = activeBusinessId || 'default';
-    const txId =
-      input.clientTxId?.trim() ||
-      `ins-pay-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-
-    const existingCached =
-      processedInstallmentTxIdsRef.current.get(txId) ||
-      installmentPayments.find(p => p.clientTxId === txId);
-    if (existingCached) return existingCached;
-
-    const targetAgr = installmentAgreements.find(a => a.id === input.agreementId);
-    if (!targetAgr) throw new Error('Installment agreement not found.');
-
-    const amount = roundMoney(Number(input.amount) || 0);
-    if (!Number.isFinite(amount) || amount <= 0) {
-      throw new Error('Payment amount must be greater than zero.');
-    }
-    if (amount > targetAgr.remainingDue + 0.01) {
-      throw new Error(`Payment amount cannot exceed remaining due (৳${targetAgr.remainingDue}).`);
-    }
-
-    const resolvedAccount = accounts.find(a => a.id === input.accountId) || accounts[0];
-    if (!resolvedAccount) {
-      throw new Error('Please create or select a deposit account first.');
-    }
-
-    const receiptNumber = input.receiptNumber?.trim() || generateInstallmentReceiptNumber();
-    const collectedBy =
-      input.collectedBy?.trim() ||
-      currentEmployee?.name ||
-      user?.user_metadata?.full_name ||
-      user?.email?.split('@')[0] ||
-      'Staff';
-    const paymentDate = (input.paymentDate || getTodayIsoDate()).slice(0, 10);
-
-    const res = await installmentService.collectPayment(
-      {
-        agreement: targetAgr,
-        paymentDate,
-        amount,
-        paymentMethod: input.paymentMethod,
-        accountId: resolvedAccount.id,
-        accountName: resolvedAccount.name,
-        receiptNumber,
-        collectedBy,
-        remarks: input.remarks?.trim(),
-        clientTxId: txId,
-      },
-      biz
-    );
-
-    if (res.usedCloudRpc) {
-      const [refreshedInst, custs, custTxs, accs, accTxs] = await Promise.all([
-        installmentService.fetchAll(biz),
-        customerService.fetchCustomers(biz),
-        customerService.fetchCustomerTransactions(biz).catch(() => customerTransactions),
-        financeService.fetchAccounts(biz),
-        financeService.fetchAccountTransactions(biz).catch(() => accountTransactions),
-      ]);
-      setInstallmentAgreements(refreshedInst.agreements);
-      setInstallmentPayments(refreshedInst.payments);
-      setCustomers(custs);
-      setCustomerTransactions(custTxs);
-      setAccounts(accs);
-      setAccountTransactions(accTxs);
-
-      const savedPay =
-        refreshedInst.payments.find(p => p.clientTxId === txId) ||
-        refreshedInst.payments.find(p => p.receiptNumber === receiptNumber) ||
-        refreshedInst.payments[0];
-      if (savedPay) {
-        processedInstallmentTxIdsRef.current.set(txId, savedPay);
-      }
-      addAuditLog(
-        'INSTALLMENT_PAYMENT_COLLECTED',
-        'installment_agreement',
-        targetAgr.id,
-        `Collected ৳${amount} (${receiptNumber}) for ${targetAgr.agreementCode} from ${targetAgr.customerName}`
-      );
-      return savedPay!;
-    }
-
-    // Offline or schema-fallback atomic local ledger update
-    const paymentRecord: InstallmentPaymentRecord = res.payment || {
-      id: `inspay-${Date.now()}`,
-      businessId: biz,
-      agreementId: targetAgr.id,
-      agreementCode: targetAgr.agreementCode,
-      customerId: targetAgr.customerId,
-      customerName: targetAgr.customerName,
-      paymentDate,
-      amount,
-      paymentMethod: input.paymentMethod,
-      accountId: resolvedAccount.id,
-      accountName: resolvedAccount.name,
-      receiptNumber,
-      collectedBy,
-      remarks: input.remarks?.trim(),
-      clientTxId: txId,
-      status: 'posted',
-      createdAt: new Date().toISOString(),
-    };
-
-    const nextPayments = [paymentRecord, ...installmentPayments];
-    const nextAgreements = installmentAgreements.map(a =>
-      a.id === targetAgr.id ? recomputeAgreementFromPayments(a, nextPayments) : a
-    );
-    setInstallmentPayments(nextPayments);
-    setInstallmentAgreements(nextAgreements);
-    installmentService.saveLocalSnapshot(biz, nextAgreements, nextPayments);
-
-    // Sync customer receivable & cash/bank account balance without double-counting sales/profit
-    const custTarget = customers.find(c => c.id === targetAgr.customerId);
-    if (isSupabaseConfigured && custTarget && custTarget.currentDue >= amount) {
-      await customerService
-        .collectDue(
-          custTarget.id,
-          amount,
-          input.paymentMethod,
-          resolvedAccount.id,
-          biz,
-          `Installment ${targetAgr.agreementCode} (${receiptNumber})${input.remarks ? `: ${input.remarks}` : ''}`
-        )
-        .then(async () => {
-          const [custs, custTxs, accs, accTxs] = await Promise.all([
-            customerService.fetchCustomers(biz),
-            customerService.fetchCustomerTransactions(biz).catch(() => customerTransactions),
-            financeService.fetchAccounts(biz),
-            financeService.fetchAccountTransactions(biz).catch(() => accountTransactions),
-          ]);
-          setCustomers(custs);
-          setCustomerTransactions(custTxs);
-          setAccounts(accs);
-          setAccountTransactions(accTxs);
-        })
-        .catch(() => {});
-    } else if (!isSupabaseConfigured) {
-      const now = new Date().toISOString();
-      if (custTarget) {
-        const nextDue = roundMoney(Math.max(0, custTarget.currentDue - amount));
-        setCustomers(prev =>
-          prev.map(c =>
-            c.id === custTarget.id
-              ? { ...c, currentDue: nextDue, totalPaid: roundMoney(c.totalPaid + amount) }
-              : c
-          )
-        );
-        setCustomerTransactions(prev => [
-          {
-            id: `ctx-ins-${Date.now()}`,
-            customerId: custTarget.id,
-            customerName: custTarget.name,
-            date: now,
-            type: 'due_collection',
-            amount,
-            balanceAfter: nextDue,
-            paymentMethod: input.paymentMethod,
-            referenceId: receiptNumber,
-            note: `Installment ${targetAgr.agreementCode}${input.remarks ? `: ${input.remarks}` : ''}`,
-          },
-          ...prev,
-        ]);
-      }
-      setAccounts(prev =>
-        prev.map(acc =>
-          acc.id === resolvedAccount.id
-            ? { ...acc, balance: roundMoney(acc.balance + amount) }
-            : acc
-        )
-      );
-      setAccountTransactions(prev => [
-        {
-          id: `atx-ins-${Date.now()}`,
-          accountId: resolvedAccount.id,
-          accountName: resolvedAccount.name,
-          date: now,
-          type: 'customer_payment',
-          amount,
-          balanceAfter: roundMoney(resolvedAccount.balance + amount),
-          referenceId: receiptNumber,
-          note: `Installment collected from ${targetAgr.customerName} (${targetAgr.agreementCode})`,
-        },
-        ...prev,
-      ]);
-    }
-
-    processedInstallmentTxIdsRef.current.set(txId, paymentRecord);
-    addAuditLog(
-      'INSTALLMENT_PAYMENT_COLLECTED',
-      'installment_agreement',
-      targetAgr.id,
-      `Collected ৳${amount} (${receiptNumber}) for ${targetAgr.agreementCode} from ${targetAgr.customerName}`
-    );
-    return paymentRecord;
-  };
-
-  const reverseInstallmentPayment = async (
-    paymentId: string,
-    reason: string
-  ): Promise<void> => {
-    const biz = activeBusinessId || 'default';
-    const payment = installmentPayments.find(p => p.id === paymentId);
-    if (!payment) throw new Error('Installment payment record not found.');
-    if (payment.status === 'reversed') return;
-
-    const reversedBy =
-      currentEmployee?.name ||
-      user?.user_metadata?.full_name ||
-      user?.email?.split('@')[0] ||
-      'Admin';
-    const cleanReason = reason.trim() || 'Installment payment correction / reversal';
-
-    const res = await installmentService.reversePayment(payment, reversedBy, cleanReason, biz);
-
-    if (res.usedCloudRpc) {
-      const [refreshedInst, custs, custTxs, accs, accTxs] = await Promise.all([
-        installmentService.fetchAll(biz),
-        customerService.fetchCustomers(biz),
-        customerService.fetchCustomerTransactions(biz).catch(() => customerTransactions),
-        financeService.fetchAccounts(biz),
-        financeService.fetchAccountTransactions(biz).catch(() => accountTransactions),
-      ]);
-      setInstallmentAgreements(refreshedInst.agreements);
-      setInstallmentPayments(refreshedInst.payments);
-      setCustomers(custs);
-      setCustomerTransactions(custTxs);
-      setAccounts(accs);
-      setAccountTransactions(accTxs);
-    } else {
-      const now = new Date().toISOString();
-      const nextPayments: InstallmentPaymentRecord[] = installmentPayments.map(p =>
-        p.id === payment.id
-          ? {
-              ...p,
-              status: 'reversed',
-              reversedAt: now,
-              reversedBy,
-              reversalReason: cleanReason,
-            }
-          : p
-      );
-      const nextAgreements = installmentAgreements.map(a =>
-        a.id === payment.agreementId ? recomputeAgreementFromPayments(a, nextPayments) : a
-      );
-      setInstallmentPayments(nextPayments);
-      setInstallmentAgreements(nextAgreements);
-      installmentService.saveLocalSnapshot(biz, nextAgreements, nextPayments);
-
-      if (!isSupabaseConfigured) {
-        const custTarget = customers.find(c => c.id === payment.customerId);
-        if (custTarget) {
-          const restoredDue = roundMoney(custTarget.currentDue + payment.amount);
-          setCustomers(prev =>
-            prev.map(c =>
-              c.id === custTarget.id
-                ? {
-                    ...c,
-                    currentDue: restoredDue,
-                    totalPaid: roundMoney(Math.max(0, c.totalPaid - payment.amount)),
-                  }
-                : c
-            )
-          );
-          setCustomerTransactions(prev => [
-            {
-              id: `ctx-rev-${Date.now()}`,
-              customerId: custTarget.id,
-              customerName: custTarget.name,
-              date: now,
-              type: 'sale_due',
-              amount: payment.amount,
-              balanceAfter: restoredDue,
-              paymentMethod: payment.paymentMethod,
-              referenceId: payment.receiptNumber,
-              note: `REVERSAL of ${payment.receiptNumber} (${payment.agreementCode}): ${cleanReason}`,
-            },
-            ...prev,
-          ]);
-        }
-        const accTarget = accounts.find(a => a.id === payment.accountId);
-        if (accTarget) {
-          const nextBal = roundMoney(accTarget.balance - payment.amount);
-          setAccounts(prev =>
-            prev.map(a => (a.id === accTarget.id ? { ...a, balance: nextBal } : a))
-          );
-          setAccountTransactions(prev => [
-            {
-              id: `atx-rev-${Date.now()}`,
-              accountId: accTarget.id,
-              accountName: accTarget.name,
-              date: now,
-              type: 'adjustment',
-              amount: -payment.amount,
-              balanceAfter: nextBal,
-              referenceId: payment.receiptNumber,
-              note: `REVERSAL of installment receipt ${payment.receiptNumber} (${payment.agreementCode})`,
-            },
-            ...prev,
-          ]);
-        }
-      }
-    }
-
-    addAuditLog(
-      'INSTALLMENT_PAYMENT_REVERSED',
-      'installment_agreement',
-      payment.agreementId,
-      `Reversed receipt ${payment.receiptNumber} (৳${payment.amount}) for ${payment.agreementCode}: ${cleanReason}`
-    );
   };
 
   // Suppliers (Database-first)
@@ -7691,14 +7110,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
       }
       setSales(prev => prev.filter(s => s.id !== saleId));
-      if (installmentAgreements.some(a => a.saleId === saleId && !a.isCancelled)) {
-        const now = new Date().toISOString();
-        const nextAgreements = installmentAgreements.map(a =>
-          a.saleId === saleId ? { ...a, isCancelled: true, remainingDue: 0, overdueAmount: 0, updatedAt: now } : a
-        );
-        setInstallmentAgreements(nextAgreements);
-        installmentService.saveLocalSnapshot(activeBusinessId || 'default', nextAgreements, installmentPayments);
-      }
     }
 
     logUserActivity(
@@ -8538,12 +7949,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       addCustomer,
       updateCustomer,
       collectCustomerDue,
-      installmentAgreements,
-      installmentPayments,
-      createInstallmentAgreement,
-      collectInstallmentPayment,
-      reverseInstallmentPayment,
-      reloadInstallments,
       suppliers,
       supplierTransactions,
       addSupplier,
@@ -8658,7 +8063,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       discardOfflineSale,
       clearSyncedOfflineSales,
       updateSaleDueDate,
-      updateInstallmentDueDate,
       setLanguage: setGlobalLanguage,
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -8694,8 +8098,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       stockTransfers,
       customers,
       customerTransactions,
-      installmentAgreements,
-      installmentPayments,
       suppliers,
       supplierTransactions,
       accounts,

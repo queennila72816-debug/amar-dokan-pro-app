@@ -272,7 +272,9 @@ export const salesService = {
       1000
     );
 
-    return (data || []).map((s: any) => ({
+    return (data || [])
+      .filter((s: any) => !s.is_deleted)
+      .map((s: any) => ({
       id: s.id,
       invoiceNumber: s.invoice_number,
       clientTxId: s.client_tx_id || undefined,

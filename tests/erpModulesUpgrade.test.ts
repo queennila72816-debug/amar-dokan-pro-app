@@ -20,7 +20,6 @@ import {
 } from '../src/utils/offlineSyncDb';
 import {
   Customer,
-  InstallmentAgreement,
   Product,
   Sale,
   SaleItem,
@@ -72,7 +71,7 @@ assert.equal(
   'Upcoming Due'
 );
 
-// 1.3 Unified Receivables: Zero double-counting of installment-linked sales
+// 1.3 Unified Receivables: Credit / Due Sales sorting, status & KPI summary
 const testCustomers: Customer[] = [
   {
     id: 'cust-1',
@@ -149,9 +148,9 @@ const testSales: Sale[] = [
     status: 'due',
     branchId: 'branch-1',
   },
-  // Installment-linked POS sale (MUST BE EXCLUDED from credit_sale list because installmentAgreements tracks it)
+  // Upcoming partially paid credit sale
   {
-    id: 'sale-inst-linked',
+    id: 'sale-upcoming',
     invoiceNumber: 'INV-1003',
     date: '2026-11-10',
     customerId: 'cust-1',
@@ -164,6 +163,7 @@ const testSales: Sale[] = [
     total: 10000,
     paid: 2000,
     due: 8000,
+    dueDate: '2026-12-10',
     paymentMethod: 'due',
     payments: [{ method: 'cash', amount: 2000 }],
     servedBy: 'Cashier 1',
@@ -194,66 +194,21 @@ const testSales: Sale[] = [
   },
 ];
 
-const testAgreements: InstallmentAgreement[] = [
-  {
-    id: 'agr-1',
-    agreementCode: 'INST-2026-001',
-    businessId: 'biz-1',
-    branchId: 'branch-1',
-    customerId: 'cust-1',
-    customerCode: 'C-001',
-    customerName: 'Rahim Hossain',
-    customerMobile: '01711111111',
-    saleId: 'sale-inst-linked',
-    invoiceNumber: 'INV-1003',
-    items: [],
-    totalPurchaseAmount: 10000,
-    downPayment: 2000,
-    installmentBalance: 8000,
-    durationMonths: 4,
-    monthlyInstallment: 2000,
-    firstDueDate: '2026-12-10',
-    nextDueDate: '2026-12-10',
-    lastPaymentDate: '2027-03-10',
-    totalPaidAmount: 2000,
-    installmentsPaid: 0,
-    remainingDue: 8000,
-    overdueAmount: 0,
-    schedule: [
-      {
-        installmentNumber: 1,
-        labelEn: '1st Installment',
-        labelBn: '১ম কিস্তি',
-        dueDate: '2026-12-10',
-        amount: 2000,
-        paidAmount: 0,
-        status: 'due',
-      },
-    ],
-    status: 'partial',
-    agreementDate: '2026-11-10',
-    createdAt: '2026-11-10T10:00:00Z',
-    updatedAt: '2026-11-10T10:00:00Z',
-  },
-];
-
 const unified = buildUnifiedDueReceivables({
   sales: testSales,
-  installmentAgreements: testAgreements,
   customers: testCustomers,
   todayIso,
 });
 
-// Verify zero double counting: 4 items total (sale-overdue, sale-today, sale-settled, agr-1) - sale-inst-linked is NOT duplicated!
+// Verify 4 credit sale receivable items
 assert.equal(unified.length, 4);
-assert.equal(unified.some(r => r.sourceType === 'credit_sale' && r.sourceId === 'sale-inst-linked'), false);
-assert.equal(unified.some(r => r.sourceType === 'installment' && r.linkedSaleId === 'sale-inst-linked'), true);
+assert.equal(unified.every(r => r.sourceType === 'credit_sale'), true);
 
 // Sorting: Overdue first -> Today Due -> Partially Paid / Upcoming -> Fully Paid
 assert.equal(unified[0].sourceId, 'sale-overdue');
 assert.equal(unified[0].overdueDays, 12);
 assert.equal(unified[1].sourceId, 'sale-today');
-assert.equal(unified[2].sourceId, 'agr-1');
+assert.equal(unified[2].sourceId, 'sale-upcoming');
 assert.equal(unified[2].status, 'Partially Paid');
 assert.equal(unified[3].sourceId, 'sale-settled');
 assert.equal(unified[3].status, 'Fully Paid');

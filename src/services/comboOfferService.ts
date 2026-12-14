@@ -1117,7 +1117,9 @@ export const comboOfferService = {
 
       if (error) throw error;
 
-      const mapped: ComboOfferUsage[] = (data || []).map((u: any) => ({
+      const mapped: ComboOfferUsage[] = (data || [])
+        .filter((u: any) => !u.is_reversed)
+        .map((u: any) => ({
         id: u.id,
         offerId: u.offer_id,
         offerName: u.combo_offers?.name || 'Combo Offer',

@@ -7,9 +7,7 @@ import { getShopLogo } from '../../utils/printEngine';
 import { InvoiceModal } from '../pos/InvoiceModal';
 import { supabase, isSupabaseConfigured } from '../../lib/supabase';
 import { isSalesmanOrCashierRole } from '../../utils/rbacDefaults';
-import {
-  computeSellerDashboardMetrics,
-} from '../../utils/dashboardMetrics';
+import { computeSellerDashboardMetrics } from '../../utils/dashboardMetrics';
 import { Module2DIcon } from '../icons/Protiva2DIcons';
 import {
   ShoppingCart,
@@ -35,7 +33,6 @@ interface SellerDashboardViewProps {
 export const SellerDashboardView: React.FC<SellerDashboardViewProps> = ({ onOpenPOS }) => {
   const {
     sales,
-    installmentAgreements,
     user,
     currentUserRole,
     currentEmployee,
@@ -72,7 +69,6 @@ export const SellerDashboardView: React.FC<SellerDashboardViewProps> = ({ onOpen
     () =>
       computeSellerDashboardMetrics({
         sales,
-        installmentAgreements,
         branches,
         activeBranchId,
         authorizedBranchIds,
@@ -84,7 +80,6 @@ export const SellerDashboardView: React.FC<SellerDashboardViewProps> = ({ onOpen
       }),
     [
       sales,
-      installmentAgreements,
       branches,
       activeBranchId,
       authorizedBranchIds,
@@ -104,14 +99,6 @@ export const SellerDashboardView: React.FC<SellerDashboardViewProps> = ({ onOpen
     methodBreakdown,
     recentTransactions,
   } = sellerSnapshot;
-
-  const agreementBySaleId = useMemo(() => {
-    const map = new Map<string, number>();
-    for (const agr of installmentAgreements) {
-      if (agr.saleId) map.set(agr.saleId, Math.max(0, agr.remainingDue || 0));
-    }
-    return map;
-  }, [installmentAgreements]);
 
   const biz = resolveBusinessProfile(settings, branchScope.activeBranch);
   const shopLogo = getShopLogo(settings);
@@ -196,7 +183,7 @@ export const SellerDashboardView: React.FC<SellerDashboardViewProps> = ({ onOpen
         </div>
       </div>
 
-      {(dataLoadErrors.sales || dataLoadErrors.installments) && (
+      {dataLoadErrors.sales && (
         <div
           role="alert"
           className="adp-card p-3.5 sm:p-4 bg-rose-50 dark:bg-rose-950/30 border border-rose-300 dark:border-rose-800/60 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
@@ -208,7 +195,7 @@ export const SellerDashboardView: React.FC<SellerDashboardViewProps> = ({ onOpen
                 {bi('Unable to sync live sales records', 'লাইভ বিক্রয় তথ্য সিঙ্ক করা যায়নি')}
               </div>
               <p className="text-rose-700 dark:text-rose-300 mt-0.5">
-                {dataLoadErrors.sales || dataLoadErrors.installments}
+                {dataLoadErrors.sales}
               </p>
             </div>
           </div>
@@ -356,7 +343,7 @@ export const SellerDashboardView: React.FC<SellerDashboardViewProps> = ({ onOpen
         {/* Mobile Card View */}
         <div className="md:hidden divide-y divide-[#E2E8F0] dark:divide-[#1F3158]">
           {recentTransactions.map(sale => {
-            const effectiveDue = agreementBySaleId.get(sale.id) ?? sale.due;
+            const effectiveDue = Math.max(0, Number(sale.due || 0));
             return (
             <div key={`mob-${sale.id}`} className="p-3.5 space-y-2 text-xs">
               <div className="flex items-start justify-between gap-2">
@@ -445,7 +432,7 @@ export const SellerDashboardView: React.FC<SellerDashboardViewProps> = ({ onOpen
             </thead>
             <tbody className="divide-y divide-[#E2E8F0] dark:divide-[#1F3158]">
               {recentTransactions.map(sale => {
-                const effectiveDue = agreementBySaleId.get(sale.id) ?? sale.due;
+                const effectiveDue = Math.max(0, Number(sale.due || 0));
                 return (
                 <tr key={sale.id} className="hover:bg-[#F8FAFC] dark:hover:bg-[#162344]/60 transition-colors">
                   <td className="px-4 py-3 font-mono font-bold text-[#172033] dark:text-white">

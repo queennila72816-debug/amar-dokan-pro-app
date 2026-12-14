@@ -5,8 +5,6 @@ import {
   Branch,
   Customer,
   Expense,
-  InstallmentAgreement,
-  InstallmentPaymentRecord,
   Product,
   Purchase,
   Sale,
@@ -14,7 +12,6 @@ import {
 import { computeDashboardDueSummary } from '../src/utils/dueManagementUtils';
 import {
   computeDashboardMetrics,
-  computeInstallmentDashboardStats,
   getLocalDateKey,
 } from '../src/utils/dashboardMetrics';
 import { FeedbackStore } from '../src/utils/feedbackStore';
@@ -63,84 +60,6 @@ function makeCreditSale(overrides: Partial<Sale> = {}): Sale {
   };
 }
 
-function makeAgreement(overrides: Partial<InstallmentAgreement> = {}): InstallmentAgreement {
-  return {
-    id: overrides.id || 'agr_1',
-    businessId: 'biz_1',
-    branchId: 'br_main',
-    agreementCode: overrides.agreementCode || 'INS-0001',
-    customerId: overrides.customerId || 'cust_1',
-    customerName: overrides.customerName || 'Rahim Mia',
-    customerMobile: '01700000000',
-    saleId: overrides.saleId,
-    items: [],
-    totalPurchaseAmount: 12000,
-    downPayment: 3000,
-    installmentBalance: 9000,
-    durationMonths: 3,
-    monthlyInstallment: 3000,
-    firstDueDate: '2026-11-20',
-    agreementDate: '2026-11-15',
-    totalPaidAmount: 6000,
-    installmentsPaid: 3000,
-    remainingDue: 6000,
-    overdueAmount: 3000,
-    status: 'partial',
-    schedule: [
-      {
-        installmentNumber: 1,
-        labelEn: '1st Installment',
-        labelBn: '১ম কিস্তি',
-        dueDate: '2026-11-20',
-        amount: 3000,
-        paidAmount: 3000,
-        status: 'paid',
-      },
-      {
-        installmentNumber: 2,
-        labelEn: '2nd Installment',
-        labelBn: '২য় কিস্তি',
-        dueDate: '2026-11-30',
-        amount: 3000,
-        paidAmount: 0,
-        status: 'overdue',
-      },
-      {
-        installmentNumber: 3,
-        labelEn: '3rd Installment',
-        labelBn: '৩য় কিস্তি',
-        dueDate: TODAY_ISO,
-        amount: 3000,
-        paidAmount: 500,
-        status: 'partial',
-      },
-    ],
-    createdAt: '2026-11-15T09:00:00.000Z',
-    updatedAt: '2026-11-15T09:00:00.000Z',
-    ...overrides,
-  };
-}
-
-function makePayment(overrides: Partial<InstallmentPaymentRecord> = {}): InstallmentPaymentRecord {
-  return {
-    id: overrides.id || 'pay_1',
-    businessId: 'biz_1',
-    agreementId: overrides.agreementId || 'agr_1',
-    agreementCode: 'INS-0001',
-    customerId: 'cust_1',
-    customerName: 'Rahim Mia',
-    paymentDate: TODAY_ISO,
-    amount: 2000,
-    paymentMethod: 'cash',
-    accountId: 'acc_cash',
-    receiptNumber: 'RCP-001',
-    collectedBy: 'Admin',
-    status: 'posted',
-    createdAt: `${TODAY_ISO}T11:00:00.000Z`,
-    ...overrides,
-  };
-}
-
 function makeProduct(overrides: Partial<Product> = {}): Product {
   return {
     id: overrides.id || 'prod_1',
@@ -161,7 +80,7 @@ function makeProduct(overrides: Partial<Product> = {}): Product {
 }
 
 function runTests() {
-  // 1. Dashboard Due Summary: accurate Today Due + Overdue + Upcoming without double-counting linked installment sales
+  // 1. Dashboard Due Summary: accurate Today Due + Overdue + Upcoming across credit sales
   {
     const customers = [makeCustomer('cust_1', 'Rahim Mia'), makeCustomer('cust_2', 'Karim Uddin')];
     const sales: Sale[] = [
@@ -181,97 +100,29 @@ function runTests() {
         due: 700,
         dueDate: TODAY_ISO,
       }),
-      // Installment-linked sale that MUST NOT be double-counted alongside agr_1
+      // Upcoming scheduled credit sale (due 2500)
       makeCreditSale({
-        id: 'sale_linked_agr',
+        id: 'sale_upcoming',
         invoiceNumber: 'INV-003',
         customerId: 'cust_1',
-        due: 6000,
-        dueDate: '2026-11-30',
+        due: 2500,
+        dueDate: '2026-12-10',
       }),
     ];
 
-    const agr1 = makeAgreement({
-      id: 'agr_1',
-      saleId: 'sale_linked_agr',
-      remainingDue: 5500, // 3000 unpaid on 2026-11-30 + (3000 - 500 = 2500) unpaid on TODAY_ISO
-    });
-
     const summary = computeDashboardDueSummary({
       sales,
-      installmentAgreements: [agr1],
       customers,
       todayIso: TODAY_ISO,
     });
 
-    // Credit sales: overdue 1000 + today 700 = 1700
-    // Installment schedule rows: overdue row 3000 + today partial row (3000 - 500 = 2500) = 5500
-    assert.equal(summary.totalReceivable, 7200, 'Must combine credit sales + active installment remaining without double-counting sale_linked_agr');
-    assert.equal(summary.totalOverdue, 4000, 'Overdue must equal 1000 (credit) + 3000 (overdue installment row)');
-    assert.equal(summary.todaysDue, 3200, 'Today Due must equal 700 (credit) + 2500 (today installment partial unpaid)');
-    assert.equal(summary.overdueInstallmentCount, 1);
-    assert.equal(summary.todayInstallmentCount, 1);
-    assert.equal(summary.overdueInstallmentsAmount, 3000);
-    assert.equal(summary.todaysInstallmentsDueAmount, 2500);
-  }
-
-  // 2. Installment Dashboard KPIs across Today / 7d / 30d / All Time ranges
-  {
-    const now = new Date('2026-12-03T12:00:00.000Z');
-    const agreements: InstallmentAgreement[] = [
-      makeAgreement({
-        id: 'agr_today',
-        agreementDate: '2026-12-03',
-        createdAt: '2026-12-03T08:00:00.000Z',
-        totalPurchaseAmount: 10000,
-        downPayment: 2500,
-        remainingDue: 7500,
-        status: 'partial',
-      }),
-      makeAgreement({
-        id: 'agr_5d_ago',
-        agreementDate: '2026-11-29',
-        createdAt: '2026-11-29T08:00:00.000Z',
-        totalPurchaseAmount: 20000,
-        downPayment: 5000,
-        remainingDue: 10000,
-        status: 'partial',
-      }),
-      makeAgreement({
-        id: 'agr_20d_ago',
-        agreementDate: '2026-11-15',
-        createdAt: '2026-11-15T08:00:00.000Z',
-        totalPurchaseAmount: 15000,
-        downPayment: 3000,
-        remainingDue: 0,
-        status: 'paid',
-      }),
-    ];
-
-    const payments: InstallmentPaymentRecord[] = [
-      makePayment({ id: 'p_today', agreementId: 'agr_today', paymentDate: '2026-12-03', amount: 1500, status: 'posted' }),
-      makePayment({ id: 'p_reversed', agreementId: 'agr_today', paymentDate: '2026-12-03', amount: 9999, status: 'reversed' }),
-      makePayment({ id: 'p_5d', agreementId: 'agr_5d_ago', paymentDate: '2026-11-29', amount: 5000, status: 'posted' }),
-    ];
-
-    const todayStats = computeInstallmentDashboardStats({ agreements, payments, range: 'today', now });
-    assert.equal(todayStats.installmentSalesTotal, 10000);
-    assert.equal(todayStats.installmentAgreementCount, 1);
-    assert.equal(todayStats.downPaymentsCollected, 2500);
-    assert.equal(todayStats.installmentPaymentsCollected, 1500, 'Reversed payment must be excluded');
-    assert.equal(todayStats.installmentCollectedTotal, 4000);
-    assert.equal(todayStats.remainingInstallmentBalance, 17500);
-    assert.equal(todayStats.activeAgreementsCount, 2);
-
-    const weekStats = computeInstallmentDashboardStats({ agreements, payments, range: '7d', now });
-    assert.equal(weekStats.installmentSalesTotal, 30000);
-    assert.equal(weekStats.installmentAgreementCount, 2);
-    assert.equal(weekStats.installmentCollectedTotal, 2500 + 5000 + 1500 + 5000);
-
-    const allStats = computeInstallmentDashboardStats({ agreements, payments, range: 'all', now });
-    assert.equal(allStats.installmentSalesTotal, 45000);
-    assert.equal(allStats.installmentAgreementCount, 3);
-    assert.equal(allStats.remainingInstallmentBalance, 17500);
+    assert.equal(summary.totalReceivable, 4200, 'Must total overdue + today + upcoming credit sales');
+    assert.equal(summary.totalOverdue, 1000);
+    assert.equal(summary.todaysDue, 700);
+    assert.equal(summary.upcomingDue, 2500);
+    assert.equal(summary.overdueCount, 1);
+    assert.equal(summary.todayCount, 1);
+    assert.equal(summary.upcomingCount, 1);
   }
 
   // 3. FeedbackStore duplicate cooldown suppression & auto-dismiss durations
@@ -414,8 +265,9 @@ function runTests() {
       makeCreditSale({ id: 'sale_main_1', branchId: 'br_main', total: 5000, paid: 5000, due: 0, date: localIsoToday, status: 'paid' }),
       makeCreditSale({ id: 'sale_legacy_unassigned', branchId: undefined, total: 2000, paid: 2000, due: 0, date: localIsoToday, status: 'paid' }),
       makeCreditSale({ id: 'sale_b2_1', branchId: 'br_2', total: 3500, paid: 3500, due: 0, date: localIsoToday, status: 'paid' }),
-      makeCreditSale({ id: 'sale_voided_inst', branchId: 'br_main', total: 9000, paid: 1000, due: 8000, date: localIsoToday, status: 'voided' }),
-      makeCreditSale({ id: 'sale_returned_inst', branchId: 'br_2', total: 4000, paid: 1000, due: 3000, date: localIsoToday, status: 'returned' }),
+      makeCreditSale({ id: 'sale_voided_due', branchId: 'br_main', total: 9000, paid: 1000, due: 8000, date: localIsoToday, status: 'voided' }),
+      makeCreditSale({ id: 'sale_returned_due', branchId: 'br_2', total: 4000, paid: 1000, due: 3000, date: localIsoToday, status: 'returned' }),
+      makeCreditSale({ id: 'sale_main_credit', branchId: 'br_main', total: 4000, paid: 1000, due: 3000, date: localIsoToday, status: 'partial', dueDate: '2026-12-03' }),
     ];
 
     const branchPurchases: Purchase[] = [
@@ -514,7 +366,7 @@ function runTests() {
       now: localLate,
     });
 
-    assert.equal(mainMetrics.salesTotal, 7000, 'Main branch sales must include br_main + unassigned legacy sales, excluding br_2 and voided/returned');
+    assert.equal(mainMetrics.salesTotal, 11000, 'Main branch sales must include br_main + unassigned legacy sales, excluding br_2 and voided/returned');
     assert.equal(mainMetrics.purchasesTotal, 2500);
     assert.equal(mainMetrics.expensesTotal, 500, 'Main branch expenses must include br_main + unassigned legacy expenses');
     assert.equal(mainMetrics.totalStockValue, 10 * 100 + 5 * 200, 'Main branch stock must include shared unassigned + br_main only');
@@ -539,98 +391,13 @@ function runTests() {
     assert.equal(b2Metrics.totalStockValue, 10 * 100 + 4 * 50, 'Branch 2 stock must include shared unassigned + br_2 only');
     assert.equal(b2Metrics.branchPerformance.length, 2, 'Branch comparison must retain all branches');
 
-    const branchAgreements: InstallmentAgreement[] = [
-      makeAgreement({
-        id: 'agr_m_today',
-        branchId: 'br_main',
-        agreementDate: '2026-12-03',
-        totalPurchaseAmount: 10000,
-        downPayment: 2000,
-        remainingDue: 7000,
-        status: 'partial',
-      }),
-      makeAgreement({
-        id: 'agr_m_voided',
-        branchId: 'br_main',
-        saleId: 'sale_voided_inst',
-        agreementDate: '2026-12-03',
-        totalPurchaseAmount: 9000,
-        downPayment: 1000,
-        remainingDue: 8000,
-        status: 'partial',
-      }),
-      makeAgreement({
-        id: 'agr_b2_today',
-        branchId: 'br_2',
-        agreementDate: '2026-12-03',
-        totalPurchaseAmount: 6000,
-        downPayment: 1500,
-        remainingDue: 4000,
-        status: 'partial',
-      }),
-      makeAgreement({
-        id: 'agr_b2_returned',
-        branchId: 'br_2',
-        saleId: 'sale_returned_inst',
-        agreementDate: '2026-12-03',
-        totalPurchaseAmount: 4000,
-        downPayment: 1000,
-        remainingDue: 3000,
-        status: 'partial',
-      }),
-    ];
-
-    const branchPayments: InstallmentPaymentRecord[] = [
-      makePayment({ id: 'pm_1', agreementId: 'agr_m_today', paymentDate: '2026-12-03', amount: 1000, status: 'posted' }),
-      makePayment({ id: 'pm_voided', agreementId: 'agr_m_voided', paymentDate: '2026-12-03', amount: 500, status: 'posted' }),
-      makePayment({ id: 'pb2_1', agreementId: 'agr_b2_today', paymentDate: '2026-12-03', amount: 500, status: 'posted' }),
-    ];
-
-    const instMainEarly = computeInstallmentDashboardStats({
-      agreements: branchAgreements,
-      payments: branchPayments,
-      sales: branchSales,
-      branchId: 'br_main',
-      mainBranchId: 'br_main',
-      range: 'today',
-      now: localEarly,
-    });
-    const instMainLate = computeInstallmentDashboardStats({
-      agreements: branchAgreements,
-      payments: branchPayments,
-      sales: branchSales,
-      branchId: 'br_main',
-      mainBranchId: 'br_main',
-      range: 'today',
-      now: localLate,
-    });
-
-    assert.deepEqual(instMainEarly, instMainLate, 'Installment KPIs must remain identical from 00:30 to 23:30 local time');
-    assert.equal(instMainEarly.installmentSalesTotal, 10000);
-    assert.equal(instMainEarly.installmentCollectedTotal, 3000, 'Must include downPayment (2000) + posted payment (1000), excluding voided sale agreement');
-    assert.equal(instMainEarly.remainingInstallmentBalance, 7000);
-
-    const instB2 = computeInstallmentDashboardStats({
-      agreements: branchAgreements,
-      payments: branchPayments,
-      sales: branchSales,
-      branchId: 'br_2',
-      mainBranchId: 'br_main',
-      range: 'today',
-      now: localLate,
-    });
-    assert.equal(instB2.installmentSalesTotal, 6000);
-    assert.equal(instB2.installmentCollectedTotal, 2000);
-    assert.equal(instB2.remainingInstallmentBalance, 4000);
-
     const dueSummaryMain = computeDashboardDueSummary({
       sales: branchSales.filter(s => !s.branchId || s.branchId === 'br_main'),
-      installmentAgreements: branchAgreements.filter(a => a.branchId === 'br_main'),
       customers: [],
       todayIso: '2026-12-03',
     });
-    assert.equal(dueSummaryMain.todayCount, 1, 'Voided sale installment agreement must be excluded from due summary');
-    assert.equal(dueSummaryMain.totalReceivable, 7000, 'Receivable total must exclude voided sale installment agreement');
+    assert.equal(dueSummaryMain.todayCount, 1, 'Voided sale due must be excluded from due summary');
+    assert.equal(dueSummaryMain.totalReceivable, 3000, 'Receivable total must exclude voided sale due');
   }
 
   console.log('All System Optimization & UI/UX Upgrade tests passed!');

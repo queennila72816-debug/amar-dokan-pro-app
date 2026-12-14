@@ -55,17 +55,6 @@ export const MODULE_THEMES: Record<string, ModuleThemeConfig> = {
     headerAccentText: 'text-[#10B981]',
     pillBg: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300',
   },
-  installments: {
-    id: 'installments',
-    label: 'Installment Sales',
-    hex: '#3B82F6',
-    sidebarActiveBg: 'bg-[#243B70] text-white',
-    sidebarActiveBorder: 'border-blue-400/55',
-    sidebarIconColor: 'text-sky-300',
-    sidebarBadgeBg: 'bg-[#FF9D32] text-[#101B3F]',
-    headerAccentText: 'text-blue-600',
-    pillBg: 'bg-blue-500/15 text-blue-700 dark:text-sky-300',
-  },
   returns: {
     id: 'returns',
     label: 'Exchange & Returns',

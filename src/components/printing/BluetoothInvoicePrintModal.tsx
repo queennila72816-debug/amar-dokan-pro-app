@@ -2,7 +2,6 @@ import React, { useState } from 'react';
 import {
   BluetoothCharacterEncoding,
   BluetoothPaperWidthMm,
-  InstallmentAgreement,
   Sale,
 } from '../../types';
 import { useBluetoothPrinter } from '../../hooks/useBluetoothPrinter';
@@ -23,14 +22,12 @@ import {
 interface BluetoothInvoicePrintModalProps {
   isOpen: boolean;
   sale: Sale;
-  installmentAgreement?: InstallmentAgreement | null;
   onClose: () => void;
 }
 
 export const BluetoothInvoicePrintModal: React.FC<BluetoothInvoicePrintModalProps> = ({
   isOpen,
   sale,
-  installmentAgreement,
   onClose,
 }) => {
   const { bi, formatMoney, formatNum } = useTranslation();
@@ -108,7 +105,6 @@ export const BluetoothInvoicePrintModal: React.FC<BluetoothInvoicePrintModalProp
         copies,
         includeLogo,
         includeInvoiceBarcode: includeBarcode,
-        installmentAgreement,
         confirmDuplicateRetry: duplicateConfirmed,
       });
       setDuplicateConfirmed(false);

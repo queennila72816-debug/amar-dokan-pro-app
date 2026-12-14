@@ -4,8 +4,6 @@ import {
   Branch,
   Customer,
   Expense,
-  InstallmentAgreement,
-  InstallmentPaymentRecord,
   Product,
   Purchase,
   Sale,
@@ -19,10 +17,7 @@ import {
   shiftDhakaIsoDate,
   toDhakaDateKey,
 } from './clockUtils';
-import {
-  computeDashboardDueSummary,
-  computeInstallmentScheduledReceivableBreakdown,
-} from './dueManagementUtils';
+import { computeDashboardDueSummary } from './dueManagementUtils';
 
 export type DashboardTimeRange = 'today' | '7d' | '30d' | 'all';
 export type SalesHistoryDateRange =
@@ -35,24 +30,6 @@ export type SalesHistoryDateRange =
   | 'month'
   | 'this_month'
   | 'year';
-
-export interface InstallmentDashboardStats {
-  installmentSalesTotal: number;
-  installmentAgreementCount: number;
-  installmentCollectedTotal: number;
-  downPaymentsCollected: number;
-  installmentPaymentsCollected: number;
-  remainingInstallmentBalance: number;
-  activeAgreementsCount: number;
-  scheduledReceivableTotal: number;
-  overdueScheduledReceivable: number;
-  todayDueScheduledReceivable: number;
-  futureScheduledReceivable: number;
-  overdueInstallmentCount: number;
-  todayInstallmentCount: number;
-  futureInstallmentCount: number;
-  overdueAgreementCount: number;
-}
 
 export interface SalesBreakdownMetrics {
   todaySalesTotal: number;
@@ -74,8 +51,6 @@ export interface SalesBreakdownMetrics {
   bankTotal: number;
   mixedSalesTotal: number;
   mixedSalesCount: number;
-  installmentSalesTotal: number;
-  installmentSalesCount: number;
 }
 
 export interface DailyAnalyticsPoint {
@@ -123,7 +98,6 @@ export interface BranchAlertCounts {
   lowStockCount: number;
   lossMakingCount: number;
   dueCustomersCount: number;
-  overdueInstallmentCount: number;
 }
 
 const round2 = (n: number): number => Math.round((Number(n) || 0) * 100) / 100;
@@ -147,8 +121,8 @@ export function resolveMainBranchId(branches: Branch[]): string | undefined {
 }
 
 /**
- * Resolves a concrete branch ID when persisting new operational records (sales, purchases,
- * installment agreements). Never returns `'all'`.
+ * Resolves a concrete branch ID when persisting new operational records (sales, purchases).
+ * Never returns `'all'`.
  */
 export function resolveConcreteBranchId(
   preferredBranchId: string | undefined,
@@ -227,6 +201,7 @@ export function matchesBranchFilter(
   }
   return true;
 }
+
 
 export function isWithinRange(dateStr: string, range: DashboardTimeRange, now = new Date()): boolean {
   if (range === 'all') return true;
@@ -437,8 +412,6 @@ function computeBranchScopedCustomerAndSupplierDues(params: {
   suppliers: Supplier[];
   validSales: Sale[];
   purchases: Purchase[];
-  validAgreements: InstallmentAgreement[];
-  agreementBySaleId: Map<string, InstallmentAgreement>;
   effectiveBranchId?: string;
   mainBranchId?: string;
   authorizedSet?: Set<string>;
@@ -448,8 +421,6 @@ function computeBranchScopedCustomerAndSupplierDues(params: {
     suppliers,
     validSales,
     purchases,
-    validAgreements,
-    agreementBySaleId,
     effectiveBranchId,
     mainBranchId,
     authorizedSet,
@@ -462,22 +433,12 @@ function computeBranchScopedCustomerAndSupplierDues(params: {
   const scopedCustTracked = new Map<string, number>();
 
   for (const s of validSales) {
-    if (!s.customerId || agreementBySaleId.has(s.id)) continue;
+    if (!s.customerId) continue;
     const dueAmt = Math.max(0, Number(s.due || 0));
     if (dueAmt <= 0.009) continue;
     allCustTracked.set(s.customerId, (allCustTracked.get(s.customerId) || 0) + dueAmt);
     if (matchesBranchFilter(s.branchId, effectiveBranchId, mainBranchId, branchFilterOpts)) {
       scopedCustTracked.set(s.customerId, (scopedCustTracked.get(s.customerId) || 0) + dueAmt);
-    }
-  }
-
-  for (const agr of validAgreements) {
-    if (!agr.customerId || agr.status === 'paid') continue;
-    const rem = Math.max(0, Number(agr.remainingDue || 0));
-    if (rem <= 0.009) continue;
-    allCustTracked.set(agr.customerId, (allCustTracked.get(agr.customerId) || 0) + rem);
-    if (matchesBranchFilter(agr.branchId, effectiveBranchId, mainBranchId, branchFilterOpts)) {
-      scopedCustTracked.set(agr.customerId, (scopedCustTracked.get(agr.customerId) || 0) + rem);
     }
   }
 
@@ -563,7 +524,6 @@ export function computeDashboardMetrics(params: {
   accounts: Account[];
   branches: Branch[];
   saleReturns?: SaleReturn[];
-  installmentAgreements?: InstallmentAgreement[];
   authorizedBranchIds?: string[];
   branchId?: string;
   range: DashboardTimeRange;
@@ -580,7 +540,6 @@ export function computeDashboardMetrics(params: {
     accounts,
     branches,
     saleReturns = [],
-    installmentAgreements = [],
     authorizedBranchIds,
     branchId,
     range,
@@ -595,24 +554,9 @@ export function computeDashboardMetrics(params: {
 
   const returnIndex = buildSaleReturnIndex(saleReturns);
 
-  const invalidSaleIds = new Set<string>();
-  const validBusinessSales: Sale[] = [];
-  for (const s of sales) {
-    if (s.status === 'voided' || s.status === 'returned') {
-      invalidSaleIds.add(s.id);
-    } else {
-      validBusinessSales.push(s);
-    }
-  }
-
-  const validBusinessAgreements: InstallmentAgreement[] = [];
-  const agreementBySaleId = new Map<string, InstallmentAgreement>();
-  for (const agr of installmentAgreements) {
-    if (agr.isCancelled) continue;
-    if (agr.saleId && invalidSaleIds.has(agr.saleId)) continue;
-    validBusinessAgreements.push(agr);
-    if (agr.saleId) agreementBySaleId.set(agr.saleId, agr);
-  }
+  const validBusinessSales = sales.filter(
+    s => s.status !== 'voided' && s.status !== 'returned'
+  );
 
   const branchSales = sales.filter(s =>
     matchesBranchFilter(s.branchId, effectiveBranchId, mainBranchId, branchOpts)
@@ -664,8 +608,6 @@ export function computeDashboardMetrics(params: {
       suppliers,
       validSales: validBusinessSales,
       purchases,
-      validAgreements: validBusinessAgreements,
-      agreementBySaleId,
       effectiveBranchId,
       mainBranchId,
       authorizedSet,
@@ -756,7 +698,7 @@ export function computeDashboardMetrics(params: {
     .sort((a, b) => b.revenue - a.revenue || b.quantitySold - a.quantitySold)
     .slice(0, 6);
 
-  // Branch performance computed across authorized branches (with installment-reconciled dues)
+  // Branch performance computed across authorized branches
   const comparisonBranches = authorizedSet
     ? branches.filter(b => authorizedSet.has(b.id))
     : branches;
@@ -768,17 +710,7 @@ export function computeDashboardMetrics(params: {
       const bPurchases = purchases.filter(p =>
         matchesBranchFilter(p.branchId, b.id, mainBranchId)
       );
-      const bAgreements = validBusinessAgreements.filter(agr =>
-        matchesBranchFilter(agr.branchId, b.id, mainBranchId)
-      );
-      const creditDueTotal = bSales.reduce((sum, s) => {
-        if (agreementBySaleId.has(s.id)) return sum;
-        return sum + Math.max(0, s.due || 0);
-      }, 0);
-      const installmentDueTotal = bAgreements.reduce(
-        (sum, agr) => (agr.status === 'paid' ? sum : sum + Math.max(0, agr.remainingDue || 0)),
-        0
-      );
+      const creditDueTotal = bSales.reduce((sum, s) => sum + Math.max(0, s.due || 0), 0);
 
       return {
         branchId: b.id,
@@ -793,7 +725,7 @@ export function computeDashboardMetrics(params: {
           )
         ),
         purchaseTotal: round2(bPurchases.reduce((sum, p) => sum + (p.total || 0), 0)),
-        dueTotal: round2(creditDueTotal + installmentDueTotal),
+        dueTotal: round2(creditDueTotal),
       };
     })
     .sort((a, b) => b.salesTotal - a.salesTotal);
@@ -835,140 +767,13 @@ export function computeDashboardMetrics(params: {
   };
 }
 
-export function computeInstallmentDashboardStats(params: {
-  agreements: InstallmentAgreement[];
-  payments: InstallmentPaymentRecord[];
-  sales?: Sale[];
-  branchId?: string;
-  mainBranchId?: string;
-  authorizedBranchIds?: string[];
-  range: DashboardTimeRange;
-  now?: Date;
-}): InstallmentDashboardStats {
-  const {
-    agreements,
-    payments,
-    sales,
-    branchId,
-    mainBranchId,
-    authorizedBranchIds,
-    range,
-    now = new Date(),
-  } = params;
-
-  const authorizedSet = toBranchSet(authorizedBranchIds);
-  const effectiveBranchId = branchId && branchId !== 'all' ? branchId : undefined;
-  const invalidSaleIds = new Set(
-    (sales || [])
-      .filter(s => s.status === 'voided' || s.status === 'returned')
-      .map(s => s.id)
-  );
-
-  // Deduplicate agreements by id and exclude cancelled or voided/returned sale agreements
-  const seenAgreementIds = new Set<string>();
-  const validAgreementsList: InstallmentAgreement[] = [];
-  for (const agr of agreements) {
-    if (!agr) continue;
-    if (agr.id) {
-      if (seenAgreementIds.has(agr.id)) continue;
-      seenAgreementIds.add(agr.id);
-    }
-    if (agr.isCancelled) continue;
-    if (agr.saleId && invalidSaleIds.has(agr.saleId)) continue;
-    validAgreementsList.push(agr);
-  }
-
-  const branchAgreements = validAgreementsList.filter(agr =>
-    matchesBranchFilter(agr.branchId, effectiveBranchId, mainBranchId, {
-      authorizedBranchIds: authorizedSet,
-    })
-  );
-  const validBranchAgreementIds = new Set(branchAgreements.map(a => a.id));
-
-  const matchesRange = createRangeMatcher(range, now);
-  const scopedAgreements = branchAgreements.filter(agr =>
-    matchesRange(agr.agreementDate || agr.createdAt)
-  );
-
-  // Deduplicate posted payments by id and clientTxId, strictly scoped to valid branch agreements
-  const seenPaymentIds = new Set<string>();
-  const seenPaymentClientTxIds = new Set<string>();
-  const postedPayments = payments.filter(p => {
-    if (!p || p.status === 'reversed') return false;
-    if (!validBranchAgreementIds.has(p.agreementId)) return false;
-    if (p.id) {
-      if (seenPaymentIds.has(p.id)) return false;
-      seenPaymentIds.add(p.id);
-    }
-    const txId = String(p.clientTxId || '').trim();
-    if (txId) {
-      if (seenPaymentClientTxIds.has(txId)) return false;
-      seenPaymentClientTxIds.add(txId);
-    }
-    return true;
-  });
-
-  const scopedPayments = postedPayments.filter(p =>
-    matchesRange(p.paymentDate || p.createdAt)
-  );
-
-  const installmentSalesTotal = scopedAgreements.reduce(
-    (sum, agr) => sum + Math.max(0, Number(agr.totalPurchaseAmount || 0)),
-    0
-  );
-  const downPaymentsCollected = scopedAgreements.reduce(
-    (sum, agr) => sum + Math.max(0, Number(agr.downPayment || 0)),
-    0
-  );
-  const installmentPaymentsCollected = scopedPayments.reduce(
-    (sum, p) => sum + Math.max(0, Number(p.amount || 0)),
-    0
-  );
-  const installmentCollectedTotal = downPaymentsCollected + installmentPaymentsCollected;
-
-  // Remaining installment balance across active installment plans in the active branch scope
-  const activeAgreements = branchAgreements.filter(
-    agr => agr.status !== 'paid' && Number(agr.remainingDue || 0) > 0.009
-  );
-  const remainingInstallmentBalance = activeAgreements.reduce(
-    (sum, agr) => sum + Math.max(0, Number(agr.remainingDue || 0)),
-    0
-  );
-
-  const scheduledBreakdown = computeInstallmentScheduledReceivableBreakdown({
-    installmentAgreements: branchAgreements,
-    sales,
-    todayIso: getDhakaIsoDate(now),
-  });
-
-  return {
-    installmentSalesTotal: round2(installmentSalesTotal),
-    installmentAgreementCount: scopedAgreements.length,
-    installmentCollectedTotal: round2(installmentCollectedTotal),
-    downPaymentsCollected: round2(downPaymentsCollected),
-    installmentPaymentsCollected: round2(installmentPaymentsCollected),
-    remainingInstallmentBalance: round2(remainingInstallmentBalance),
-    activeAgreementsCount: activeAgreements.length,
-    scheduledReceivableTotal: scheduledBreakdown.scheduledReceivableTotal,
-    overdueScheduledReceivable: scheduledBreakdown.overdueScheduledReceivable,
-    todayDueScheduledReceivable: scheduledBreakdown.todayDueScheduledReceivable,
-    futureScheduledReceivable: scheduledBreakdown.futureScheduledReceivable,
-    overdueInstallmentCount: scheduledBreakdown.overdueInstallmentCount,
-    todayInstallmentCount: scheduledBreakdown.todayInstallmentCount,
-    futureInstallmentCount: scheduledBreakdown.futureInstallmentCount,
-    overdueAgreementCount: scheduledBreakdown.overdueAgreementCount,
-  };
-}
-
 /**
  * Single Source of Truth for Sales Accounting & Payment Breakdown across Dashboard & Sales History.
  * Excludes voided/returned invoices from active net sales, accurately accounts for partial refunds
- * & discounts, reconciles installment-linked dues without double-counting collections, and tracks
- * all payment methods (including mixed split payments) using Asia/Dhaka date boundaries.
+ * & discounts, and tracks all payment methods (including mixed split payments) using Asia/Dhaka date boundaries.
  */
 export function computeSalesBreakdownMetrics(params: {
   sales: Sale[];
-  installmentAgreements?: InstallmentAgreement[];
   branches: Branch[];
   activeBranchId?: string;
   authorizedBranchIds?: string[];
@@ -986,7 +791,6 @@ export function computeSalesBreakdownMetrics(params: {
 }): SalesBreakdownMetrics {
   const {
     sales,
-    installmentAgreements = [],
     branches,
     activeBranchId,
     authorizedBranchIds,
@@ -998,35 +802,6 @@ export function computeSalesBreakdownMetrics(params: {
   const branchScope = resolveBranchScope({ branches, activeBranchId, authorizedBranchIds });
   const authorizedSet = toBranchSet(branchScope.authorizedBranchIds);
   const branchOpts = { authorizedBranchIds: authorizedSet };
-
-  const invalidSaleIds = new Set(
-    sales.filter(s => s.status === 'voided' || s.status === 'returned').map(s => s.id)
-  );
-  const agreementBySaleId = new Map<string, InstallmentAgreement>();
-  const seenAgreementIds = new Set<string>();
-  const validBranchAgreements: InstallmentAgreement[] = [];
-
-  for (const agr of installmentAgreements) {
-    if (!agr) continue;
-    if (agr.id) {
-      if (seenAgreementIds.has(agr.id)) continue;
-      seenAgreementIds.add(agr.id);
-    }
-    if (agr.isCancelled) continue;
-    if (agr.saleId && invalidSaleIds.has(agr.saleId)) continue;
-    if (
-      !matchesBranchFilter(
-        agr.branchId,
-        branchScope.effectiveBranchId,
-        branchScope.mainBranchId,
-        branchOpts
-      )
-    ) {
-      continue;
-    }
-    validBranchAgreements.push(agr);
-    if (agr.saleId) agreementBySaleId.set(agr.saleId, agr);
-  }
 
   const matchesSeller = (s: Sale): boolean => {
     if (!sellerScope) return true;
@@ -1128,10 +903,7 @@ export function computeSalesBreakdownMetrics(params: {
     returnsAndRefundsTotal += partialRefund;
     totalSalesNet += netSale;
 
-    const linkedAgr = agreementBySaleId.get(s.id);
-    const effectiveDue = linkedAgr
-      ? Math.max(0, Number(linkedAgr.remainingDue || 0))
-      : Math.max(0, Number(s.due || 0));
+    const effectiveDue = Math.max(0, Number(s.due || 0));
     const rawPaid = Math.max(0, Number(s.paid || 0));
     const effectivePaid = Math.max(0, Math.min(rawPaid, netSale));
 
@@ -1168,21 +940,6 @@ export function computeSalesBreakdownMetrics(params: {
     }
   }
 
-  // Installment Sales in the same branch & date scope (respecting seller scope if filtered)
-  const branchSellerSaleIds = new Set(branchAndSellerSales.map(s => s.id));
-  const scopedInstallments = validBranchAgreements.filter(agr => {
-    if (!matchesSelectedRange(agr.agreementDate || agr.createdAt)) return false;
-    if (sellerScope?.isRestrictedSeller || (sellerScope?.sellerFilter && sellerScope.sellerFilter !== 'all')) {
-      return Boolean(agr.saleId && branchSellerSaleIds.has(agr.saleId));
-    }
-    return true;
-  });
-
-  const installmentSalesTotal = scopedInstallments.reduce(
-    (sum, agr) => sum + Math.max(0, Number(agr.totalPurchaseAmount || 0)),
-    0
-  );
-
   return {
     todaySalesTotal: round2(todaySalesTotal),
     todaySalesCount,
@@ -1203,8 +960,6 @@ export function computeSalesBreakdownMetrics(params: {
     bankTotal: round2(bankTotal),
     mixedSalesTotal: round2(mixedSalesTotal),
     mixedSalesCount,
-    installmentSalesTotal: round2(installmentSalesTotal),
-    installmentSalesCount: scopedInstallments.length,
   };
 }
 
@@ -1222,8 +977,6 @@ export function computeUnifiedDashboardSnapshot(params: {
   accountTransactions?: AccountTransaction[];
   branches: Branch[];
   saleReturns?: SaleReturn[];
-  installmentAgreements: InstallmentAgreement[];
-  installmentPayments: InstallmentPaymentRecord[];
   activeBranchId?: string;
   authorizedBranchIds?: string[];
   range: DashboardTimeRange;
@@ -1241,8 +994,6 @@ export function computeUnifiedDashboardSnapshot(params: {
     accountTransactions = [],
     branches,
     saleReturns = [],
-    installmentAgreements,
-    installmentPayments,
     activeBranchId,
     authorizedBranchIds,
     range,
@@ -1274,32 +1025,6 @@ export function computeUnifiedDashboardSnapshot(params: {
     matchesBranchFilter(tx.branchId, branchScope.effectiveBranchId, branchScope.mainBranchId, branchOpts)
   );
 
-  const invalidSaleIds = new Set(
-    sales.filter(s => s.status === 'voided' || s.status === 'returned').map(s => s.id)
-  );
-  const allValidInstallmentSaleIds = new Set<string>();
-  const seenAgreementIds = new Set<string>();
-  const branchInstallmentAgreements = installmentAgreements.filter(agr => {
-    if (!agr) return false;
-    if (agr.id) {
-      if (seenAgreementIds.has(agr.id)) return false;
-      seenAgreementIds.add(agr.id);
-    }
-    if (agr.isCancelled) return false;
-    if (agr.saleId && invalidSaleIds.has(agr.saleId)) return false;
-    if (agr.saleId) allValidInstallmentSaleIds.add(agr.saleId);
-    return matchesBranchFilter(
-      agr.branchId,
-      branchScope.effectiveBranchId,
-      branchScope.mainBranchId,
-      branchOpts
-    );
-  });
-  const agreementBySaleId = new Map<string, InstallmentAgreement>();
-  for (const agr of branchInstallmentAgreements) {
-    if (agr.saleId) agreementBySaleId.set(agr.saleId, agr);
-  }
-
   const metrics = computeDashboardMetrics({
     sales,
     purchases,
@@ -1310,7 +1035,6 @@ export function computeUnifiedDashboardSnapshot(params: {
     accounts,
     branches,
     saleReturns,
-    installmentAgreements,
     authorizedBranchIds: branchScope.authorizedBranchIds,
     branchId: branchScope.isAllBranches ? 'all' : branchScope.effectiveBranchId,
     range,
@@ -1320,7 +1044,6 @@ export function computeUnifiedDashboardSnapshot(params: {
 
   const salesBreakdown = computeSalesBreakdownMetrics({
     sales,
-    installmentAgreements,
     branches,
     activeBranchId: branchScope.isAllBranches ? 'all' : branchScope.effectiveBranchId,
     authorizedBranchIds: branchScope.authorizedBranchIds,
@@ -1330,21 +1053,8 @@ export function computeUnifiedDashboardSnapshot(params: {
 
   const dueAlertMetrics = computeDashboardDueSummary({
     sales: branchSales,
-    installmentAgreements: branchInstallmentAgreements,
     customers,
     todayIso: getDhakaIsoDate(now),
-    excludeSaleIds: allValidInstallmentSaleIds,
-  });
-
-  const installmentKpis = computeInstallmentDashboardStats({
-    agreements: installmentAgreements,
-    payments: installmentPayments,
-    sales,
-    branchId: branchScope.isAllBranches ? 'all' : branchScope.effectiveBranchId,
-    mainBranchId: branchScope.mainBranchId,
-    authorizedBranchIds: branchScope.authorizedBranchIds,
-    range,
-    now,
   });
 
   return {
@@ -1354,12 +1064,9 @@ export function computeUnifiedDashboardSnapshot(params: {
     branchExpenses,
     branchAccounts,
     branchAccountTransactions,
-    branchInstallmentAgreements,
-    agreementBySaleId,
     metrics,
     salesBreakdown,
     dueAlertMetrics,
-    installmentKpis,
   };
 }
 
@@ -1368,7 +1075,6 @@ export function computeUnifiedDashboardSnapshot(params: {
  */
 export function computeSellerDashboardMetrics(params: {
   sales: Sale[];
-  installmentAgreements?: InstallmentAgreement[];
   branches: Branch[];
   activeBranchId?: string;
   authorizedBranchIds?: string[];
@@ -1381,7 +1087,6 @@ export function computeSellerDashboardMetrics(params: {
 }) {
   const {
     sales,
-    installmentAgreements = [],
     branches,
     activeBranchId,
     authorizedBranchIds,
@@ -1399,11 +1104,6 @@ export function computeSellerDashboardMetrics(params: {
     authorizedBranchIds,
   });
   const authorizedSet = toBranchSet(branchScope.authorizedBranchIds);
-
-  const agreementBySaleId = new Map<string, InstallmentAgreement>();
-  for (const agr of installmentAgreements) {
-    if (!agr.isCancelled && agr.saleId) agreementBySaleId.set(agr.saleId, agr);
-  }
 
   const sellerSales = sales.filter(s => {
     if (
@@ -1445,8 +1145,7 @@ export function computeSellerDashboardMetrics(params: {
   const breakdown = { cash: 0, bkash: 0, nagad: 0, bank: 0, due: 0 };
 
   for (const s of todaySales) {
-    const linkedAgr = agreementBySaleId.get(s.id);
-    const effectiveDue = linkedAgr ? Math.max(0, linkedAgr.remainingDue || 0) : Math.max(0, s.due || 0);
+    const effectiveDue = Math.max(0, s.due || 0);
     if (effectiveDue > 0) breakdown.due += effectiveDue;
 
     const netSaleTotal = Math.max(0, (s.total || 0) - (s.refundedAmount || 0));
@@ -1501,7 +1200,6 @@ export function computeBranchAlertCounts(params: {
   products: Product[];
   customers: Customer[];
   sales: Sale[];
-  installmentAgreements: InstallmentAgreement[];
   branches: Branch[];
   activeBranchId?: string;
   authorizedBranchIds?: string[];
@@ -1511,11 +1209,9 @@ export function computeBranchAlertCounts(params: {
     products,
     customers,
     sales,
-    installmentAgreements,
     branches,
     activeBranchId,
     authorizedBranchIds,
-    todayIso = getDhakaIsoDate(),
   } = params;
 
   const branchScope = resolveBranchScope({ branches, activeBranchId, authorizedBranchIds });
@@ -1541,60 +1237,22 @@ export function computeBranchAlertCounts(params: {
     }
   }
 
-  const invalidSaleIds = new Set(
-    sales.filter(s => s.status === 'voided' || s.status === 'returned').map(s => s.id)
-  );
   const validSales = sales.filter(s => s.status !== 'voided' && s.status !== 'returned');
-  const validAgreements = installmentAgreements.filter(
-    agr => !agr.isCancelled && !(agr.saleId && invalidSaleIds.has(agr.saleId))
-  );
-  const agreementBySaleId = new Map<string, InstallmentAgreement>();
-  for (const agr of validAgreements) {
-    if (agr.saleId) agreementBySaleId.set(agr.saleId, agr);
-  }
 
   const { dueCustomersCount } = computeBranchScopedCustomerAndSupplierDues({
     customers,
     suppliers: [],
     validSales,
     purchases: [],
-    validAgreements,
-    agreementBySaleId,
     effectiveBranchId: branchScope.effectiveBranchId,
     mainBranchId: branchScope.mainBranchId,
     authorizedSet,
   });
-
-  let overdueInstallmentCount = 0;
-  for (const agr of validAgreements) {
-    if (agr.status === 'paid' || Number(agr.remainingDue || 0) <= 0.009) continue;
-    if (
-      !matchesBranchFilter(
-        agr.branchId,
-        branchScope.effectiveBranchId,
-        branchScope.mainBranchId,
-        { authorizedBranchIds: authorizedSet }
-      )
-    ) {
-      continue;
-    }
-    const rows = Array.isArray(agr.schedule) ? agr.schedule : [];
-    const hasOverdueRow = rows.some(
-      r =>
-        r.status !== 'paid' &&
-        Math.max(0, Number(r.amount || 0) - Number(r.paidAmount || 0)) > 0.009 &&
-        String(r.dueDate || '').slice(0, 10) < todayIso
-    );
-    if (hasOverdueRow || Number(agr.overdueAmount || 0) > 0.009) {
-      overdueInstallmentCount += 1;
-    }
-  }
 
   return {
     outOfStockCount,
     lowStockCount,
     lossMakingCount,
     dueCustomersCount,
-    overdueInstallmentCount,
   };
 }

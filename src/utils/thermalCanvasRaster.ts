@@ -3,7 +3,6 @@ import {
   BluetoothLabelCalibration,
   BluetoothPaperWidthMm,
   Branch,
-  InstallmentAgreement,
   LabelConfig,
   Sale,
   ShopSettings,
@@ -177,7 +176,6 @@ export async function rasterizeInvoiceToEscPos(
     includeLogo?: boolean;
     logoSrc?: string;
     includeInvoiceBarcode?: boolean;
-    installmentAgreement?: InstallmentAgreement | null;
   }
 ): Promise<Uint8Array> {
   const width = getThermalHeadDots(options.paperWidthMm);
@@ -371,14 +369,6 @@ export async function rasterizeInvoiceToEscPos(
     drawRow('Paid Amount:', formatMoneyBdt(sale.paid, currency), bodyFontSize, false, lineGap);
     if ((sale.due || 0) > 0) {
       drawRow('Due Amount:', formatMoneyBdt(sale.due, currency), bodyFontSize, true, lineGap);
-    }
-
-    if (options.installmentAgreement) {
-      const agr = options.installmentAgreement;
-      drawDivider(false);
-      drawRow('Installment Plan', `${agr.durationMonths} Months`, smallFontSize, true, smallGap);
-      drawRow('Down Payment:', formatMoneyBdt(agr.downPayment, currency), smallFontSize, false, smallGap);
-      drawRow('Monthly:', formatMoneyBdt(agr.monthlyInstallment, currency), smallFontSize, false, smallGap);
     }
 
     if (sale.notes) {

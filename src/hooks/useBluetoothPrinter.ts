@@ -17,7 +17,6 @@ import {
   BluetoothPrinterProtocol,
   Branch,
   BranchBluetoothPrinterPreferences,
-  InstallmentAgreement,
   LabelConfig,
   Sale,
 } from '../types';
@@ -148,7 +147,6 @@ export function useBluetoothPrinter() {
         copies?: number;
         includeLogo?: boolean;
         includeInvoiceBarcode?: boolean;
-        installmentAgreement?: InstallmentAgreement | null;
         confirmDuplicateRetry?: boolean;
       }
     ): Promise<BluetoothPrintJobRecord> => {
@@ -167,7 +165,6 @@ export function useBluetoothPrinter() {
           includeLogo,
           logoSrc,
           includeInvoiceBarcode: overrides?.includeInvoiceBarcode ?? true,
-          installmentAgreement: overrides?.installmentAgreement ?? null,
         });
       } else {
         const logoEscPosBytes =
@@ -180,7 +177,6 @@ export function useBluetoothPrinter() {
           includeLogo,
           includeInvoiceBarcode: overrides?.includeInvoiceBarcode ?? true,
           logoEscPosBytes,
-          installmentAgreement: overrides?.installmentAgreement ?? null,
         });
       }
 

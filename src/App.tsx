@@ -128,7 +128,6 @@ const TAB_TO_MODULE_MAP: Record<string, LegacyAppModule> = {
   scanner: 'scanner',
   reorder: 'reorder',
   combos: 'combos',
-  installments: 'installments',
   billing: 'billing',
   'wireless-scanner': 'pos',
 };
@@ -582,9 +581,6 @@ const MainLayout: React.FC = () => {
 
       case 'sales':
         return renderRouteElement('sales');
-
-      case 'installments':
-        return renderRouteElement('installments');
 
       case 'products':
         return renderRouteElement('products', {

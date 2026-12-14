@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { InstallmentAgreement, InvoicePaperSize, Sale, ShopSettings } from '../../types';
+import { InvoicePaperSize, Sale, ShopSettings } from '../../types';
 import { useApp } from '../../context/AppContext';
 import { useActionFeedback } from '../../context/ActionFeedbackContext';
 import { useTranslation } from '../../i18n';
@@ -28,7 +28,6 @@ import {
   AlertTriangle,
   ChevronDown,
   ChevronUp,
-  CalendarClock,
   Bluetooth,
 } from 'lucide-react';
 import { BluetoothInvoicePrintModal } from '../printing/BluetoothInvoicePrintModal';
@@ -37,16 +36,12 @@ interface InvoiceModalProps {
   sale: Sale | null;
   onClose: () => void;
   settings: ShopSettings;
-  installmentAgreement?: InstallmentAgreement | null;
-  onOpenInstallmentSlip?: () => void;
 }
 
 export const InvoiceModal: React.FC<InvoiceModalProps> = ({
   sale,
   onClose,
   settings,
-  installmentAgreement,
-  onOpenInstallmentSlip,
 }) => {
   const { hasPermission, branches, activeBranchId, products } = useApp();
   const feedback = useActionFeedback();
@@ -765,16 +760,6 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              {installmentAgreement && onOpenInstallmentSlip && (
-                <button
-                  type="button"
-                  onClick={onOpenInstallmentSlip}
-                  className="flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs md:text-sm font-bold text-white bg-[#0B2A6B] hover:brightness-110 rounded-[10px] shadow-xs transition-all cursor-pointer"
-                >
-                  <CalendarClock className="w-4 h-4" />
-                  <span>{bi(`Installment Slip (${installmentAgreement.durationMonths}M)`, `কিস্তি স্লিপ (${formatNum(installmentAgreement.durationMonths)} মাস)`)}</span>
-                </button>
-              )}
               <button
                 type="button"
                 onClick={onClose}
@@ -834,7 +819,6 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
         <BluetoothInvoicePrintModal
           isOpen={showBluetoothPrintModal}
           sale={sale}
-          installmentAgreement={installmentAgreement}
           onClose={() => setShowBluetoothPrintModal(false)}
         />
       )}

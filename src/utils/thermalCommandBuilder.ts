@@ -4,7 +4,6 @@ import {
   BluetoothPaperWidthMm,
   BluetoothPrinterProtocol,
   Branch,
-  InstallmentAgreement,
   LabelConfig,
   LabelTemplateId,
   Sale,
@@ -34,7 +33,6 @@ export interface ThermalInvoicePrintOptions {
   includeLogo?: boolean;
   includeInvoiceBarcode?: boolean;
   logoEscPosBytes?: Uint8Array | null;
-  installmentAgreement?: InstallmentAgreement | null;
 }
 
 export interface ThermalLabelPrintOptions {
@@ -497,25 +495,6 @@ export function buildEscPosInvoiceCommandBytes(
         escPosBold(true),
         line(padTwoColumns('Due Amount:', formatThermalMoney(sale.due, currency, encoding), cols)),
         escPosBold(false)
-      );
-    }
-
-    if (options.installmentAgreement) {
-      const agr = options.installmentAgreement;
-      parts.push(
-        line(divider),
-        escPosBold(true),
-        line('INSTALLMENT PLAN'),
-        escPosBold(false),
-        line(padTwoColumns('Duration:', `${agr.durationMonths} months`, cols)),
-        line(padTwoColumns('Down Payment:', formatThermalMoney(agr.downPayment, currency, encoding), cols)),
-        line(
-          padTwoColumns(
-            'Monthly Due:',
-            formatThermalMoney(agr.monthlyInstallment, currency, encoding),
-            cols
-          )
-        )
       );
     }
 

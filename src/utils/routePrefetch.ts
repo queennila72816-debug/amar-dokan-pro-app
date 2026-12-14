@@ -43,8 +43,6 @@ const ROUTE_LOADERS: Record<string, RouteLoader> = {
     import('../components/billing/BillingSubscriptionView').then(m => ({
       default: m.BillingSubscriptionView,
     })),
-  installments: () =>
-    import('../components/installments/InstallmentsView').then(m => ({ default: m.InstallmentsView })),
   'wireless-scanner': () =>
     import('../components/scanner/MobileWirelessScannerView').then(m => ({
       default: m.MobileWirelessScannerView,
@@ -74,7 +72,6 @@ const ROUTE_TO_MODULE: Record<string, LegacyAppModule> = {
   scanner: 'scanner',
   reorder: 'reorder',
   combos: 'combos',
-  installments: 'installments',
   billing: 'billing',
   'wireless-scanner': 'pos',
 };
@@ -87,7 +84,6 @@ const HIGH_PRIORITY_ROUTES = [
   'products',
   'customers',
   'reports',
-  'installments',
   'accounts',
 ];
 
@@ -192,7 +188,7 @@ export function scheduleIdleRoutePrefetch(
     // Batch 1: top 4 operational routes (POS, Sales, Purchases, Inventory)
     void prefetchRoutes(tier1.slice(0, 4));
 
-    // Batch 2: remaining primary routes (Products, Customers, Reports, Installments, Accounts)
+    // Batch 2: remaining primary routes (Products, Customers, Reports, Accounts)
     const t2 = window.setTimeout(() => {
       if (!cancelled) void prefetchRoutes(tier1.slice(4));
     }, 350);

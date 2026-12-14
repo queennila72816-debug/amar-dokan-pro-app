@@ -20,7 +20,6 @@ export type ProtivaIconModuleId =
   | 'invoice'
   | 'sales'
   | 'due-management'
-  | 'installments'
   | 'returns'
   | 'notifications'
   | 'activity-center'
@@ -224,15 +223,6 @@ export const PROTIVA_2D_ICON_META: Record<ProtivaIconModuleId, ProtivaIconMeta> 
     pastelBgDark: 'rgba(217, 119, 6, 0.24)',
     borderLight: '#FDE68A',
     borderDark: 'rgba(251, 191, 36, 0.38)',
-  },
-  installments: {
-    id: 'installments',
-    label: 'Installment Sales',
-    accentHex: '#2563EB',
-    pastelBgLight: '#DBEAFE',
-    pastelBgDark: 'rgba(37, 99, 235, 0.24)',
-    borderLight: '#BFDBFE',
-    borderDark: 'rgba(96, 165, 250, 0.38)',
   },
   returns: {
     id: 'returns',
@@ -549,34 +539,6 @@ export const Module2DIcon: React.FC<Module2DIconProps> = ({
             <rect x="13.5" y="20.5" width="12" height="2.2" rx="1.1" fill="#CBD5E1" />
             <circle cx="28" cy="24" r="5" fill="#4F46E5" stroke="#FFFFFF" strokeWidth="1.5" />
             <path d="M26 24l1.4 1.4 2.8-2.8" stroke="#FFFFFF" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" fill="none" />
-          </>
-        );
-
-      case 'installments':
-        return (
-          <>
-            <defs>
-              <linearGradient id={gBg} x1="0" y1="0" x2="1" y2="1">
-                <stop offset="0%" stopColor="#EFF6FF" />
-                <stop offset="100%" stopColor="#DBEAFE" />
-              </linearGradient>
-              <linearGradient id={gA} x1="0" y1="0" x2="1" y2="1">
-                <stop offset="0%" stopColor="#3B82F6" />
-                <stop offset="100%" stopColor="#1D4ED8" />
-              </linearGradient>
-            </defs>
-            {showPlate && <rect x="2" y="2" width="36" height="36" rx="11" fill={`url(#${gBg})`} />}
-            <rect x="8" y="10" width="22" height="20" rx="4" fill="#FFFFFF" stroke="#3B82F6" strokeWidth="1.6" />
-            <rect x="8" y="10" width="22" height="6.5" rx="2.5" fill={`url(#${gA})`} />
-            <rect x="12.5" y="7.5" width="2.4" height="4.5" rx="1.2" fill="#1E40AF" />
-            <rect x="23" y="7.5" width="2.4" height="4.5" rx="1.2" fill="#1E40AF" />
-            {/* Split EMI Bars */}
-            <rect x="11.5" y="19" width="5" height="3.2" rx="1" fill="#10B981" />
-            <rect x="17.8" y="19" width="5" height="3.2" rx="1" fill="#10B981" />
-            <rect x="11.5" y="24" width="5" height="3.2" rx="1" fill="#FF9D32" />
-            {/* Progress Coin */}
-            <circle cx="27" cy="25.5" r="5.8" fill="#10B981" stroke="#FFFFFF" strokeWidth="1.5" />
-            <path d="M24.8 25.5l1.5 1.5 3-3" stroke="#FFFFFF" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" fill="none" />
           </>
         );
 

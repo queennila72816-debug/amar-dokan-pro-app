@@ -128,7 +128,6 @@ export function translatePaymentMethod(
     mobile_bank: ['Mobile Banking', 'মোবাইল ব্যাংকিং'],
     due: ['Due', 'বাকি'],
     mixed: ['Mixed', 'মিশ্র'],
-    installment: ['Installment', 'কিস্তি'],
     other: ['Other', 'অন্যান্য'],
   };
   const pair = map[key];

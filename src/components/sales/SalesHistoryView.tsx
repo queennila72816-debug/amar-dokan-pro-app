@@ -39,7 +39,6 @@ import {
 export const SalesHistoryView: React.FC = () => {
   const {
     sales,
-    installmentAgreements,
     recordSaleReturn,
     quickRefundSale,
     voidSale,
@@ -148,7 +147,6 @@ export const SalesHistoryView: React.FC = () => {
     () =>
       computeSalesBreakdownMetrics({
         sales,
-        installmentAgreements,
         branches,
         activeBranchId: branchScope.isAllBranches ? 'all' : branchScope.effectiveBranchId,
         authorizedBranchIds: branchScope.authorizedBranchIds,
@@ -165,7 +163,6 @@ export const SalesHistoryView: React.FC = () => {
       }),
     [
       sales,
-      installmentAgreements,
       branches,
       branchScope,
       mappedDateRange,
@@ -479,7 +476,7 @@ export const SalesHistoryView: React.FC = () => {
           data-testid="sales-history-summary"
           className="bg-white rounded-xl border border-slate-200 p-3.5 sm:p-4 shadow-xs space-y-3"
         >
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
             <div className="min-w-0">
               <div className="text-[11px] font-semibold text-slate-500">{bi('Net Sales', 'নিট বিক্রয়')}</div>
               <div className="mt-0.5 text-sm sm:text-base font-extrabold font-mono-num text-slate-900 break-words">
@@ -527,16 +524,6 @@ export const SalesHistoryView: React.FC = () => {
               </div>
               <div className="text-[10.5px] text-slate-500">
                 {bi('Reconciled due balance', 'সমন্বিত বাকি')}
-              </div>
-            </div>
-
-            <div className="min-w-0">
-              <div className="text-[11px] font-semibold text-[#1D4ED8]">{bi('Installment Sales', 'কিস্তি বিক্রয়')}</div>
-              <div className="mt-0.5 text-sm sm:text-base font-extrabold font-mono-num text-[#1D4ED8] break-words">
-                {formatMoney(salesSummary.installmentSalesTotal)}
-              </div>
-              <div className="text-[10.5px] text-slate-500">
-                {formatNum(salesSummary.installmentSalesCount)} {bi('plans', 'টি চুক্তি')}
               </div>
             </div>
           </div>
@@ -750,6 +737,7 @@ export const SalesHistoryView: React.FC = () => {
         <div className="md:hidden divide-y divide-slate-100">
           {filteredSales.map(sale => {
             const isReturnedOrVoid = sale.status === 'returned' || sale.status === 'voided';
+            const effectiveDue = Math.max(0, Number(sale.due || 0));
             return (
               <div
                 key={`mob-${sale.id}`}
@@ -784,9 +772,9 @@ export const SalesHistoryView: React.FC = () => {
                     <span className="font-mono-num font-bold text-sm text-slate-900 block">
                       {formatMoney(sale.total)}
                     </span>
-                    {sale.due > 0 && (
+                    {effectiveDue > 0 && (
                       <span className="font-mono-num text-[11px] font-bold text-rose-700">
-                        {bi('Due:', 'বাকি:')} {formatMoney(sale.due)}
+                        {bi('Due:', 'বাকি:')} {formatMoney(effectiveDue)}
                       </span>
                     )}
                   </div>
@@ -873,6 +861,7 @@ export const SalesHistoryView: React.FC = () => {
             <tbody className="divide-y divide-slate-100">
               {filteredSales.map(sale => {
                 const isReturnedOrVoid = sale.status === 'returned' || sale.status === 'voided';
+                const effectiveDue = Math.max(0, Number(sale.due || 0));
 
                 return (
                   <tr
@@ -937,11 +926,11 @@ export const SalesHistoryView: React.FC = () => {
                       {formatMoney(sale.paid)}
                     </td>
                     <td className="px-4 py-3 text-right font-mono-num font-bold">
-                      <span className={sale.due > 0 ? 'text-rose-700' : 'text-slate-400'}>
-                        {sale.due > 0 ? formatMoney(sale.due) : '—'}
+                      <span className={effectiveDue > 0 ? 'text-rose-700' : 'text-slate-400'}>
+                        {effectiveDue > 0 ? formatMoney(effectiveDue) : '—'}
                       </span>
-                      {sale.dueDate && sale.due > 0 && (() => {
-                        const overdueDays = computeOverdueDays(sale.dueDate, sale.due, getLocalIsoDate());
+                      {sale.dueDate && effectiveDue > 0 && (() => {
+                        const overdueDays = computeOverdueDays(sale.dueDate, effectiveDue, getLocalIsoDate());
                         return (
                           <div className={`text-[10px] font-sans mt-0.5 ${overdueDays > 0 ? 'text-rose-700 font-bold' : 'text-slate-500 font-normal'}`}>
                             {bi('Due:', 'বাকি তারিখ:')} {formatDate(sale.dueDate)}

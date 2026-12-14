@@ -37,7 +37,6 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
     products,
     customers,
     sales,
-    installmentAgreements,
     canAccess,
     currentUserRole,
     activeRoleDefinition,
@@ -65,12 +64,11 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
     ? t('common.allBranches')
     : activeBranch?.name || '';
 
-  const { lowStockCount, dueCustomerCount, overdueInstallmentCount } = useMemo(() => {
+  const { lowStockCount, dueCustomerCount } = useMemo(() => {
     const counts = computeBranchAlertCounts({
       products,
       customers,
       sales,
-      installmentAgreements,
       branches,
       activeBranchId,
       authorizedBranchIds,
@@ -78,13 +76,11 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
     return {
       lowStockCount: counts.outOfStockCount + counts.lowStockCount,
       dueCustomerCount: counts.dueCustomersCount,
-      overdueInstallmentCount: counts.overdueInstallmentCount,
     };
   }, [
     products,
     customers,
     sales,
-    installmentAgreements,
     branches,
     activeBranchId,
     authorizedBranchIds,
@@ -94,12 +90,11 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
     () =>
       NAV_ITEMS.filter(item => canAccess(item.moduleKey)).map(item => {
         let badge: number | undefined;
-        if (item.id === 'installments' && overdueInstallmentCount > 0) badge = overdueInstallmentCount;
-        else if (item.id === 'reorder' && lowStockCount > 0) badge = lowStockCount;
+        if (item.id === 'reorder' && lowStockCount > 0) badge = lowStockCount;
         else if (item.id === 'customers' && dueCustomerCount > 0) badge = dueCustomerCount;
         return { ...item, badge };
       }),
-    [canAccess, overdueInstallmentCount, lowStockCount, dueCustomerCount]
+    [canAccess, lowStockCount, dueCustomerCount]
   );
 
   const groups = useMemo(() => Array.from(new Set(visibleItems.map(i => i.group))), [visibleItems]);
@@ -191,9 +186,9 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
                   </div>
                 )}
                 {groupItems.map(item => {
+                  const localizedLabel = getNavLabel(item, t);
                   const isActive = activeTab === item.id;
                   const modTheme = getModuleTheme(item.id);
-                  const localizedLabel = getNavLabel(item, t);
                   return (
                     <button
                       key={item.id}

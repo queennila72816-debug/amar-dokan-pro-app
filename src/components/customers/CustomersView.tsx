@@ -1,8 +1,8 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { useActionFeedback } from '../../context/ActionFeedbackContext';
 import { resolveBusinessProfile } from '../../config/appIdentity';
-import { Customer, DueCategoryStatus, DueOverdueDurationFilter, DueReceivableRecord, InstallmentAgreement, InstallmentPaymentRecord, PaymentMethod } from '../../types';
+import { Customer, DueCategoryStatus, DueOverdueDurationFilter, DueReceivableRecord, PaymentMethod } from '../../types';
 import { useTranslation } from '../../i18n';
 import { formatCurrency, formatDate } from '../../utils/formatters';
 import { getShopLogo, printCustomerStatement } from '../../utils/printEngine';
@@ -12,14 +12,7 @@ import {
   filterDueReceivables,
   getLocalIsoDate,
 } from '../../utils/dueManagementUtils';
-import {
-  compressKycImageFile,
-  generateInstallmentReceiptNumber,
-  getTodayIsoDate,
-  roundMoney,
-} from '../../utils/installmentUtils';
-import { printInstallmentPaymentReceipt } from '../../utils/installmentSlipExport';
-import { InstallmentSlipPreviewModal } from '../installments/InstallmentSlipPreviewModal';
+import { compressKycImageFile } from '../../utils/kycImageUtils';
 import { speakVoiceEvent } from '../../utils/voiceAssistant';
 import { Module2DIcon } from '../icons/Protiva2DIcons';
 import { ActionButton } from '../ui';
@@ -39,8 +32,6 @@ import {
   CalendarClock,
   ImagePlus,
   ShieldCheck,
-  RotateCcw,
-  CheckCircle2,
   Calendar,
 } from 'lucide-react';
 
@@ -60,36 +51,20 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ isAddModalOpen: pr
     isAdmin,
     collectCustomerDue,
     updateSaleDueDate,
-    updateInstallmentDueDate,
     accounts,
     settings,
     branches,
     activeBranchId,
     hasPermission,
-    installmentAgreements,
-    installmentPayments,
-    collectInstallmentPayment,
-    reverseInstallmentPayment,
-    user,
-    currentEmployee,
-    currentUserRole,
   } = useApp();
   const feedback = useActionFeedback();
   const { language: lang, bi, formatNum, formatMoney, paymentLabel, statusLabel } = useTranslation();
   const canEditCustomer = isAdmin || hasPermission('customer_management', 'edit');
   const canDeleteCustomer = isAdmin || hasPermission('customer_management', 'delete');
   const canEditDueDate = isAdmin || hasPermission('due_collection', 'edit') || hasPermission('customer_management', 'edit');
-  const canCollectInstallment = isAdmin || hasPermission('due_collection', 'create') || hasPermission('due_collection', 'edit');
-  const canReverseInstallment = isAdmin || hasPermission('due_collection', 'delete') || hasPermission('sales_history', 'edit');
   const activeBranch = branches.find(b => b.id === activeBranchId) || branches[0];
   const biz = resolveBusinessProfile(settings, activeBranch);
   const shopLogo = getShopLogo(settings);
-
-  const staffNameDefault =
-    currentEmployee?.name ||
-    user?.user_metadata?.full_name ||
-    user?.email?.split('@')[0] ||
-    (currentUserRole === 'seller' || currentUserRole === 'salesman' ? 'Seller' : 'Admin');
 
   const [viewMode, setViewMode] = useState<'directory' | 'due_management'>('directory');
   const [searchQuery, setSearchQuery] = useState('');
@@ -128,28 +103,6 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ isAddModalOpen: pr
   // Customer Ledger Modal
   const [ledgerCustomer, setLedgerCustomer] = useState<Customer | null>(null);
 
-  // Customer Installment Profile Modal & Slip Preview
-  const [installmentProfileCustomerId, setInstallmentProfileCustomerId] = useState<string | null>(null);
-  const [slipAgreement, setSlipAgreement] = useState<InstallmentAgreement | null>(null);
-  const [collectingAgreement, setCollectingAgreement] = useState<InstallmentAgreement | null>(null);
-  const [instPayDate, setInstPayDate] = useState(getTodayIsoDate());
-  const [instPayAmount, setInstPayAmount] = useState<number | ''>('');
-  const [instPayMethod, setInstPayMethod] = useState<PaymentMethod>('cash');
-  const [instPayAccountId, setInstPayAccountId] = useState(accounts[0]?.id || '');
-  const [instPayReceiptNo, setInstPayReceiptNo] = useState('');
-  const [instPayRemarks, setInstPayRemarks] = useState('');
-  const [instPayClientTxId, setInstPayClientTxId] = useState('');
-  const [isSubmittingInstPay, setIsSubmittingInstPay] = useState(false);
-  const [instPayError, setInstPayError] = useState<string | null>(null);
-  const [completedInstPayment, setCompletedInstPayment] = useState<{
-    payment: InstallmentPaymentRecord;
-    agreement: InstallmentAgreement;
-  } | null>(null);
-  const instPayLockRef = useRef(false);
-  const [reversingInstPaymentId, setReversingInstPaymentId] = useState<string | null>(null);
-  const [reversalReasonInput, setReversalReasonInput] = useState('');
-  const [isReversingInst, setIsReversingInst] = useState(false);
-
   // Form Fields
   const [name, setName] = useState('');
   const [mobile, setMobile] = useState('');
@@ -180,36 +133,17 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ isAddModalOpen: pr
     if (accounts.length > 0 && (!collectAccountId || !accounts.some(a => a.id === collectAccountId))) {
       setCollectAccountId(accounts[0].id);
     }
-    if (accounts.length > 0 && (!instPayAccountId || !accounts.some(a => a.id === instPayAccountId))) {
-      setInstPayAccountId(accounts[0].id);
-    }
-  }, [accounts, collectAccountId, instPayAccountId]);
-
-  const installmentSummaryByCustomer = useMemo(() => {
-    const map: Record<string, { total: number; active: number; overdue: number }> = {};
-    installmentAgreements.forEach(ag => {
-      if (!map[ag.customerId]) {
-        map[ag.customerId] = { total: 0, active: 0, overdue: 0 };
-      }
-      map[ag.customerId].total += 1;
-      if (ag.status !== 'paid') {
-        map[ag.customerId].active += 1;
-        if (ag.overdueAmount > 0) map[ag.customerId].overdue += 1;
-      }
-    });
-    return map;
-  }, [installmentAgreements]);
+  }, [accounts, collectAccountId]);
 
   const todayIso = getLocalIsoDate();
   const allDueReceivables = useMemo(
     () =>
       buildUnifiedDueReceivables({
         sales,
-        installmentAgreements,
         customers,
         todayIso,
       }),
-    [sales, installmentAgreements, customers, todayIso]
+    [sales, customers, todayIso]
   );
 
   const dueSummaryMetrics = useMemo(
@@ -380,23 +314,6 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ isAddModalOpen: pr
   };
 
   const handleOpenCollectReceivable = (rec: DueReceivableRecord) => {
-    if (rec.sourceType === 'installment') {
-      const ag = installmentAgreements.find(a => a.id === rec.sourceId);
-      if (ag) {
-        setCollectingAgreement(ag);
-        setCompletedInstPayment(null);
-        setInstPayDate(getTodayIsoDate());
-        setInstPayAmount(Math.min(ag.remainingDue, ag.monthlyInstallment || ag.remainingDue));
-        setInstPayMethod('cash');
-        setInstPayAccountId(accounts[0]?.id || '');
-        setInstPayReceiptNo(generateInstallmentReceiptNumber());
-        setInstPayRemarks(bi(`Installment payment for ${ag.agreementCode}`, `কিস্তি চুক্তি ${ag.agreementCode}-এর পেমেন্ট`));
-        setInstPayClientTxId(`cust-inst-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`);
-        setInstPayError(null);
-      }
-      return;
-    }
-
     const cust = customers.find(c => c.id === rec.customerId) || {
       id: rec.customerId || '',
       customerCode: rec.customerCode,
@@ -422,20 +339,12 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ isAddModalOpen: pr
   const handleSaveDueDate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingDueRecord || isSavingDueDate) return;
-    if (editingDueRecord.sourceType === 'installment' && !editingDueDateInput) {
-      setDueDateEditError(bi('Please choose a valid installment due date.', 'দয়া করে একটি বৈধ কিস্তির তারিখ নির্বাচন করুন।'));
-      return;
-    }
     setIsSavingDueDate(true);
     setDueDateEditError(null);
     const toastId = `due_date_${editingDueRecord.sourceId}`;
     feedback.showLoading(bi('Updating due date...', 'বকেয়ার তারিখ আপডেট হচ্ছে...'), editingDueRecord.customerName, toastId);
     try {
-      if (editingDueRecord.sourceType === 'credit_sale') {
-        await updateSaleDueDate(editingDueRecord.sourceId, editingDueDateInput || null);
-      } else {
-        await updateInstallmentDueDate(editingDueRecord.sourceId, editingDueDateInput);
-      }
+      await updateSaleDueDate(editingDueRecord.sourceId, editingDueDateInput || null);
       setEditingDueRecord(null);
       feedback.showSuccess(bi('Due Date Updated', 'তারিখ আপডেট হয়েছে'), bi('Payment due date saved cleanly.', 'পরিশোধের নির্ধারিত তারিখ সংরক্ষিত হয়েছে।'), toastId);
     } catch (err: any) {
@@ -616,7 +525,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ isAddModalOpen: pr
                 {formatCurrency(dueSummaryMetrics.totalReceivable, lang)}
               </span>
               <span className="text-[11px] text-slate-500 mt-0.5 block">
-                {bi('Active unpaid credit & installment balances', 'চলমান অপরিশোধিত বাকি ও কিস্তির বকেয়া')}
+                {bi('Active unpaid credit balances', 'চলমান অপরিশোধিত বাকি')}
               </span>
             </div>
 
@@ -855,7 +764,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ isAddModalOpen: pr
                   <tr>
                     <th className="px-3.5 py-3 font-semibold">{bi('Customer Name', 'গ্রাহকের নাম')}</th>
                     <th className="px-3.5 py-3 font-semibold">{bi('Customer ID', 'গ্রাহক আইডি')}</th>
-                    <th className="px-3.5 py-3 font-semibold">{bi('Invoice / Agreement ID', 'ইনভয়েস / চুক্তি নং')}</th>
+                    <th className="px-3.5 py-3 font-semibold">{bi('Invoice ID', 'ইনভয়েস নং')}</th>
                     <th className="px-3.5 py-3 font-semibold text-right">{bi('Original Amount', 'মোট বিল')}</th>
                     <th className="px-3.5 py-3 font-semibold text-right">{bi('Paid Amount', 'পরিশোধিত')}</th>
                     <th className="px-3.5 py-3 font-semibold text-right">{bi('Remaining Due', 'বাকি বকেয়া')}</th>
@@ -892,7 +801,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ isAddModalOpen: pr
                           <div className="text-[10px] text-slate-500 font-mono">
                             {rec.customerMobile || bi('No phone', 'ফোন নেই')} ·{' '}
                             <span className="font-sans font-semibold text-slate-600">
-                              {rec.sourceType === 'installment' ? bi('Installment Plan', 'কিস্তি পরিকল্পনা') : bi('Credit Sale', 'বাকি বিক্রয়')}
+                              {bi('Credit Sale', 'বাকি বিক্রয়')}
                             </span>
                           </div>
                         </td>
@@ -1078,7 +987,6 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ isAddModalOpen: pr
         {/* Mobile Card View */}
         <div className="md:hidden divide-y divide-slate-100">
           {filteredCustomers.map(customer => {
-            const instInfo = installmentSummaryByCustomer[customer.id];
             return (
               <div key={`mob-${customer.id}`} className="p-3.5 space-y-2.5 text-xs">
                 <div className="flex items-start justify-between gap-2.5">
@@ -1118,20 +1026,6 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ isAddModalOpen: pr
                 </div>
 
                 <div className="flex flex-wrap items-center justify-end gap-1.5 pt-1">
-                  <button
-                    type="button"
-                    onClick={() => setInstallmentProfileCustomerId(customer.id)}
-                    className={`min-h-[38px] px-2.5 inline-flex items-center gap-1 rounded-lg border text-[11px] font-semibold cursor-pointer ${
-                      instInfo?.overdue
-                        ? 'bg-rose-50 text-rose-800 border-rose-200'
-                        : instInfo?.total
-                        ? 'bg-blue-50 text-[#0B2A6B] border-blue-200'
-                        : 'bg-slate-50 text-slate-600 border-slate-200'
-                    }`}
-                  >
-                    <CalendarClock className="w-3.5 h-3.5" />
-                    <span>{bi('Installments', 'কিস্তি')}{instInfo?.total ? ` (${formatNum(instInfo.total)})` : ''}</span>
-                  </button>
                   {customer.currentDue > 0 && (
                     <button
                       onClick={() => handleOpenCollectDue(customer)}
@@ -1185,7 +1079,6 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ isAddModalOpen: pr
             </thead>
             <tbody className="divide-y divide-slate-100">
               {filteredCustomers.map(customer => {
-                const instInfo = installmentSummaryByCustomer[customer.id];
                 return (
                 <tr key={customer.id} className="hover:bg-slate-50/80 transition-colors">
                   <td className="px-4 py-3">
@@ -1224,21 +1117,6 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ isAddModalOpen: pr
                   </td>
                   <td className="px-4 py-3 text-right whitespace-nowrap">
                     <div className="flex items-center justify-end gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => setInstallmentProfileCustomerId(customer.id)}
-                        className={`flex items-center gap-1 px-2 py-1 rounded border text-[11px] font-semibold transition-colors cursor-pointer ${
-                          instInfo?.overdue
-                            ? 'bg-rose-50 text-rose-800 border-rose-200 hover:bg-rose-100'
-                            : instInfo?.total
-                            ? 'bg-blue-50 text-[#0B2A6B] border-blue-200 hover:bg-blue-100'
-                            : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
-                        }`}
-                        title={bi('Customer Installment Profile', 'গ্রাহকের কিস্তি প্রোফাইল')}
-                      >
-                        <CalendarClock className="w-3.5 h-3.5" />
-                        <span>{bi('Installments', 'কিস্তি')}{instInfo?.total ? ` (${formatNum(instInfo.total)})` : ''}</span>
-                      </button>
                       {customer.currentDue > 0 && (
                         <>
                           <button
@@ -1343,13 +1221,10 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ isAddModalOpen: pr
 
             <div>
               <label className="block font-medium text-slate-700 mb-1">
-                {editingDueRecord.sourceType === 'installment'
-                  ? bi('Next Installment Due Date *', 'পরবর্তী কিস্তির নির্ধারিত তারিখ *')
-                  : bi('Credit Sale Due Date', 'বাকি বিক্রয়ের নির্ধারিত তারিখ')}
+                {bi('Credit Sale Due Date', 'বাকি বিক্রয়ের নির্ধারিত তারিখ')}
               </label>
               <input
                 type="date"
-                required={editingDueRecord.sourceType === 'installment'}
                 value={editingDueDateInput}
                 onChange={e => setEditingDueDateInput(e.target.value)}
                 className="w-full p-2.5 border border-slate-200 rounded-lg font-mono"
@@ -2013,566 +1888,6 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ isAddModalOpen: pr
           </div>
         </div>
       )}
-
-      {/* Customer Installment Profile Modal (Supports Multiple Separate Installment Agreements) */}
-      {installmentProfileCustomerId && (() => {
-        const profileCustomer = customers.find(c => c.id === installmentProfileCustomerId);
-        if (!profileCustomer) return null;
-        const custAgreements = installmentAgreements.filter(a => a.customerId === profileCustomer.id);
-        const totalFinanced = roundMoney(custAgreements.reduce((s, a) => s + a.installmentBalance, 0));
-        const totalRemaining = roundMoney(custAgreements.reduce((s, a) => s + a.remainingDue, 0));
-        const totalOverdue = roundMoney(custAgreements.reduce((s, a) => s + a.overdueAmount, 0));
-
-        return (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-slate-900/65 backdrop-blur-xs overflow-y-auto">
-            <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-4xl max-h-[92vh] flex flex-col overflow-hidden my-auto">
-              <div className="px-5 py-3.5 border-b border-slate-200 bg-slate-50 flex items-center justify-between gap-3 shrink-0">
-                <div className="flex items-center gap-3 min-w-0">
-                  {profileCustomer.photoUrl ? (
-                    <img
-                      src={profileCustomer.photoUrl}
-                      alt={profileCustomer.name}
-                      className="w-11 h-11 rounded-xl object-cover border border-slate-200 shrink-0"
-                    />
-                  ) : (
-                    <div className="w-11 h-11 rounded-xl bg-[#0B2A6B] text-white font-bold flex items-center justify-center shrink-0">
-                      {profileCustomer.name.slice(0, 1).toUpperCase()}
-                    </div>
-                  )}
-                  <div className="min-w-0">
-                    <h3 className="font-bold text-sm sm:text-base text-slate-900 truncate">
-                      {profileCustomer.name} — {bi('Installment Profile', 'কিস্তি প্রোফাইল')}
-                    </h3>
-                    <p className="text-[11px] text-slate-500 truncate">
-                      {profileCustomer.mobile} · {profileCustomer.address || bi('No address', 'ঠিকানা নেই')}
-                      {profileCustomer.nidNumber && ` · ${bi('Private NID:', 'ব্যক্তিগত এনআইডি:')} ${profileCustomer.nidNumber}`}
-                    </p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setInstallmentProfileCustomerId(null)}
-                  className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg cursor-pointer"
-                >
-                  <X className="w-5 h-5" />
-                </button>
-              </div>
-
-              <div className="flex-1 overflow-y-auto p-5 space-y-4 text-xs">
-                {/* Summary Strip + Private KYC Cards */}
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                  <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
-                    <span className="text-[10px] text-slate-500 block">{bi('Total Agreements', 'মোট চুক্তি')}</span>
-                    <span className="text-lg font-bold font-mono-num text-slate-900">{formatNum(custAgreements.length)}</span>
-                  </div>
-                  <div className="p-3 rounded-xl bg-blue-50 border border-blue-200">
-                    <span className="text-[10px] text-blue-700 block">{bi('Total Installment Principal', 'মোট কিস্তির মূলধন')}</span>
-                    <span className="text-lg font-bold font-mono-num text-blue-950">{formatCurrency(totalFinanced, lang)}</span>
-                  </div>
-                  <div className="p-3 rounded-xl bg-amber-50 border border-amber-200">
-                    <span className="text-[10px] text-amber-800 block">{bi('Remaining Installment Due', 'অবশিষ্ট কিস্তি বাকি')}</span>
-                    <span className="text-lg font-bold font-mono-num text-amber-900">{formatCurrency(totalRemaining, lang)}</span>
-                  </div>
-                  <div className="p-3 rounded-xl bg-rose-50 border border-rose-200">
-                    <span className="text-[10px] text-rose-700 block">{bi('Total Overdue', 'মোট বকেয়া')}</span>
-                    <span className="text-lg font-bold font-mono-num text-rose-900">{formatCurrency(totalOverdue, lang)}</span>
-                  </div>
-                </div>
-
-                {(profileCustomer.nidNumber || profileCustomer.nidFrontUrl || profileCustomer.nidBackUrl) && (
-                  <div className="p-3 rounded-xl border border-slate-200 bg-slate-50/70 space-y-2">
-                    <div className="flex items-center justify-between">
-                      <span className="font-bold text-slate-800 flex items-center gap-1.5">
-                        <ShieldCheck className="w-4 h-4 text-emerald-600" />
-                        <span>{bi('Authorized Staff KYC View (Private — Masked/Hidden on Customer Slip)', 'অনুমোদিত স্টাফ কেওয়াইসি ভিউ (গোপনীয় — গ্রাহক স্লিপে আংশিক/লুকানো থাকবে)')}</span>
-                      </span>
-                      {profileCustomer.nidNumber && (
-                        <span className="font-mono font-bold text-[#0B2A6B]">{bi('NID:', 'এনআইডি:')} {profileCustomer.nidNumber}</span>
-                      )}
-                    </div>
-                    {(profileCustomer.nidFrontUrl || profileCustomer.nidBackUrl) && (
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        {profileCustomer.nidFrontUrl && (
-                          <div className="bg-white p-2 rounded-lg border border-slate-200">
-                            <span className="text-[10px] font-semibold text-slate-500 block mb-1">{bi('NID Front', 'এনআইডি সামনের অংশ')}</span>
-                            <img src={profileCustomer.nidFrontUrl} alt={bi('NID Front', 'এনআইডি সামনের অংশ')} className="w-full h-32 object-contain rounded" />
-                          </div>
-                        )}
-                        {profileCustomer.nidBackUrl && (
-                          <div className="bg-white p-2 rounded-lg border border-slate-200">
-                            <span className="text-[10px] font-semibold text-slate-500 block mb-1">{bi('NID Back', 'এনআইডি পেছনের অংশ')}</span>
-                            <img src={profileCustomer.nidBackUrl} alt={bi('NID Back', 'এনআইডি পেছনের অংশ')} className="w-full h-32 object-contain rounded" />
-                          </div>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                {/* Separate Installment Agreements List */}
-                {custAgreements.length === 0 ? (
-                  <div className="py-10 text-center text-slate-400 border border-dashed border-slate-200 rounded-xl">
-                    <CalendarClock className="w-8 h-8 mx-auto mb-2 opacity-40" />
-                    <p>{bi('No installment agreements recorded for this customer yet.', 'এই গ্রাহকের জন্য এখনো কোনো কিস্তি চুক্তি রেকর্ড করা হয়নি।')}</p>
-                  </div>
-                ) : (
-                  <div className="space-y-4">
-                    {custAgreements.map(ag => {
-                      const agPayments = installmentPayments.filter(p => p.agreementId === ag.id);
-                      return (
-                        <div key={ag.id} className="border border-slate-200 rounded-xl overflow-hidden shadow-xs">
-                          <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <span className="font-bold text-sm text-[#0B2A6B] font-mono">{ag.agreementCode}</span>
-                              {ag.invoiceNumber && (
-                                <span className="px-2 py-0.5 rounded bg-white border border-slate-200 font-mono text-[11px] text-slate-700">
-                                  {bi('Invoice:', 'চালান:')} {ag.invoiceNumber}
-                                </span>
-                              )}
-                              <span
-                                className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
-                                  ag.status === 'paid'
-                                    ? 'bg-emerald-100 text-emerald-800'
-                                    : ag.overdueAmount > 0
-                                    ? 'bg-rose-100 text-rose-800'
-                                    : ag.status === 'partial'
-                                    ? 'bg-sky-100 text-sky-800'
-                                    : 'bg-amber-100 text-amber-800'
-                                }`}
-                              >
-                                {ag.status === 'paid'
-                                  ? statusLabel('paid')
-                                  : ag.overdueAmount > 0
-                                  ? statusLabel('overdue')
-                                  : statusLabel(ag.status)}
-                              </span>
-                            </div>
-
-                            <div className="flex items-center gap-1.5">
-                              <button
-                                type="button"
-                                onClick={() => setSlipAgreement(ag)}
-                                className="flex items-center gap-1 px-2.5 py-1 bg-white hover:bg-slate-100 text-[#0B2A6B] border border-[#0B2A6B]/30 rounded-lg font-semibold cursor-pointer"
-                              >
-                                <Printer className="w-3.5 h-3.5" />
-                                <span>{bi('Slip Preview / PDF', 'স্লিপ প্রিভিউ / পিডিএফ')}</span>
-                              </button>
-                              {ag.remainingDue > 0 && canCollectInstallment && (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setCollectingAgreement(ag);
-                                    setCompletedInstPayment(null);
-                                    setInstPayDate(getTodayIsoDate());
-                                    setInstPayAmount(Math.min(ag.remainingDue, ag.monthlyInstallment || ag.remainingDue));
-                                    setInstPayMethod('cash');
-                                    setInstPayAccountId(accounts[0]?.id || '');
-                                    setInstPayReceiptNo(generateInstallmentReceiptNumber());
-                                    setInstPayRemarks(`Installment payment for ${ag.agreementCode}`);
-                                    setInstPayClientTxId(`cust-inst-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`);
-                                    setInstPayError(null);
-                                  }}
-                                  className="flex items-center gap-1 px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-semibold cursor-pointer"
-                                >
-                                  <CreditCard className="w-3.5 h-3.5" />
-                                  <span>{bi('Collect', 'আদায়')}</span>
-                                </button>
-                              )}
-                            </div>
-                          </div>
-
-                          <div className="p-4 space-y-3 bg-white">
-                            {/* All §5 Agreement Fields */}
-                            <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-5 gap-2 text-[11px]">
-                              <div className="p-2 bg-slate-50 rounded-lg">
-                                <span className="text-slate-500 block">{bi('Total Purchase', 'মোট ক্রয়')}</span>
-                                <span className="font-bold font-mono-num">{formatCurrency(ag.totalPurchaseAmount, lang)}</span>
-                              </div>
-                              <div className="p-2 bg-slate-50 rounded-lg">
-                                <span className="text-slate-500 block">{bi('Down Payment', 'ডাউন পেমেন্ট')}</span>
-                                <span className="font-bold font-mono-num text-emerald-700">{formatCurrency(ag.downPayment, lang)}</span>
-                              </div>
-                              <div className="p-2 bg-slate-50 rounded-lg">
-                                <span className="text-slate-500 block">{bi('Installment Balance', 'কিস্তির মূল বাকি')}</span>
-                                <span className="font-bold font-mono-num text-blue-900">{formatCurrency(ag.installmentBalance, lang)}</span>
-                              </div>
-                              <div className="p-2 bg-slate-50 rounded-lg">
-                                <span className="text-slate-500 block">{bi('Duration / Monthly', 'মেয়াদ / মাসিক')}</span>
-                                <span className="font-bold font-mono-num">
-                                  {formatNum(ag.durationMonths)}{bi('M', ' মাস')} × {formatCurrency(ag.monthlyInstallment, lang)}
-                                </span>
-                              </div>
-                              <div className="p-2 bg-emerald-50 rounded-lg">
-                                <span className="text-emerald-700 block">{bi('Total Paid', 'মোট পরিশোধ')}</span>
-                                <span className="font-bold font-mono-num text-emerald-800">{formatCurrency(ag.totalPaidAmount, lang)}</span>
-                              </div>
-                              <div className="p-2 bg-amber-50 rounded-lg">
-                                <span className="text-amber-800 block font-semibold">{bi('Remaining Due', 'অবশিষ্ট বাকি')}</span>
-                                <span className="font-bold font-mono-num text-amber-950">{formatCurrency(ag.remainingDue, lang)}</span>
-                              </div>
-                              <div className="p-2 bg-slate-50 rounded-lg">
-                                <span className="text-slate-500 block">{bi('Last Payment Date', 'সর্বশেষ পরিশোধ')}</span>
-                                <span className="font-bold">{ag.lastPaymentDate ? formatDate(ag.lastPaymentDate, lang) : '—'}</span>
-                              </div>
-                              <div className="p-2 bg-slate-50 rounded-lg">
-                                <span className="text-slate-500 block">{bi('Next Due Date', 'পরবর্তী তারিখ')}</span>
-                                <span className="font-bold">{ag.nextDueDate ? formatDate(ag.nextDueDate, lang) : bi('Settled', 'পরিশোধিত')}</span>
-                              </div>
-                              <div className="p-2 bg-rose-50 rounded-lg">
-                                <span className="text-rose-700 block">{bi('Overdue Amount', 'বকেয়া পরিমাণ')}</span>
-                                <span className="font-bold font-mono-num text-rose-900">{formatCurrency(ag.overdueAmount, lang)}</span>
-                              </div>
-                            </div>
-
-                            {/* Payment History inside Agreement Card */}
-                            {agPayments.length > 0 && (
-                              <div className="border border-slate-200 rounded-lg divide-y divide-slate-100">
-                                <div className="px-3 py-1.5 bg-slate-50 font-semibold text-[11px] text-slate-600 flex items-center gap-1.5">
-                                  <History className="w-3.5 h-3.5" />
-                                  <span>{bi('Installment Payment History', 'কিস্তি পরিশোধের ইতিহাস')}</span>
-                                </div>
-                                {agPayments.map(pmt => (
-                                  <div key={pmt.id} className="px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                                    <div>
-                                      <span className="font-mono font-bold text-slate-800">{pmt.receiptNumber}</span>
-                                      <span className="text-slate-500 ml-2">
-                                        {formatDate(pmt.paymentDate, lang)} · {paymentLabel(pmt.paymentMethod)} · {pmt.collectedBy}
-                                      </span>
-                                      {pmt.status === 'reversed' && (
-                                        <span className="ml-2 px-1.5 py-0.5 bg-rose-100 text-rose-800 rounded font-bold text-[10px]">
-                                          {bi('REVERSED', 'বাতিলকৃত')} ({pmt.reversalReason})
-                                        </span>
-                                      )}
-                                    </div>
-                                    <div className="flex items-center gap-2">
-                                      <span className={`font-mono-num font-bold ${pmt.status === 'reversed' ? 'line-through text-slate-400' : 'text-emerald-700'}`}>
-                                        {formatCurrency(pmt.amount, lang)}
-                                      </span>
-                                      {pmt.status === 'posted' && (
-                                        <>
-                                          <button
-                                            type="button"
-                                            onClick={() =>
-                                              printInstallmentPaymentReceipt({
-                                                payment: pmt,
-                                                agreement: ag,
-                                                settings: { ...settings, language: lang },
-                                                activeBranch,
-                                              })
-                                            }
-                                            className="p-1 text-slate-600 hover:bg-slate-100 rounded border border-slate-200 cursor-pointer"
-                                            title={bi('Print Receipt', 'রসিদ প্রিন্ট')}
-                                          >
-                                            <Printer className="w-3 h-3" />
-                                          </button>
-                                          {canReverseInstallment && (
-                                            <button
-                                              type="button"
-                                              onClick={() => {
-                                                setReversingInstPaymentId(pmt.id);
-                                                setReversalReasonInput('');
-                                              }}
-                                              className="flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded cursor-pointer"
-                                            >
-                                              <RotateCcw className="w-3 h-3" />
-                                              <span>{bi('Reverse', 'রিভার্স')}</span>
-                                            </button>
-                                          )}
-                                        </>
-                                      )}
-                                    </div>
-                                    {reversingInstPaymentId === pmt.id && (
-                                      <div className="w-full mt-1.5 p-2 bg-rose-50 border border-rose-200 rounded flex items-center gap-2">
-                                        <input
-                                          type="text"
-                                          value={reversalReasonInput}
-                                          onChange={e => setReversalReasonInput(e.target.value)}
-                                          placeholder={bi('Reason for reversal...', 'বাতিল করার কারণ...')}
-                                          className="flex-1 p-1 border border-rose-300 rounded bg-white text-xs"
-                                        />
-                                        <button
-                                          type="button"
-                                          onClick={() => setReversingInstPaymentId(null)}
-                                          className="px-2 py-1 text-[10px] text-slate-600"
-                                        >
-                                          {bi('Cancel', 'বাতিল')}
-                                        </button>
-                                        <button
-                                          type="button"
-                                          disabled={isReversingInst}
-                                          onClick={async () => {
-                                            if (!reversalReasonInput.trim()) return;
-                                            setIsReversingInst(true);
-                                            try {
-                                              await reverseInstallmentPayment(pmt.id, reversalReasonInput.trim());
-                                              setReversingInstPaymentId(null);
-                                              setReversalReasonInput('');
-                                            } finally {
-                                              setIsReversingInst(false);
-                                            }
-                                          }}
-                                          className="px-2.5 py-1 text-[10px] font-bold text-white bg-rose-600 rounded cursor-pointer"
-                                        >
-                                          {bi('Confirm', 'নিশ্চিত করুন')}
-                                        </button>
-                                      </div>
-                                    )}
-                                  </div>
-                                ))}
-                              </div>
-                            )}
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-
-              <div className="px-5 py-3 bg-slate-50 border-t border-slate-200 flex justify-end shrink-0">
-                <button
-                  type="button"
-                  onClick={() => setInstallmentProfileCustomerId(null)}
-                  className="px-4 py-2 text-xs font-semibold text-slate-700 bg-slate-200 hover:bg-slate-300 rounded-lg cursor-pointer"
-                >
-                  {bi('Close', 'বন্ধ করুন')}
-                </button>
-              </div>
-            </div>
-          </div>
-        );
-      })()}
-
-      {/* Quick Collect Installment Payment Modal inside CustomersView */}
-      {collectingAgreement && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs overflow-y-auto">
-          <div className="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-md max-h-[90dvh] overflow-y-auto my-auto p-5 space-y-4">
-            <div className="flex items-center justify-between border-b pb-2">
-              <div>
-                <h3 className="font-bold text-sm text-slate-900 flex items-center gap-1.5">
-                  <CreditCard className="w-4 h-4 text-emerald-600" />
-                  <span>{bi('Collect Installment', 'কিস্তি আদায়')} ({collectingAgreement.agreementCode})</span>
-                </h3>
-                <span className="text-[11px] text-slate-500">
-                  {collectingAgreement.customerName} · {bi('Remaining:', 'বাকি:')} {formatCurrency(collectingAgreement.remainingDue, lang)}
-                </span>
-              </div>
-              <button type="button" onClick={() => setCollectingAgreement(null)} className="text-slate-400 hover:text-slate-600">
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            {completedInstPayment ? (
-              <div className="space-y-4 text-xs">
-                <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-center space-y-1">
-                  <CheckCircle2 className="w-7 h-7 text-emerald-600 mx-auto" />
-                  <div className="font-bold text-emerald-950">{bi('Payment Recorded!', 'পেমেন্ট সংরক্ষিত হয়েছে!')}</div>
-                  <div className="font-mono text-slate-700">
-                    {bi('Receipt:', 'রসিদ:')} {completedInstPayment.payment.receiptNumber} · {bi('Paid:', 'পরিশোধ:')} {formatCurrency(completedInstPayment.payment.amount, lang)}
-                  </div>
-                </div>
-                <div className="flex justify-end gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setCollectingAgreement(null)}
-                    className="px-3.5 py-2 text-xs font-semibold bg-slate-100 rounded-lg"
-                  >
-                    {bi('Done', 'সম্পন্ন')}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const res = printInstallmentPaymentReceipt({
-                        payment: completedInstPayment.payment,
-                        agreement: completedInstPayment.agreement,
-                        settings: { ...settings, language: lang },
-                        activeBranch,
-                      });
-                      if (res?.opened) {
-                        feedback.showInfo(
-                          bi('Print dialog opened', 'প্রিন্ট ডায়ালগ খোলা হয়েছে'),
-                          `${bi('Receipt', 'রসিদ')} ${completedInstPayment.payment.receiptNumber}`,
-                          'inst_receipt_print'
-                        );
-                      } else if (res && !res.cancelled) {
-                        feedback.showError(
-                          bi('Print failed', 'প্রিন্ট ব্যর্থ হয়েছে'),
-                          res.error || bi('Could not open system print dialog.', 'সিস্টেম প্রিন্ট ডায়ালগ খোলা যায়নি।')
-                        );
-                      }
-                    }}
-                    className="flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-white bg-[#0B2A6B] active:scale-95 rounded-lg transition-all cursor-pointer"
-                  >
-                    <Printer className="w-4 h-4" />
-                    <span>{bi('Print Receipt', 'রসিদ প্রিন্ট করুন')}</span>
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <form
-                onSubmit={async (e) => {
-                  e.preventDefault();
-                  if (isSubmittingInstPay || instPayLockRef.current) return;
-                  setInstPayError(null);
-                  const amt = roundMoney(Number(instPayAmount) || 0);
-                  if (amt <= 0 || amt > collectingAgreement.remainingDue + 0.01) {
-                    const msg = bi(
-                      `Enter an amount between ৳1 and ${formatCurrency(collectingAgreement.remainingDue, lang)}.`,
-                      `অনুগ্রহ করে ৳১ থেকে ${formatCurrency(collectingAgreement.remainingDue, lang)} এর মধ্যে পরিমাণ লিখুন।`
-                    );
-                    setInstPayError(msg);
-                    feedback.showWarning(bi('Invalid Amount', 'অবৈধ পরিমাণ'), msg);
-                    return;
-                  }
-                  instPayLockRef.current = true;
-                  setIsSubmittingInstPay(true);
-                  const toastId = `cust_inst_pay_${collectingAgreement.id}`;
-                  feedback.showLoading(
-                    bi('Recording installment...', 'কিস্তি সংরক্ষণ হচ্ছে...'),
-                    `${bi('Collecting', 'আদায়')} ${formatCurrency(amt, lang)}`,
-                    toastId
-                  );
-                  try {
-                    const pmt = await collectInstallmentPayment({
-                      agreementId: collectingAgreement.id,
-                      paymentDate: instPayDate,
-                      amount: amt,
-                      paymentMethod: instPayMethod,
-                      accountId: instPayAccountId || accounts[0]?.id || '',
-                      receiptNumber: instPayReceiptNo.trim() || undefined,
-                      collectedBy: staffNameDefault,
-                      remarks: instPayRemarks.trim() || undefined,
-                      clientTxId: instPayClientTxId,
-                    });
-                    const updatedAg = installmentAgreements.find(a => a.id === collectingAgreement.id) || {
-                      ...collectingAgreement,
-                      remainingDue: roundMoney(Math.max(0, collectingAgreement.remainingDue - amt)),
-                    };
-                    setCompletedInstPayment({ payment: pmt, agreement: updatedAg });
-                    feedback.showSuccess(
-                      bi('Installment Recorded!', 'কিস্তি সংরক্ষিত হয়েছে!'),
-                      `${bi('Receipt', 'রসিদ')} ${pmt.receiptNumber} ${bi('saved.', 'সংরক্ষিত হয়েছে।')}`,
-                      toastId
-                    );
-                  } catch (err: any) {
-                    const msg = err?.message || bi('Failed to record payment.', 'পেমেন্ট সংরক্ষণ ব্যর্থ হয়েছে।');
-                    setInstPayError(msg);
-                    feedback.showError(bi('Installment payment failed', 'কিস্তি পরিশোধ ব্যর্থ হয়েছে'), msg, { id: toastId });
-                  } finally {
-                    instPayLockRef.current = false;
-                    setIsSubmittingInstPay(false);
-                  }
-                }}
-                className="space-y-3 text-xs"
-              >
-                {instPayError && (
-                  <div className="p-2 bg-rose-50 border border-rose-200 text-rose-700 rounded-lg">{instPayError}</div>
-                )}
-                <div className="grid grid-cols-2 gap-2">
-                  <div>
-                    <label className="block font-medium text-slate-700 mb-1">{bi('Amount *', 'পরিমাণ *')}</label>
-                    <input
-                      type="number"
-                      required
-                      min="1"
-                      step="any"
-                      max={collectingAgreement.remainingDue}
-                      value={instPayAmount}
-                      onChange={e => setInstPayAmount(e.target.value === '' ? '' : Number(e.target.value))}
-                      className="w-full p-2 border border-slate-200 rounded-lg font-mono-num font-bold text-emerald-700"
-                    />
-                  </div>
-                  <div>
-                    <label className="block font-medium text-slate-700 mb-1">{bi('Date *', 'তারিখ *')}</label>
-                    <input
-                      type="date"
-                      required
-                      value={instPayDate}
-                      onChange={e => setInstPayDate(e.target.value)}
-                      className="w-full p-2 border border-slate-200 rounded-lg"
-                    />
-                  </div>
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <div>
-                    <label className="block font-medium text-slate-700 mb-1">{bi('Method', 'পদ্ধতি')}</label>
-                    <select
-                      value={instPayMethod}
-                      onChange={e => setInstPayMethod(e.target.value as PaymentMethod)}
-                      className="w-full p-2 border border-slate-200 rounded-lg bg-white"
-                    >
-                      <option value="cash">{paymentLabel('cash')}</option>
-                      <option value="bkash">{paymentLabel('bkash')}</option>
-                      <option value="nagad">{paymentLabel('nagad')}</option>
-                      <option value="rocket">{paymentLabel('rocket')}</option>
-                      <option value="bank">{paymentLabel('bank')}</option>
-                      <option value="card">{paymentLabel('card')}</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block font-medium text-slate-700 mb-1">{bi('Account *', 'অ্যাকাউন্ট *')}</label>
-                    <select
-                      value={instPayAccountId}
-                      onChange={e => setInstPayAccountId(e.target.value)}
-                      className="w-full p-2 border border-slate-200 rounded-lg bg-white"
-                    >
-                      {accounts.map(a => (
-                        <option key={a.id} value={a.id}>{a.name}</option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <div>
-                    <label className="block font-medium text-slate-700 mb-1">{bi('Receipt #', 'রসিদ নং')}</label>
-                    <input
-                      type="text"
-                      value={instPayReceiptNo}
-                      onChange={e => setInstPayReceiptNo(e.target.value)}
-                      className="w-full p-2 border border-slate-200 rounded-lg font-mono"
-                    />
-                  </div>
-                  <div>
-                    <label className="block font-medium text-slate-700 mb-1">{bi('Remarks', 'মন্তব্য')}</label>
-                    <input
-                      type="text"
-                      value={instPayRemarks}
-                      onChange={e => setInstPayRemarks(e.target.value)}
-                      className="w-full p-2 border border-slate-200 rounded-lg"
-                    />
-                  </div>
-                </div>
-                <div className="flex justify-end gap-2 pt-2 border-t">
-                  <button
-                    type="button"
-                    onClick={() => setCollectingAgreement(null)}
-                    className="px-3 py-1.5 text-xs text-slate-600 hover:bg-slate-100 rounded-lg"
-                  >
-                    {bi('Cancel', 'বাতিল')}
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={isSubmittingInstPay}
-                    className="px-4 py-1.5 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg"
-                  >
-                    {isSubmittingInstPay ? bi('Saving...', 'সংরক্ষণ হচ্ছে...') : bi('Confirm Payment', 'পেমেন্ট নিশ্চিত করুন')}
-                  </button>
-                </div>
-              </form>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* Installment Slip Preview / Print / A4 PDF Modal */}
-      <InstallmentSlipPreviewModal
-        isOpen={Boolean(slipAgreement)}
-        agreement={slipAgreement}
-        customer={slipAgreement ? customers.find(c => c.id === slipAgreement.customerId) || null : null}
-        settings={{ ...settings, language: lang }}
-        activeBranch={activeBranch}
-        onClose={() => setSlipAgreement(null)}
-      />
     </div>
   );
 };

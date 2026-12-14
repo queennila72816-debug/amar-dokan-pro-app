@@ -26,7 +26,6 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = React.memo(({
     products,
     customers,
     sales,
-    installmentAgreements,
     branches,
     authorizedBranches,
     activeBranchId,
@@ -43,12 +42,11 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = React.memo(({
     [authorizedBranches]
   );
 
-  const { lowStockCount, dueCustomerCount, overdueInstallmentCount } = useMemo(() => {
+  const { lowStockCount, dueCustomerCount } = useMemo(() => {
     const counts = computeBranchAlertCounts({
       products,
       customers,
       sales,
-      installmentAgreements,
       branches,
       activeBranchId,
       authorizedBranchIds,
@@ -56,13 +54,11 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = React.memo(({
     return {
       lowStockCount: counts.outOfStockCount + counts.lowStockCount,
       dueCustomerCount: counts.dueCustomersCount,
-      overdueInstallmentCount: counts.overdueInstallmentCount,
     };
   }, [
     products,
     customers,
     sales,
-    installmentAgreements,
     branches,
     activeBranchId,
     authorizedBranchIds,
@@ -71,12 +67,13 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = React.memo(({
   const getTabBadge = (tabId: string): number | undefined => {
     if (tabId === 'customers' && dueCustomerCount > 0) return dueCustomerCount;
     if (tabId === 'products' && lowStockCount > 0) return lowStockCount;
-    if (tabId === 'installments' && overdueInstallmentCount > 0) return overdueInstallmentCount;
     return undefined;
   };
 
-  const totalAlerts = lowStockCount + overdueInstallmentCount;
-  const isMoreModuleActive = !isDrawerOpen && !primaryTabs.some(t => t.id === activeTab);
+  const totalAlerts = lowStockCount;
+  const isMoreModuleActive =
+    !isDrawerOpen &&
+    !primaryTabs.some(t => t.id === activeTab);
 
   return (
     <nav

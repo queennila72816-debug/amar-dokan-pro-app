@@ -10,8 +10,6 @@ import {
   SalePayment,
   ComboOffer,
   ComboPackageSaleRecord,
-  InstallmentAgreement,
-  InstallmentDurationMonths,
 } from '../../types';
 import { useTranslation } from '../../i18n/LanguageContext';
 import { InvoiceModal } from './InvoiceModal';
@@ -24,13 +22,6 @@ import {
   resolveProductColors,
   resolveProductImage,
 } from '../../utils/productImageResolver';
-import {
-  buildInstallmentItemsFromSaleItems,
-  calculateInstallmentSchedule,
-  getDefaultFirstDueDate,
-  getTodayIsoDate,
-} from '../../utils/installmentUtils';
-import { InstallmentSlipPreviewModal } from '../installments/InstallmentSlipPreviewModal';
 import { Module2DIcon } from '../icons/Protiva2DIcons';
 import { PaymentMethodIcon } from '../icons/PaymentMethodIcons';
 import {
@@ -88,7 +79,7 @@ import {
   resetViolatedItemsToSafePrice,
   buildApprovalPayloads,
 } from '../../utils/minPriceUtils';
-import { addDaysToIsoDate } from '../../utils/dueManagementUtils';
+import { addDaysToIsoDate, getLocalIsoDate } from '../../utils/dueManagementUtils';
 import { belowFloorService } from '../../services/belowFloorService';
 import { resolveConcreteBranchId } from '../../utils/dashboardMetrics';
 import { speakVoiceEvent } from '../../utils/voiceAssistant';
@@ -122,7 +113,6 @@ export const POSView: React.FC<POSViewProps> = ({ onOpenMobileWirelessScanner })
     setPosCart: setCart,
     pendingPosSelection,
     setPendingPosSelection,
-    createInstallmentAgreement,
     isOnline,
     reloadBelowFloorApprovals,
     hasPermission,
@@ -197,14 +187,9 @@ export const POSView: React.FC<POSViewProps> = ({ onOpenMobileWirelessScanner })
   const [variantProduct, setVariantProduct] = useState<Product | null>(null);
   const [variantModalColorFilter, setVariantModalColorFilter] = useState<string>('all');
 
-  // Completed Invoice Modal, Credit Due Date & Optional Installment Plan
+  // Completed Invoice Modal & Credit Due Date
   const [completedSale, setCompletedSale] = useState<Sale | null>(null);
-  const [creditDueDate, setCreditDueDate] = useState<string>(() => addDaysToIsoDate(getTodayIsoDate(), 7));
-  const [isInstallmentPlan, setIsInstallmentPlan] = useState(false);
-  const [installmentDurationMonths, setInstallmentDurationMonths] = useState<InstallmentDurationMonths>(6);
-  const [installmentFirstDueDate, setInstallmentFirstDueDate] = useState<string>(getDefaultFirstDueDate());
-  const [completedInstallmentAgreement, setCompletedInstallmentAgreement] = useState<InstallmentAgreement | null>(null);
-  const [isInstallmentSlipModalOpen, setIsInstallmentSlipModalOpen] = useState(false);
+  const [creditDueDate, setCreditDueDate] = useState<string>(() => addDaysToIsoDate(getLocalIsoDate(), 7));
 
   // Min Safe Price Protection & Server-Verified Admin Auth Modal
   const [isAdminAuthModalOpen, setIsAdminAuthModalOpen] = useState(false);
@@ -1495,7 +1480,7 @@ export const POSView: React.FC<POSViewProps> = ({ onOpenMobileWirelessScanner })
         total: grandTotal,
         paid: actualPaid,
         due: dueAmount,
-        dueDate: dueAmount > 0 && !isInstallmentPlan ? creditDueDate || undefined : undefined,
+        dueDate: dueAmount > 0 ? creditDueDate || undefined : undefined,
         discountAuthorizedBy: effectiveAdminApprover || undefined,
         approvalToken: effectiveToken || undefined,
         belowFloorReason: effectiveReason || undefined,
@@ -1522,34 +1507,6 @@ export const POSView: React.FC<POSViewProps> = ({ onOpenMobileWirelessScanner })
         reloadBelowFloorApprovals().catch(() => {});
       }
 
-      // If Installment Plan enabled for a due sale with a registered customer, create the agreement
-      let createdAgreement: InstallmentAgreement | null = null;
-      if (isInstallmentPlan && dueAmount > 0 && selectedCustomer) {
-        try {
-          createdAgreement = await createInstallmentAgreement({
-            customerId: selectedCustomer.id,
-            saleId: saleRecord.id,
-            branchId: saleRecord.branchId,
-            invoiceNumber: saleRecord.invoiceNumber,
-            items: buildInstallmentItemsFromSaleItems(combinedSaleItems),
-            totalPurchaseAmount: grandTotal,
-            downPayment: actualPaid,
-            durationMonths: installmentDurationMonths,
-            firstDueDate: installmentFirstDueDate,
-            agreementDate: getTodayIsoDate(),
-            notes: notes.trim() || undefined,
-          });
-        } catch (instErr: any) {
-          showPosNotice(
-            'warning',
-            bi(
-              `Sale saved, but installment plan creation failed: ${instErr?.message || 'Error'}`,
-              `বিক্রয় সংরক্ষিত হয়েছে, তবে কিস্তি পরিকল্পনা তৈরি ব্যর্থ: ${instErr?.message || 'ত্রুটি'}`
-            )
-          );
-        }
-      }
-
       // Reset Form
       pendingClientTxIdRef.current = null;
       cartRef.current = [];
@@ -1568,11 +1525,9 @@ export const POSView: React.FC<POSViewProps> = ({ onOpenMobileWirelessScanner })
       setApprovedReasonText('');
       setBelowFloorReason('');
       setAppliedOffers([]);
-      setIsInstallmentPlan(false);
-      setCreditDueDate(addDaysToIsoDate(getTodayIsoDate(), 7));
+      setCreditDueDate(addDaysToIsoDate(getLocalIsoDate(), 7));
 
       // Open Invoice & Close mobile drawer (no intrusive Sale Completed popup)
-      setCompletedInstallmentAgreement(createdAgreement);
       setCompletedSale(saleRecord);
       setIsMobileCartOpen(false);
       setPosNotice(null);
@@ -2727,7 +2682,7 @@ export const POSView: React.FC<POSViewProps> = ({ onOpenMobileWirelessScanner })
                 <span className="font-mono-num">{formatMoney(dueAmount)}</span>
               </div>
 
-              {selectedCustomerId && !isInstallmentPlan && (
+              {selectedCustomerId && (
                 <div className="flex flex-wrap items-center justify-between gap-2 px-2 py-1.5 rounded-lg border border-amber-200 bg-amber-50/70">
                   <label className="text-[11px] font-bold text-amber-900 flex items-center gap-1">
                     <CalendarClock className="w-3.5 h-3.5 text-amber-700" />
@@ -2739,55 +2694,6 @@ export const POSView: React.FC<POSViewProps> = ({ onOpenMobileWirelessScanner })
                     onChange={e => setCreditDueDate(e.target.value)}
                     className="px-2 py-0.5 text-[11px] border border-amber-300 rounded bg-white font-semibold text-slate-800"
                   />
-                </div>
-              )}
-
-              {selectedCustomerId && (
-                <div className="p-2 rounded-lg border border-blue-200 bg-blue-50/70 space-y-1.5">
-                  <label className="flex items-center justify-between gap-2 text-[11px] font-bold text-[#0B2A6B] cursor-pointer">
-                    <span className="flex items-center gap-1.5">
-                      <CalendarClock className="w-3.5 h-3.5" />
-                      <span>{bi('Installment Plan (1–6 Months)', 'কিস্তি পরিকল্পনা (১–৬ মাস)')}</span>
-                    </span>
-                    <input
-                      type="checkbox"
-                      checked={isInstallmentPlan}
-                      onChange={e => setIsInstallmentPlan(e.target.checked)}
-                    />
-                  </label>
-                  {isInstallmentPlan && (
-                    <div className="grid grid-cols-2 gap-1.5 pt-1 text-[11px]">
-                      <select
-                        value={installmentDurationMonths}
-                        onChange={e => setInstallmentDurationMonths(Number(e.target.value) as InstallmentDurationMonths)}
-                        className="p-1 border border-blue-200 rounded bg-white font-semibold text-[#0B2A6B]"
-                      >
-                        {[1, 2, 3, 4, 5, 6].map(m => (
-                          <option key={m} value={m}>
-                            {bi(`${m} Month${m > 1 ? 's' : ''}`, `${formatNum(m)} মাস`)}
-                          </option>
-                        ))}
-                      </select>
-                      <input
-                        type="date"
-                        value={installmentFirstDueDate}
-                        onChange={e => setInstallmentFirstDueDate(e.target.value)}
-                        className="p-1 border border-blue-200 rounded bg-white"
-                      />
-                      <div className="col-span-2 text-[10px] font-semibold text-blue-900 flex justify-between">
-                        <span>{bi('Monthly Installment:', 'মাসিক কিস্তি:')}</span>
-                        <span className="font-mono-num">
-                          {formatMoney(
-                            calculateInstallmentSchedule(
-                              dueAmount,
-                              installmentDurationMonths,
-                              installmentFirstDueDate
-                            ).monthlyInstallment
-                          )}
-                        </span>
-                      </div>
-                    </div>
-                  )}
                 </div>
               )}
             </div>
@@ -3555,7 +3461,7 @@ export const POSView: React.FC<POSViewProps> = ({ onOpenMobileWirelessScanner })
                   </div>
                 )}
 
-                {dueAmount > 0 && selectedCustomerId && !isInstallmentPlan && (
+                {dueAmount > 0 && selectedCustomerId && (
                   <div className="p-3 rounded-xl border border-amber-200 bg-amber-50/70 flex items-center justify-between gap-2">
                     <label className="text-xs font-bold text-amber-900 flex items-center gap-1.5">
                       <CalendarClock className="w-4 h-4 text-amber-700" />
@@ -3614,49 +3520,6 @@ export const POSView: React.FC<POSViewProps> = ({ onOpenMobileWirelessScanner })
                         >
                           {bi('Request Admin Approval', 'অ্যাডমিন অনুমোদন নিন')}
                         </button>
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                {dueAmount > 0 && selectedCustomerId && (
-                  <div className="p-3 rounded-xl border border-blue-200 bg-blue-50/70 space-y-2">
-                    <label className="flex items-center justify-between gap-2 text-xs font-bold text-[#0B2A6B] cursor-pointer">
-                      <span className="flex items-center gap-1.5">
-                        <CalendarClock className="w-4 h-4" />
-                        <span>{bi('Convert Due to Installment Plan (1–6M)', 'বকেয়াকে কিস্তিতে রূপান্তর (১–৬ মাস)')}</span>
-                      </span>
-                      <input
-                        type="checkbox"
-                        checked={isInstallmentPlan}
-                        onChange={e => setIsInstallmentPlan(e.target.checked)}
-                      />
-                    </label>
-                    {isInstallmentPlan && (
-                      <div className="grid grid-cols-2 gap-2 text-xs">
-                        <div>
-                          <label className="block text-[10px] text-slate-600 mb-0.5">{bi('Duration', 'মেয়াদ')}</label>
-                          <select
-                            value={installmentDurationMonths}
-                            onChange={e => setInstallmentDurationMonths(Number(e.target.value) as InstallmentDurationMonths)}
-                            className="w-full p-1.5 border border-blue-200 rounded-lg bg-white font-semibold"
-                          >
-                            {[1, 2, 3, 4, 5, 6].map(m => (
-                              <option key={m} value={m}>
-                                {bi(`${m} Month${m > 1 ? 's' : ''}`, `${formatNum(m)} মাস`)}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-                        <div>
-                          <label className="block text-[10px] text-slate-600 mb-0.5">{bi('First Due Date', 'প্রথম কিস্তির তারিখ')}</label>
-                          <input
-                            type="date"
-                            value={installmentFirstDueDate}
-                            onChange={e => setInstallmentFirstDueDate(e.target.value)}
-                            className="w-full p-1.5 border border-blue-200 rounded-lg bg-white"
-                          />
-                        </div>
                       </div>
                     )}
                   </div>
@@ -3956,7 +3819,6 @@ export const POSView: React.FC<POSViewProps> = ({ onOpenMobileWirelessScanner })
           sale={completedSale}
           onClose={() => {
             setCompletedSale(null);
-            setCompletedInstallmentAgreement(null);
             setPosNotice(null);
             feedback.dismiss('pos_checkout');
             feedback.dismiss('pos_inline_notice');
@@ -3964,24 +3826,8 @@ export const POSView: React.FC<POSViewProps> = ({ onOpenMobileWirelessScanner })
             feedback.dismiss('invoice_preview');
           }}
           settings={settings}
-          installmentAgreement={completedInstallmentAgreement}
-          onOpenInstallmentSlip={() => setIsInstallmentSlipModalOpen(true)}
         />
       )}
-
-      {/* Post-Sale Installment Slip Preview / Print / PDF Modal */}
-      <InstallmentSlipPreviewModal
-        isOpen={isInstallmentSlipModalOpen && Boolean(completedInstallmentAgreement)}
-        agreement={completedInstallmentAgreement}
-        customer={
-          completedInstallmentAgreement
-            ? customers.find(c => c.id === completedInstallmentAgreement.customerId) || null
-            : null
-        }
-        settings={settings}
-        activeBranch={branches.find(b => b.id === activeBranchId) || branches[0]}
-        onClose={() => setIsInstallmentSlipModalOpen(false)}
-      />
 
       {/* Server-Verified Admin Authorization Modal for Below-Floor Selling Protection */}
       {isAdminAuthModalOpen && (

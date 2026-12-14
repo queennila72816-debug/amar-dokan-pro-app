@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import {
   computeUnifiedDashboardSnapshot,
   computeDashboardMetrics,
-  computeInstallmentDashboardStats,
   computeSellerDashboardMetrics,
   computeBranchAlertCounts,
   resolveBranchScope,
@@ -12,8 +11,6 @@ import {
   Branch,
   Customer,
   Expense,
-  InstallmentAgreement,
-  InstallmentPaymentRecord,
   Product,
   Purchase,
   Sale,
@@ -156,13 +153,13 @@ async function runTests() {
       createdAt: todayIso,
     },
     {
-      id: 'cust-main-inst',
+      id: 'cust-main-credit',
       name: 'Karim Home',
       mobile: '01722222222',
       customerType: 'retail',
       creditLimit: 100000,
       openingDue: 0,
-      currentDue: 15000, // EMI agreement remainingDue (while linked sale.due is stale 20000!)
+      currentDue: 15000,
       totalPurchase: 28000,
       totalPaid: 13000,
       branchId: 'br-main',
@@ -247,12 +244,12 @@ async function runTests() {
       branchId: 'br-main',
       status: 'partial',
     },
-    // Main Branch — Today 23:45 local (still today, NOT tomorrow!) — Installment linked sale
+    // Main Branch — Today 23:45 local (still today, NOT tomorrow!) — Partial credit sale due today
     {
-      id: 'sale-main-inst',
+      id: 'sale-main-credit',
       invoiceNumber: 'INV-M02',
       date: localIsoAt(2026, 12, 7, 23, 45),
-      customerId: 'cust-main-inst',
+      customerId: 'cust-main-credit',
       customerName: 'Karim Home',
       items: [
         {
@@ -271,10 +268,11 @@ async function runTests() {
       vatTaxRate: 0,
       vatTaxAmount: 0,
       total: 28000,
-      paid: 8000,
-      due: 20000, // Deliberately stale DB column (5000 EMI was paid later in installmentPayments)
+      paid: 13000,
+      due: 15000,
+      dueDate: todayIso,
       paymentMethod: 'cash',
-      payments: [{ method: 'cash', amount: 8000 }],
+      payments: [{ method: 'cash', amount: 13000 }],
       servedBy: 'Cashier Ali',
       sellerId: 'user-ali',
       branchId: 'br-main',
@@ -509,80 +507,6 @@ async function runTests() {
     },
   ];
 
-  // Installment agreement with 1 posted EMI (5000) and 1 REVERSED EMI (2000 - must be ignored!)
-  const installmentAgreements: InstallmentAgreement[] = [
-    {
-      id: 'agr-1',
-      businessId: 'biz-1',
-      branchId: 'br-main',
-      agreementCode: 'INS-0001',
-      customerId: 'cust-main-inst',
-      customerName: 'Karim Home',
-      customerMobile: '01722222222',
-      saleId: 'sale-main-inst',
-      invoiceNumber: 'INV-M02',
-      items: [],
-      totalPurchaseAmount: 28000,
-      downPayment: 8000,
-      installmentBalance: 20000,
-      durationMonths: 4,
-      monthlyInstallment: 5000,
-      firstDueDate: yesterdayIso,
-      agreementDate: todayIso,
-      nextDueDate: todayIso,
-      totalPaidAmount: 13000,
-      installmentsPaid: 1,
-      remainingDue: 15000,
-      overdueAmount: 5000,
-      status: 'partial',
-      schedule: [
-        { installmentNumber: 1, labelEn: '1st', labelBn: '১ম', dueDate: yesterdayIso, amount: 5000, paidAmount: 5000, status: 'paid' },
-        { installmentNumber: 2, labelEn: '2nd', labelBn: '২য়', dueDate: yesterdayIso, amount: 5000, paidAmount: 0, status: 'overdue' },
-        { installmentNumber: 3, labelEn: '3rd', labelBn: '৩য়', dueDate: todayIso, amount: 5000, paidAmount: 0, status: 'due' },
-        { installmentNumber: 4, labelEn: '4th', labelBn: '৪র্থ', dueDate: '2027-01-07', amount: 5000, paidAmount: 0, status: 'due' },
-      ],
-      createdAt: todayIso,
-      updatedAt: todayIso,
-    },
-  ];
-
-  const installmentPayments: InstallmentPaymentRecord[] = [
-    {
-      id: 'ip-1',
-      businessId: 'biz-1',
-      agreementId: 'agr-1',
-      agreementCode: 'INS-0001',
-      customerId: 'cust-main-inst',
-      customerName: 'Karim Home',
-      paymentDate: todayIso,
-      amount: 5000,
-      paymentMethod: 'cash',
-      accountId: 'acc-main-cash',
-      accountName: 'Main Cash',
-      receiptNumber: 'EMI-001',
-      collectedBy: 'Admin',
-      status: 'posted',
-      createdAt: todayIso,
-    },
-    {
-      id: 'ip-rev',
-      businessId: 'biz-1',
-      agreementId: 'agr-1',
-      agreementCode: 'INS-0001',
-      customerId: 'cust-main-inst',
-      customerName: 'Karim Home',
-      paymentDate: todayIso,
-      amount: 2000,
-      paymentMethod: 'cash',
-      accountId: 'acc-main-cash',
-      accountName: 'Main Cash',
-      receiptNumber: 'EMI-002',
-      collectedBy: 'Admin',
-      status: 'reversed', // Must NOT count in installmentCollectedTotal!
-      createdAt: todayIso,
-    },
-  ];
-
   // =========================================================================
   // TEST 1: Single Branch ('br-main') — Verify all 14 metrics + returned COGS + due reconciliation
   // =========================================================================
@@ -597,8 +521,6 @@ async function runTests() {
       accounts,
       branches,
       saleReturns,
-      installmentAgreements,
-      installmentPayments,
       activeBranchId: 'br-main',
       range: 'today',
       chartDays: 14,
@@ -606,7 +528,6 @@ async function runTests() {
     });
 
     const m = snap.metrics;
-    const inst = snap.installmentKpis;
     const due = snap.dueAlertMetrics;
 
     // 1. Total Sales: INV-M01 net (5000 - 2500 = 2500) + INV-M02 (28000) = 30500 (voided excluded!)
@@ -648,25 +569,20 @@ async function runTests() {
     assert.equal(m.topSellingProducts[1].quantitySold, 1); // 2 sold - 1 returned = 1
     assert.equal(m.topSellingProducts[1].revenue, 2500);
 
-    // Installment KPIs (br-main today):
-    assert.equal(inst.installmentSalesTotal, 28000);
-    assert.equal(inst.installmentCollectedTotal, 13000); // 8000 down + 5000 posted EMI (2000 reversed excluded)
-    assert.equal(inst.remainingInstallmentBalance, 15000);
-
     // Due Alerts (br-main):
-    // Overdue credit INV-M01 (2000 due yesterday) + Overdue EMI #2 (5000 yesterday) = 7000 (overdueCount = 2)
-    // Today Due EMI #3 = 5000 (todayCount = 1)
+    // Overdue credit INV-M01 (2000 due yesterday) -> overdueCount = 1, totalOverdue = 2000
+    // Today Due INV-M02 (15000 due today) -> todayCount = 1, todaysDue = 15000
     // Total Scheduled Receivable = 2000 + 15000 = 17000
-    assert.equal(due.overdueCount, 2);
-    assert.equal(due.totalOverdue, 7000);
+    assert.equal(due.overdueCount, 1);
+    assert.equal(due.totalOverdue, 2000);
     assert.equal(due.todayCount, 1);
-    assert.equal(due.todaysDue, 5000);
+    assert.equal(due.todaysDue, 15000);
     assert.equal(due.totalReceivable, 17000);
 
-    // Branch Performance uses installment remainingDue (15000) instead of stale sale.due (20000):
+    // Branch Performance uses credit sale dues accurately:
     const mainPerf = m.branchPerformance.find(b => b.branchId === 'br-main')!;
     const northPerf = m.branchPerformance.find(b => b.branchId === 'br-north')!;
-    assert.equal(mainPerf.dueTotal, 17000); // 2000 credit + 15000 installment
+    assert.equal(mainPerf.dueTotal, 17000); // 2000 + 15000
     assert.equal(northPerf.dueTotal, 1200);
   }
 
@@ -685,8 +601,6 @@ async function runTests() {
       accounts,
       branches,
       saleReturns,
-      installmentAgreements,
-      installmentPayments,
       activeBranchId: 'all',
       range: 'today',
       now,
@@ -701,8 +615,8 @@ async function runTests() {
     assert.equal(allSnap.metrics.totalStockValue, 123000); // 103000 + 20000
     assert.equal(allSnap.metrics.totalAccountBalance, 57000); // 45000 + 12000
     assert.equal(allSnap.metrics.accountCount, 2);
-    assert.equal(allSnap.dueAlertMetrics.todayCount, 2); // EMI #3 (5000) + North INV-N01 (1200)
-    assert.equal(allSnap.dueAlertMetrics.todaysDue, 6200);
+    assert.equal(allSnap.dueAlertMetrics.todayCount, 2); // Main INV-M02 (15000) + North INV-N01 (1200)
+    assert.equal(allSnap.dueAlertMetrics.todaysDue, 16200);
 
     // Staff authorized ONLY for ['br-north'] attempts to request 'all' or 'br-main':
     // resolveBranchScope must lock them strictly to 'br-north' and never leak 'br-main' data!
@@ -724,8 +638,6 @@ async function runTests() {
       accounts,
       branches,
       saleReturns,
-      installmentAgreements,
-      installmentPayments,
       activeBranchId: 'br-main', // Unauthorized attempt!
       authorizedBranchIds: ['br-north'],
       range: 'today',
@@ -744,19 +656,19 @@ async function runTests() {
   {
     const rToday = computeDashboardMetrics({
       sales, purchases, expenses, products, customers, suppliers, accounts, branches,
-      saleReturns, installmentAgreements, branchId: 'all', range: 'today', now,
+      saleReturns, branchId: 'all', range: 'today', now,
     });
     const r7d = computeDashboardMetrics({
       sales, purchases, expenses, products, customers, suppliers, accounts, branches,
-      saleReturns, installmentAgreements, branchId: 'all', range: '7d', now,
+      saleReturns, branchId: 'all', range: '7d', now,
     });
     const r30d = computeDashboardMetrics({
       sales, purchases, expenses, products, customers, suppliers, accounts, branches,
-      saleReturns, installmentAgreements, branchId: 'all', range: '30d', now,
+      saleReturns, branchId: 'all', range: '30d', now,
     });
     const rAll = computeDashboardMetrics({
       sales, purchases, expenses, products, customers, suppliers, accounts, branches,
-      saleReturns, installmentAgreements, branchId: 'all', range: 'all', now,
+      saleReturns, branchId: 'all', range: 'all', now,
     });
 
     assert.equal(rToday.salesTotal, 33700);
@@ -773,12 +685,11 @@ async function runTests() {
   }
 
   // =========================================================================
-  // TEST 4: Seller Dashboard Shared Metrics & Refund/Installment Reconciliation
+  // TEST 4: Seller Dashboard Shared Metrics & Refund Reconciliation
   // =========================================================================
   {
     const sellerMain = computeSellerDashboardMetrics({
       sales,
-      installmentAgreements,
       branches,
       activeBranchId: 'br-main',
       userId: 'user-ali',
@@ -789,9 +700,9 @@ async function runTests() {
     // Net sales: (5000 - 2500 = 2500) + 28000 = 30500 across 2 valid invoices (void excluded)
     assert.equal(sellerMain.todayTransactionCount, 2);
     assert.equal(sellerMain.todayTotalAmount, 30500);
-    // Cash paid: net INV-M01 paid = min(3000, 2500) = 2500 + INV-M02 down 8000 = 10500
-    assert.equal(sellerMain.methodBreakdown.cash, 10500);
-    // Due: INV-M01 (2000) + INV-M02 installment remainingDue (15000, NOT stale 20000!) = 17000
+    // Cash paid: net INV-M01 paid = min(3000, 2500) = 2500 + INV-M02 paid 13000 = 15500
+    assert.equal(sellerMain.methodBreakdown.cash, 15500);
+    // Due: INV-M01 (2000) + INV-M02 (15000) = 17000
     assert.equal(sellerMain.methodBreakdown.due, 17000);
   }
 
@@ -803,7 +714,6 @@ async function runTests() {
       products,
       customers,
       sales,
-      installmentAgreements,
       branches,
       activeBranchId: 'br-main',
       todayIso,
@@ -812,13 +722,11 @@ async function runTests() {
     assert.equal(mainAlerts.lowStockCount, 1); // prod-2
     assert.equal(mainAlerts.lossMakingCount, 0); // prod-3 is in north branch
     assert.equal(mainAlerts.dueCustomersCount, 2);
-    assert.equal(mainAlerts.overdueInstallmentCount, 1);
 
     const northAlerts = computeBranchAlertCounts({
       products,
       customers,
       sales,
-      installmentAgreements,
       branches,
       activeBranchId: 'br-north',
       todayIso,
@@ -827,26 +735,9 @@ async function runTests() {
     assert.equal(northAlerts.lowStockCount, 0);
     assert.equal(northAlerts.lossMakingCount, 1); // prod-3
     assert.equal(northAlerts.dueCustomersCount, 1);
-    assert.equal(northAlerts.overdueInstallmentCount, 0);
   }
 
-  // =========================================================================
-  // TEST 6: Installment Reversal Exclusion & P&L Daily Series Partial Return COGS
-  // =========================================================================
-  {
-    const instAll = computeInstallmentDashboardStats({
-      agreements: installmentAgreements,
-      payments: installmentPayments,
-      sales,
-      branchId: 'all',
-      range: 'all',
-      now,
-    });
-    assert.equal(instAll.installmentCollectedTotal, 13000);
-    assert.equal(instAll.remainingInstallmentBalance, 15000);
-  }
-
-  console.log('ALL DASHBOARD ACCURACY, BRANCH ISOLATION, DATE RANGE, INSTALLMENT & MOBILE/DESKTOP PARITY TESTS PASSED!');
+  console.log('ALL DASHBOARD ACCURACY, BRANCH ISOLATION, DATE RANGE & MOBILE/DESKTOP PARITY TESTS PASSED!');
 }
 
 runTests().catch(err => {
