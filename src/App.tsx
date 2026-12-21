@@ -130,6 +130,17 @@ const TAB_TO_MODULE_MAP: Record<string, LegacyAppModule> = {
   combos: 'combos',
   billing: 'billing',
   'wireless-scanner': 'pos',
+  'wmg-dashboard': 'wholesale-markets',
+  'wmg-markets': 'wholesale-markets',
+  'wmg-products': 'wholesale-markets',
+  'wmg-routes': 'wholesale-markets',
+  'wmg-suppliers': 'wholesale-markets',
+  'wmg-prices': 'wholesale-markets',
+  'wmg-favorites': 'wholesale-markets',
+  'wmg-notes': 'wholesale-markets',
+  'wmg-history': 'wholesale-markets',
+  'wmg-reports': 'wholesale-markets',
+  'wmg-settings': 'wholesale-markets',
 };
 
 const RouteModuleFallback: React.FC = () => {
@@ -309,6 +320,14 @@ const MainLayout: React.FC = () => {
       queryParams.get('type') === 'recovery'
     );
   });
+
+  // Google Maps Demo Key Quota Defense banner
+  const [mapsQuotaExceeded, setMapsQuotaExceeded] = useState(false);
+  useEffect(() => {
+    const onQuotaExceeded = () => setMapsQuotaExceeded(true);
+    window.addEventListener('gmp-quota-exceeded', onQuotaExceeded);
+    return () => window.removeEventListener('gmp-quota-exceeded', onQuotaExceeded);
+  }, []);
 
   // Quick Action Modal Triggers
   const [isAddProductOpen, setIsAddProductOpen] = useState(false);
@@ -681,6 +700,22 @@ const MainLayout: React.FC = () => {
       case 'billing':
         return renderRouteElement('billing');
 
+      case 'wmg-dashboard':
+      case 'wmg-markets':
+      case 'wmg-products':
+      case 'wmg-routes':
+      case 'wmg-suppliers':
+      case 'wmg-prices':
+      case 'wmg-favorites':
+      case 'wmg-notes':
+      case 'wmg-history':
+      case 'wmg-reports':
+      case 'wmg-settings':
+        return renderRouteElement('wholesale-markets', {
+          activeSubPage: activeTab,
+          onNavigateSubPage: (sub: string) => handleTabChange(sub),
+        });
+
       default:
         if (isSalesmanOrCashierRole(currentUserRole)) {
           return <SellerDashboardView onOpenPOS={() => handleTabChange('pos')} />;
@@ -704,6 +739,33 @@ const MainLayout: React.FC = () => {
       data-orientation={deviceLayout.orientation}
       className={adaptiveShell.rootClass}
     >
+      {/* Google Maps Demo Key Quota Exceeded Banner */}
+      {mapsQuotaExceeded && (
+        <div
+          role="alert"
+          className="sticky top-0 z-50 bg-amber-50 border-b border-amber-300 text-amber-950 px-4 py-2 text-xs flex items-center justify-between gap-3"
+        >
+          <span>
+            This app&apos;s Google Maps key has hit its quota limit.{' '}
+            <a
+              href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="underline font-semibold"
+            >
+              See how to fix quota exceeded errors
+            </a>
+          </span>
+          <button
+            type="button"
+            onClick={() => setMapsQuotaExceeded(false)}
+            className="text-amber-900 hover:underline font-medium shrink-0"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
       {/* Adaptive Top Header (Mobile / Tablet / Desktop) */}
       <Header
         layoutMode={deviceLayout.deviceType}

@@ -46,7 +46,8 @@ export type PermissionModuleKey =
   | 'invoice_printing'
   | 'barcode_label_printing'
   | 'user_management'
-  | 'application_settings';
+  | 'application_settings'
+  | 'wholesale_market_guide';
 
 export type PermissionActionsMap = Record<PermissionAction, boolean>;
 export type RolePermissionMatrix = Record<PermissionModuleKey, PermissionActionsMap>;

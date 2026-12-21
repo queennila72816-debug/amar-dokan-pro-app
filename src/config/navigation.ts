@@ -34,6 +34,37 @@ export const NAV_ITEMS: NavItemConfig[] = [
   { id: 'billing', label: 'Plan & Support', shortLabel: 'Plan', moduleKey: 'billing', group: 'Team & Settings' },
 ];
 
+export interface WholesaleMarketSubpageNav {
+  id:
+    | 'wmg-dashboard'
+    | 'wmg-markets'
+    | 'wmg-products'
+    | 'wmg-routes'
+    | 'wmg-suppliers'
+    | 'wmg-prices'
+    | 'wmg-favorites'
+    | 'wmg-notes'
+    | 'wmg-history'
+    | 'wmg-reports'
+    | 'wmg-settings';
+  label: string;
+  shortLabel: string;
+}
+
+export const WHOLESALE_MARKET_SUBPAGES: WholesaleMarketSubpageNav[] = [
+  { id: 'wmg-dashboard', label: 'Market Dashboard', shortLabel: 'Dashboard' },
+  { id: 'wmg-markets', label: 'All Markets', shortLabel: 'Markets' },
+  { id: 'wmg-products', label: 'Product Finder', shortLabel: 'Products' },
+  { id: 'wmg-routes', label: 'Route & Navigation', shortLabel: 'Routes' },
+  { id: 'wmg-suppliers', label: 'Supplier Directory', shortLabel: 'Suppliers' },
+  { id: 'wmg-prices', label: 'Wholesale Price List', shortLabel: 'Prices' },
+  { id: 'wmg-favorites', label: 'Favorite Markets', shortLabel: 'Favorites' },
+  { id: 'wmg-notes', label: 'My Shopping Notes', shortLabel: 'Notes' },
+  { id: 'wmg-history', label: 'Shopping History', shortLabel: 'History' },
+  { id: 'wmg-reports', label: 'Market Reports', shortLabel: 'Reports' },
+  { id: 'wmg-settings', label: 'Market Settings', shortLabel: 'Settings' },
+];
+
 export function getNavItemById(id: string): NavItemConfig | undefined {
   return NAV_ITEMS.find(item => item.id === id);
 }

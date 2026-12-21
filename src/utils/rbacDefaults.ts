@@ -133,6 +133,12 @@ export const PERMISSION_MODULES: PermissionDefinition[] = [
     category: 'Administration',
     description: 'Shop profile, VAT, branches, printer setup & system backup',
   },
+  {
+    key: 'wholesale_market_guide',
+    name: 'Wholesale Market Guide',
+    category: 'Inventory & Supply',
+    description: 'Bangladesh wholesale markets, routes, supplier directory, prices & shopping plans',
+  },
 ];
 
 function fullActions(enabled = true): PermissionActionsMap {
@@ -229,6 +235,7 @@ export const DEFAULT_ROLE_TEMPLATES: DefaultRoleTemplate[] = [
       barcode_label_printing: makeActions({ view: true, create: true, print: true, export: true }),
       user_management: makeActions({ view: true }),
       application_settings: makeActions({ view: false }),
+      wholesale_market_guide: makeActions({ view: true, create: true, edit: true, print: true, export: true }),
     }),
   },
   {
@@ -246,6 +253,7 @@ export const DEFAULT_ROLE_TEMPLATES: DefaultRoleTemplate[] = [
       // Strictly disabled for Salesman:
       user_management: fullActions(false),
       application_settings: fullActions(false),
+      wholesale_market_guide: makeActions({ view: true }),
     }),
   },
   {
@@ -266,6 +274,7 @@ export const DEFAULT_ROLE_TEMPLATES: DefaultRoleTemplate[] = [
       profit_loss_reports: makeActions({ view: true, print: true, export: true }),
       sales_reports: makeActions({ view: true, print: true, export: true }),
       invoice_printing: makeActions({ view: true, print: true, export: true }),
+      wholesale_market_guide: makeActions({ view: true, export: true }),
     }),
   },
   {
@@ -279,6 +288,7 @@ export const DEFAULT_ROLE_TEMPLATES: DefaultRoleTemplate[] = [
       stock_management: makeActions({ view: true, create: true, edit: true, print: true, export: true }),
       supplier_management: makeActions({ view: true, create: true, edit: true, export: true }),
       barcode_label_printing: makeActions({ view: true, create: true, print: true, export: true }),
+      wholesale_market_guide: makeActions({ view: true, create: true, edit: true, print: true, export: true }),
     }),
   },
   {
@@ -295,6 +305,7 @@ export const DEFAULT_ROLE_TEMPLATES: DefaultRoleTemplate[] = [
       invoice_printing: makeActions({ view: true, print: true }),
       user_management: fullActions(false),
       application_settings: fullActions(false),
+      wholesale_market_guide: makeActions({ view: true }),
     }),
   },
 ];
@@ -368,7 +379,8 @@ export type LegacyAppModule =
   | 'combos'
   | 'users'
   | 'billing'
-  | 'scanner';
+  | 'scanner'
+  | 'wholesale-markets';
 
 export function mapLegacyModuleToPermissionKeys(module: LegacyAppModule): PermissionModuleKey[] {
   switch (module) {
@@ -410,6 +422,8 @@ export function mapLegacyModuleToPermissionKeys(module: LegacyAppModule): Permis
       return ['application_settings'];
     case 'billing':
       return ['application_settings', 'accounts_transactions'];
+    case 'wholesale-markets':
+      return ['wholesale_market_guide'];
     default:
       return ['dashboard'];
   }
@@ -438,7 +452,9 @@ export function hasMatrixPermission(
   }
 
   const resolvedMatrix = matrix || getDefaultRoleTemplate(normalized).permissions;
-  const entry = resolvedMatrix[moduleKey];
+  const entry =
+    resolvedMatrix[moduleKey] ||
+    getDefaultRoleTemplate(normalized).permissions[moduleKey];
   if (!entry) return false;
   return Boolean(entry[action]);
 }

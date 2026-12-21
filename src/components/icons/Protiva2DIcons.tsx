@@ -30,7 +30,8 @@ export type ProtivaIconModuleId =
   | 'users'
   | 'sellers'
   | 'billing'
-  | 'platform-console';
+  | 'platform-console'
+  | 'wholesale-markets';
 
 export type ProtivaIconSizePreset = 'action' | 'sidebar' | 'header' | 'card' | 'empty';
 
@@ -322,6 +323,15 @@ export const PROTIVA_2D_ICON_META: Record<ProtivaIconModuleId, ProtivaIconMeta> 
     pastelBgDark: 'rgba(79, 70, 229, 0.24)',
     borderLight: '#C7D2FE',
     borderDark: 'rgba(129, 140, 248, 0.38)',
+  },
+  'wholesale-markets': {
+    id: 'wholesale-markets',
+    label: 'Wholesale Market Guide',
+    accentHex: '#0891B2',
+    pastelBgLight: '#CFFAFE',
+    pastelBgDark: 'rgba(8, 145, 178, 0.24)',
+    borderLight: '#A5F3FC',
+    borderDark: 'rgba(34, 211, 238, 0.38)',
   },
 };
 
@@ -1071,6 +1081,27 @@ export const Module2DIcon: React.FC<Module2DIconProps> = ({
             <path d="M12 18.5a8 8 0 0016 0" stroke="#087F8C" strokeWidth="2.2" strokeLinecap="round" fill="none" />
             <path d="M20 26.5v4.5M16 31h8" stroke="#0F766E" strokeWidth="2.2" strokeLinecap="round" />
             <path d="M9.5 14c-1 1.8-1 4.2 0 6M30.5 14c1 1.8 1 4.2 0 6" stroke="#FF9D32" strokeWidth="2.1" strokeLinecap="round" fill="none" />
+          </>
+        );
+
+      case 'wholesale-markets':
+        return (
+          <>
+            <defs>
+              <linearGradient id={gBg} x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#CFFAFE" />
+                <stop offset="100%" stopColor="#DBEAFE" />
+              </linearGradient>
+              <linearGradient id={gA} x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#0891B2" />
+                <stop offset="100%" stopColor="#1D4ED8" />
+              </linearGradient>
+            </defs>
+            {showPlate && <rect x="2" y="2" width="36" height="36" rx="11" fill={`url(#${gBg})`} />}
+            <path d="M8 12.5l8-3 8 3 8-3v17l-8 3-8-3-8 3v-17z" fill="#FFFFFF" stroke="#0891B2" strokeWidth="2" strokeLinejoin="round" />
+            <path d="M16 9.5v17M24 12.5v17" stroke="#93C5FD" strokeWidth="1.8" />
+            <path d="M20 12.5a4.5 4.5 0 014.5 4.5c0 3.4-4.5 7.5-4.5 7.5s-4.5-4.1-4.5-7.5a4.5 4.5 0 014.5-4.5z" fill={`url(#${gA})`} />
+            <circle cx="20" cy="17" r="1.7" fill="#FFFFFF" />
           </>
         );
     }

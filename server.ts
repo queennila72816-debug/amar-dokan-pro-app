@@ -3183,6 +3183,161 @@ export function createApp() {
     }
   });
 
+  // Wholesale Market Guide: safe server-side Google Maps configuration status (never exposes keys)
+  app.get('/api/wholesale-markets/maps-status', async (req, res) => {
+    const supabaseAdmin = getSupabaseAdminClient();
+    if (supabaseAdmin) {
+      const authResult = await authenticateCaller(req, supabaseAdmin);
+      if ('error' in authResult) {
+        return res.status(authResult.status).json({ error: authResult.error, code: authResult.code });
+      }
+    }
+    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    const browserKeyConfigured = Boolean((process.env.VITE_GOOGLE_MAPS_API_KEY || '').trim());
+    const serverRoutesKeyConfigured = Boolean((process.env.GOOGLE_MAPS_SERVER_API_KEY || '').trim());
+    return res.status(200).json({
+      browserMapsConfigured: browserKeyConfigured,
+      serverRoutesProxyConfigured: serverRoutesKeyConfigured,
+    });
+  });
+
+  // Wholesale Market Guide: server-side Routes API proxy (fixed official endpoint, auth-verified, rate-limited)
+  app.post('/api/wholesale-markets/compute-route', async (req, res) => {
+    const supabaseAdmin = getSupabaseAdminClient();
+    if (!supabaseAdmin) {
+      return res.status(501).json({
+        code: 'SERVICE_ROLE_NOT_CONFIGURED',
+        error: 'Server authentication is not configured for route proxy requests.',
+      });
+    }
+
+    const authResult = await authenticateCaller(req, supabaseAdmin);
+    if ('error' in authResult) {
+      return res.status(authResult.status).json({ error: authResult.error, code: authResult.code });
+    }
+
+    const limit = checkRateLimit('wmg_routes_proxy', authResult.user.id, 30, 60_000);
+    if (!limit.allowed) {
+      return res.status(429).json({
+        error: `Too many route requests. Please wait ${limit.retryAfterSec || 60} seconds and try again.`,
+        code: 'RATE_LIMITED',
+      });
+    }
+
+    const serverKey = (process.env.GOOGLE_MAPS_SERVER_API_KEY || '').trim();
+    if (!serverKey) {
+      return res.status(503).json({
+        code: 'ROUTES_KEY_NOT_CONFIGURED',
+        error: 'Server-side Routes API key is not configured. Use the interactive map route or Google Maps navigation link.',
+      });
+    }
+
+    const body = req.body || {};
+    const origin = body.origin;
+    const destination = body.destination;
+    const allowedModes = new Set(['DRIVE', 'TRANSIT', 'WALK', 'BICYCLE', 'TWO_WHEELER']);
+    const rawMode = String(body.travelMode || 'DRIVE').trim().toUpperCase();
+    if (!allowedModes.has(rawMode)) {
+      return res.status(400).json({
+        code: 'INVALID_TRAVEL_MODE',
+        error: 'Unsupported travel mode. Choose DRIVE, TRANSIT, WALK, BICYCLE, or TWO_WHEELER.',
+      });
+    }
+    const travelMode = rawMode;
+
+    const toWaypoint = (pt: unknown): Record<string, unknown> | null => {
+      if (!pt || typeof pt !== 'object') return null;
+      const obj = pt as Record<string, unknown>;
+      if (typeof obj.lat === 'number' && typeof obj.lng === 'number') {
+        if (
+          !Number.isFinite(obj.lat) ||
+          !Number.isFinite(obj.lng) ||
+          obj.lat < -90 ||
+          obj.lat > 90 ||
+          obj.lng < -180 ||
+          obj.lng > 180
+        ) {
+          return null;
+        }
+        return {
+          location: {
+            latLng: { latitude: obj.lat, longitude: obj.lng },
+          },
+        };
+      }
+      if (typeof obj.address === 'string' && obj.address.trim().length > 0) {
+        return { address: obj.address.trim().slice(0, 300) };
+      }
+      return null;
+    };
+
+    const originWaypoint = toWaypoint(origin);
+    const destinationWaypoint = toWaypoint(destination);
+    if (!originWaypoint || !destinationWaypoint) {
+      return res.status(400).json({
+        error: 'Valid origin and destination (address or coordinates) are required.',
+      });
+    }
+
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 10_000);
+    try {
+      const upstream = await fetch('https://routes.googleapis.com/directions/v2:computeRoutes', {
+        method: 'POST',
+        signal: controller.signal,
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Goog-Api-Key': serverKey,
+          'X-Goog-FieldMask':
+            'routes.distanceMeters,routes.duration,routes.polyline.encodedPolyline,routes.legs.steps.navigationInstruction,routes.legs.steps.distanceMeters,routes.legs.steps.staticDuration',
+        },
+        body: JSON.stringify({
+          origin: originWaypoint,
+          destination: destinationWaypoint,
+          travelMode,
+          languageCode: 'en-US',
+          regionCode: 'BD',
+          units: 'METRIC',
+        }),
+      });
+
+      const payload = (await upstream.json().catch(() => ({}))) as Record<string, unknown>;
+      if (!upstream.ok) {
+        const status = upstream.status === 429 ? 429 : upstream.status === 403 ? 403 : 502;
+        return res.status(status).json({
+          code: upstream.status === 429 ? 'RESOURCE_EXHAUSTED' : 'ROUTES_UPSTREAM_ERROR',
+          error:
+            upstream.status === 429
+              ? 'Google Routes API quota reached. Please try again later.'
+              : upstream.status === 403
+              ? 'Google Routes API rejected this request. Verify the server key restrictions and enabled APIs.'
+              : 'Unable to calculate route at this time.',
+        });
+      }
+
+      const routes = Array.isArray(payload.routes) ? payload.routes : [];
+      if (routes.length === 0) {
+        return res.status(404).json({
+          code: 'NO_ROUTE_FOUND',
+          error: 'No route found between the specified locations.',
+        });
+      }
+
+      return res.status(200).json({ route: routes[0] });
+    } catch (err: unknown) {
+      const isAbort = err instanceof Error && err.name === 'AbortError';
+      return res.status(isAbort ? 504 : 502).json({
+        code: isAbort ? 'ROUTES_TIMEOUT' : 'ROUTES_NETWORK_ERROR',
+        error: isAbort
+          ? 'Route calculation timed out. Please retry or open Google Maps directly.'
+          : 'Network error while requesting route directions.',
+      });
+    } finally {
+      clearTimeout(timeoutId);
+    }
+  });
+
   app.get('/api/public-config', (_req, res) => {
     res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
     res.setHeader('X-Content-Type-Options', 'nosniff');

@@ -47,6 +47,10 @@ const ROUTE_LOADERS: Record<string, RouteLoader> = {
     import('../components/scanner/MobileWirelessScannerView').then(m => ({
       default: m.MobileWirelessScannerView,
     })),
+  'wholesale-markets': () =>
+    import('../components/wholesale-market/WholesaleMarketGuideView').then(m => ({
+      default: m.WholesaleMarketGuideView,
+    })),
 };
 
 const ROUTE_TO_MODULE: Record<string, LegacyAppModule> = {
@@ -74,6 +78,7 @@ const ROUTE_TO_MODULE: Record<string, LegacyAppModule> = {
   combos: 'combos',
   billing: 'billing',
   'wireless-scanner': 'pos',
+  'wholesale-markets': 'wholesale-markets',
 };
 
 const HIGH_PRIORITY_ROUTES = [

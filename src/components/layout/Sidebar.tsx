@@ -1,8 +1,9 @@
 import React, { useMemo, useState } from 'react';
 import { useApp } from '../../context/AppContext';
-import { ChevronLeft, ChevronRight, X } from 'lucide-react';
+import { ChevronDown, ChevronLeft, ChevronRight, X } from 'lucide-react';
 import {
   NAV_ITEMS,
+  WHOLESALE_MARKET_SUBPAGES,
   getNavGroupLabel,
   getNavLabel,
 } from '../../config/navigation';
@@ -49,6 +50,11 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
   } = useApp();
   const { t, formatNum } = useTranslation();
   const [collapsed, setCollapsed] = useState(false);
+  const isWmgActive = activeTab.startsWith('wmg-');
+  const [wmgExpanded, setWmgExpanded] = useState<boolean>(isWmgActive);
+  React.useEffect(() => {
+    if (isWmgActive) setWmgExpanded(true);
+  }, [isWmgActive]);
 
   const authorizedBranchIds = useMemo(
     () => authorizedBranches.map(b => b.id),
@@ -242,6 +248,104 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
               </div>
             );
           })}
+
+          {canAccess('wholesale-markets') && (
+            <div className="space-y-1 pt-1 border-t border-[#243B70]/60">
+              {showLabels && (
+                <div className="px-2.5 pb-1 pt-1">
+                  <span className="text-[10px] font-bold tracking-[0.09em] uppercase text-[#8CA2CC]">
+                    {t('nav.group.Market Guide', { defaultValue: 'Market Guide' })}
+                  </span>
+                </div>
+              )}
+              <button
+                type="button"
+                title={compactIconsOnly ? t('nav.wholesale-markets.label', { defaultValue: 'Wholesale Market Guide' }) : undefined}
+                onMouseEnter={() => {
+                  void prefetchRoute('wholesale-markets');
+                }}
+                onFocus={() => {
+                  void prefetchRoute('wholesale-markets');
+                }}
+                onClick={() => {
+                  void prefetchRoute('wholesale-markets');
+                  if (compactIconsOnly) {
+                    setActiveTab('wmg-dashboard');
+                    setIsOpen(false);
+                  } else {
+                    setWmgExpanded(prev => !prev);
+                  }
+                }}
+                aria-expanded={showLabels ? wmgExpanded : undefined}
+                className={`group w-full flex items-center ${
+                  compactIconsOnly ? 'justify-center px-1.5' : 'justify-between px-2.5'
+                } ${
+                  !isDesktop ? 'min-h-[44px]' : 'py-2'
+                } rounded-[10px] text-xs md:text-[13px] transition-all duration-150 cursor-pointer border ${
+                  isWmgActive
+                    ? 'bg-[#0891B2] border-cyan-300/60 text-white font-semibold shadow-sm'
+                    : 'border-transparent text-[#CBD5E1] font-medium hover:text-white hover:bg-[#243B70]/65'
+                }`}
+              >
+                <div
+                  className={`flex items-center ${
+                    compactIconsOnly ? 'justify-center' : 'gap-2.5'
+                  } min-w-0`}
+                >
+                  <Module2DIcon moduleId="wholesale-markets" size={22} />
+                  {showLabels && (
+                    <span className="truncate whitespace-nowrap">
+                      {t('nav.wholesale-markets.label', { defaultValue: 'Wholesale Market Guide' })}
+                    </span>
+                  )}
+                </div>
+                {showLabels && (
+                  wmgExpanded ? (
+                    <ChevronDown className="w-3.5 h-3.5 shrink-0 opacity-85" />
+                  ) : (
+                    <ChevronRight className="w-3.5 h-3.5 shrink-0 opacity-85" />
+                  )
+                )}
+              </button>
+
+              {showLabels && wmgExpanded && (
+                <div className="ml-3 pl-2.5 border-l border-[#243B70] space-y-0.5 pt-0.5">
+                  {WHOLESALE_MARKET_SUBPAGES.map(sub => {
+                    const subActive = activeTab === sub.id;
+                    const subLabel = t(`nav.${sub.id}.label`, { defaultValue: sub.label });
+                    return (
+                      <button
+                        key={sub.id}
+                        type="button"
+                        aria-current={subActive ? 'page' : undefined}
+                        onMouseEnter={() => {
+                          void prefetchRoute('wholesale-markets');
+                        }}
+                        onClick={() => {
+                          setActiveTab(sub.id);
+                          setIsOpen(false);
+                        }}
+                        className={`w-full flex items-center gap-2 px-2.5 ${
+                          !isDesktop ? 'min-h-[38px]' : 'py-1.5'
+                        } rounded-[8px] text-xs transition-colors cursor-pointer ${
+                          subActive
+                            ? 'bg-[#243B70] text-[#22D3EE] font-semibold'
+                            : 'text-[#CBD5E1]/90 hover:text-white hover:bg-[#243B70]/50 font-medium'
+                        }`}
+                      >
+                        <span
+                          className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                            subActive ? 'bg-[#22D3EE]' : 'bg-[#64748B]'
+                          }`}
+                        />
+                        <span className="truncate whitespace-nowrap">{subLabel}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
         </nav>
 
         {/* Sticky Bottom Active Business Profile */}

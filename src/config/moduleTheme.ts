@@ -275,8 +275,20 @@ export const MODULE_THEMES: Record<string, ModuleThemeConfig> = {
     headerAccentText: 'text-[#FF9D32]',
     pillBg: 'bg-[#FF9D32]/20 text-[#C25E00] dark:text-[#FF9D32]',
   },
+  'wholesale-markets': {
+    id: 'wholesale-markets',
+    label: 'Wholesale Market Guide',
+    hex: '#0891B2',
+    sidebarActiveBg: 'bg-[#0891B2] text-white',
+    sidebarActiveBorder: 'border-cyan-300/60',
+    sidebarIconColor: 'text-cyan-200',
+    sidebarBadgeBg: 'bg-cyan-400 text-[#0F172A]',
+    headerAccentText: 'text-[#0891B2]',
+    pillBg: 'bg-cyan-500/15 text-[#0891B2] dark:text-cyan-300',
+  },
 };
 
 export function getModuleTheme(tabId: string): ModuleThemeConfig {
+  if (tabId.startsWith('wmg-')) return MODULE_THEMES['wholesale-markets'];
   return MODULE_THEMES[tabId] || MODULE_THEMES.dashboard;
 }
