@@ -439,6 +439,14 @@ export const UserStaffManagementView: React.FC = () => {
       setEmpFormError(`Employee ID "${addEmpCode.trim()}" already exists.`);
       return;
     }
+    const cleanPhoneNorm = addPhone.replace(/[\s\-().]+/g, '').trim();
+    if (
+      cleanPhoneNorm &&
+      employees.some(emp => (emp.mobile || '').replace(/[\s\-().]+/g, '').trim() === cleanPhoneNorm)
+    ) {
+      setEmpFormError(`Phone number "${addPhone.trim()}" is already assigned to another employee.`);
+      return;
+    }
 
     const chosenRole = roles.find(r => r.id === addRoleId) || roles[0];
     const chosenBranch = branches.find(b => b.id === addBranchId);
@@ -449,7 +457,7 @@ export const UserStaffManagementView: React.FC = () => {
         fullName: addFullName.trim(),
         employeeCode: addEmpCode.trim().toUpperCase(),
         phone: addPhone.trim(),
-        email: addEmail.trim() || `${cleanUser}@amardokanpro.internal`,
+        email: addEmail.trim(),
         username: cleanUser,
         password: addPassword,
         roleId: chosenRole?.id || '',

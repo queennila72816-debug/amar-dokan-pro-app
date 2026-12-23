@@ -202,7 +202,14 @@ async function inspectEdgeFunctionError(
         return { isUnavailable: true, status, message: bodyMsg || 'Edge Function manage-staff-user is not deployed.' };
       }
 
-      if (status === 405 || status === 502 || status === 503 || status === 504) {
+      if (
+        status === 405 ||
+        status === 501 ||
+        status === 502 ||
+        status === 503 ||
+        status === 504 ||
+        bodyCode === 'BACKEND_NOT_CONFIGURED'
+      ) {
         return { isUnavailable: true, status, message: bodyMsg || `Edge Function unavailable (${status}).` };
       }
 
@@ -588,7 +595,8 @@ export const staffRbacService = {
   ): Promise<Employee> {
     const cleanUsername = payload.username.trim().toLowerCase().replace(/\s+/g, '_');
     const cleanCode = payload.employeeCode.trim().toUpperCase();
-    const emailToUse = (payload.email?.trim() || `${cleanUsername}@amardokanpro.internal`).toLowerCase();
+    const suppliedEmail = (payload.email || '').trim().toLowerCase();
+    const emailToUse = suppliedEmail || `${cleanUsername}@amardokanpro.internal`;
     const cleanBranchId = sanitizeUuid(payload.branchId);
     const cleanRoleId = sanitizeUuid(payload.roleId);
     const cleanCreatorId = sanitizeUuid(createdByUserId);
@@ -604,9 +612,27 @@ export const staffRbacService = {
         accessToken = '';
       }
 
+      if (!accessToken) {
+        throw new Error(
+          'Your login session has expired or is missing. Please sign in again before creating employee accounts.'
+        );
+      }
+
+      const requestPayload = {
+        ...payload,
+        username: cleanUsername,
+        employeeCode: cleanCode,
+        email: suppliedEmail,
+        branchId: cleanBranchId,
+        roleId: cleanRoleId,
+      };
+
       // 1. Prefer server-side Express admin endpoint (/api/staff/create)
       let handledByPrivilegedApi = false;
-      if (accessToken && typeof fetch !== 'undefined') {
+      let expressUnavailableReason = '';
+      let edgeUnavailableReason = '';
+
+      if (typeof fetch !== 'undefined') {
         const postStaffCreate = (token: string) =>
           fetch('/api/staff/create', {
             method: 'POST',
@@ -617,14 +643,7 @@ export const staffRbacService = {
             body: JSON.stringify({
               businessId,
               mode: 'employee',
-              payload: {
-                ...payload,
-                username: cleanUsername,
-                employeeCode: cleanCode,
-                email: emailToUse,
-                branchId: cleanBranchId,
-                roleId: cleanRoleId,
-              },
+              payload: requestPayload,
             }),
           });
         try {
@@ -636,37 +655,46 @@ export const staffRbacService = {
 
           const json = await res.json().catch(() => null);
           if (res.ok && json?.employee) {
+            if (!json.userId || !isValidUuid(json.userId) || json.employee.user_id !== json.userId) {
+              throw new Error(
+                'Employee account response could not verify the linked Supabase Auth user. Please refresh and verify before retrying.'
+              );
+            }
             newEmployee = mapDbEmployeeRow(json.employee, payload.roleName, payload.branchName);
             handledByPrivilegedApi = true;
           } else if (!isPrivilegedApiUnavailable(res, json)) {
             throw new Error(json?.error || `Failed to create employee account (${res.status}).`);
+          } else {
+            expressUnavailableReason =
+              json?.code === 'SERVICE_ROLE_NOT_CONFIGURED'
+                ? 'Backend configuration missing (SUPABASE_SERVICE_ROLE_KEY not set on /api/staff/create).'
+                : `Server Admin API (/api/staff/create) unavailable (HTTP ${res.status}).`;
           }
         } catch (apiErr: any) {
           if (apiErr instanceof Error && !isFetchConnectivityError(apiErr)) {
             throw apiErr;
           }
+          expressUnavailableReason = 'Server Admin API (/api/staff/create) is unreachable.';
         }
       }
 
       // 2. Try Supabase Edge Function (`manage-staff-user`) if local /api/* backend is unavailable or unconfigured
-      if (!handledByPrivilegedApi && accessToken) {
+      if (!handledByPrivilegedApi) {
         const { data: fnData, error: fnErr } = await invokeManageStaffEdgeFunction(
           {
             action: 'create_employee',
             businessId,
-            payload: {
-              ...payload,
-              username: cleanUsername,
-              employeeCode: cleanCode,
-              email: emailToUse,
-              branchId: cleanBranchId,
-              roleId: cleanRoleId,
-            },
+            payload: requestPayload,
           },
           accessToken
         );
 
         if (!fnErr && fnData?.employee) {
+          if (!fnData.userId || !isValidUuid(fnData.userId) || fnData.employee.user_id !== fnData.userId) {
+            throw new Error(
+              'Employee account response could not verify the linked Supabase Auth user. Please refresh and verify before retrying.'
+            );
+          }
           newEmployee = mapDbEmployeeRow(fnData.employee, payload.roleName, payload.branchName);
           handledByPrivilegedApi = true;
         } else {
@@ -674,15 +702,16 @@ export const staffRbacService = {
           if (!parsedErr.isUnavailable && parsedErr.message) {
             throw new Error(parsedErr.message);
           }
+          edgeUnavailableReason =
+            parsedErr.message || 'Supabase Edge Function "manage-staff-user" is not deployed or unreachable.';
         }
       }
 
-      // 3. Never fall back to public client auth.signUp() for admin-created employees:
-      //    auth.signUp() sends confirmation emails (triggering Supabase's 2/hr email rate limit),
-      //    leaves optional @amardokanpro.internal accounts unconfirmed, and cannot delete orphaned auth users on rollback.
+      // 3. Never fall back to public client auth.signUp() or device-local records for Supabase workspaces.
       if (!handledByPrivilegedApi) {
+        const details = [expressUnavailableReason, edgeUnavailableReason].filter(Boolean).join(' ');
         throw new Error(
-          'Unable to create confirmed employee account: the server Admin API (/api/staff/create with SUPABASE_SERVICE_ROLE_KEY) and the Supabase Edge Function "manage-staff-user" are currently unavailable. Deploy "manage-staff-user" or configure SUPABASE_SERVICE_ROLE_KEY on the backend so accounts can be created with email_confirm: true without sending confirmation emails.'
+          `Unable to create confirmed employee account: the server Admin API (/api/staff/create with SUPABASE_SERVICE_ROLE_KEY) and the Supabase Edge Function "manage-staff-user" are currently unavailable.${details ? ` (${details})` : ''} Deploy "manage-staff-user" or configure SUPABASE_SERVICE_ROLE_KEY on the backend so accounts can be created with email_confirm: true without sending confirmation emails.`
         );
       }
     } else {
@@ -1275,6 +1304,20 @@ export const staffRbacService = {
             allowed: false,
             accountStatus: st,
             reason: `Your staff account is currently ${st}. Please contact the Store Admin to restore access.`,
+            businessId: emp.business_id,
+          };
+        }
+        const { data: buRow } = await supabase
+          .from('business_users')
+          .select('status')
+          .eq('business_id', emp.business_id)
+          .eq('user_id', userId)
+          .maybeSingle();
+        if (buRow?.status && ['inactive', 'suspended', 'blocked'].includes(buRow.status)) {
+          return {
+            allowed: false,
+            accountStatus: buRow.status as AccountStatus,
+            reason: `Your staff account is currently ${buRow.status}. Please contact the Store Admin to restore access.`,
             businessId: emp.business_id,
           };
         }

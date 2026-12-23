@@ -6646,7 +6646,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           fullName: empData.name.trim(),
           employeeCode: empCode,
           phone: empData.mobile.trim(),
-          email: empData.email?.trim() || `${cleanUsername}@amardokanpro.internal`,
+          email: empData.email?.trim() || '',
           username: cleanUsername,
           password: rawPass,
           roleId: matchedRole?.id || empData.roleId || '',

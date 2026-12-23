@@ -17,8 +17,10 @@ function getCorsHeaders(req?: Request): Record<string, string> {
     try {
       const parsed = new URL(origin);
       const isLocal =
-        parsed.protocol === 'http:' &&
-        (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1');
+        (parsed.protocol === 'http:' &&
+          (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1')) ||
+        parsed.origin === 'capacitor://localhost' ||
+        parsed.origin === 'ionic://localhost';
       const isHttps = parsed.protocol === 'https:';
       const isAllowed =
         allowedEnv.length > 0 ? allowedEnv.includes(parsed.origin) : isHttps || isLocal;
@@ -36,6 +38,22 @@ function getCorsHeaders(req?: Request): Record<string, string> {
   }
 
   return BASE_CORS_HEADERS;
+}
+
+function normalizePhoneForComparison(phone?: string | null): string {
+  return String(phone || '').replace(/[\s\-().]+/g, '').trim();
+}
+
+function isUndefinedTableError(err?: { code?: string; message?: string } | null): boolean {
+  if (!err) return false;
+  const code = String(err.code || '').toUpperCase();
+  const msg = String(err.message || '').toLowerCase();
+  return (
+    code === '42P01' ||
+    code === 'PGRST205' ||
+    msg.includes('does not exist') ||
+    msg.includes('could not find the table')
+  );
 }
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -59,7 +77,7 @@ function sanitizeUuid(val: unknown): string | null {
 }
 
 function normalizeRoleKey(raw?: string | null): string {
-  const val = (raw || '').trim().toLowerCase();
+  const val = (raw || '').trim().toLowerCase().replace(/\s+/g, '_');
   if (val === 'owner' || val === 'admin' || val === 'super_admin') return 'super_admin';
   if (val === 'manager' || val === 'store_manager') return 'store_manager';
   if (val === 'seller' || val === 'salesman') return 'salesman';
@@ -96,7 +114,7 @@ async function authorizeBusinessStaffAction(
   callerId: string,
   businessId: string,
   requiredAction: 'create' | 'edit' | 'admin_only'
-): Promise<{ authorized: boolean; reason?: string }> {
+): Promise<{ authorized: boolean; isOwnerOrAdmin?: boolean; reason?: string }> {
   const [{ data: buRow }, { data: empRow }] = await Promise.all([
     supabaseAdmin
       .from('business_users')
@@ -121,7 +139,7 @@ async function authorizeBusinessStaffAction(
       .maybeSingle();
 
     if (ownerBiz && ownerBiz.is_active !== false) {
-      return { authorized: true };
+      return { authorized: true, isOwnerOrAdmin: true };
     }
 
     return {
@@ -148,7 +166,7 @@ async function authorizeBusinessStaffAction(
 
   // Store Owner / Admin / Super Admin
   if (effectiveRoleKey === 'super_admin') {
-    return { authorized: true };
+    return { authorized: true, isOwnerOrAdmin: true };
   }
 
   // Strict Admin-only operations (e.g. direct staff password reset)
@@ -193,8 +211,49 @@ async function authorizeBusinessStaffAction(
 
   const allowed = requiredAction === 'create' ? Boolean(perm?.can_create) : Boolean(perm?.can_edit);
   return allowed
-    ? { authorized: true }
+    ? { authorized: true, isOwnerOrAdmin: false }
     : { authorized: false, reason: 'Permission denied: missing user_management permission.' };
+}
+
+async function callerCanAssignBranch(
+  supabaseAdmin: ReturnType<typeof createClient>,
+  callerId: string,
+  businessId: string,
+  branchId: string,
+  isOwnerOrAdmin: boolean
+): Promise<boolean> {
+  if (isOwnerOrAdmin) return true;
+
+  const [{ data: buRow }, { data: empRow }, { data: sbaRow, error: sbaErr }] = await Promise.all([
+    supabaseAdmin
+      .from('business_users')
+      .select('branch_id')
+      .eq('business_id', businessId)
+      .eq('user_id', callerId)
+      .maybeSingle(),
+    supabaseAdmin
+      .from('employees')
+      .select('branch_id')
+      .eq('business_id', businessId)
+      .eq('user_id', callerId)
+      .maybeSingle(),
+    supabaseAdmin
+      .from('staff_branch_access')
+      .select('branch_id, can_view')
+      .eq('business_id', businessId)
+      .eq('user_id', callerId)
+      .eq('branch_id', branchId)
+      .eq('can_view', true)
+      .maybeSingle(),
+  ]);
+
+  if (buRow?.branch_id === branchId || empRow?.branch_id === branchId) {
+    return true;
+  }
+  if (!sbaErr && sbaRow?.branch_id === branchId) {
+    return true;
+  }
+  return false;
 }
 
 interface EmpLinkRow {
@@ -465,15 +524,22 @@ Deno.serve(async (req: Request) => {
 
     if (!supabaseUrl || !serviceRoleKey) {
       return respond(
-        { error: 'Edge Function is missing SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY secret.' },
+        {
+          code: 'BACKEND_NOT_CONFIGURED',
+          error: 'Edge Function is missing SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY secret.',
+        },
         500
       );
     }
 
-    const authHeader = req.headers.get('Authorization') || '';
-    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
-    if (!token) {
-      return respond({ error: 'Authentication required: missing Bearer token.' }, 401);
+    const authHeader = (req.headers.get('Authorization') || '').trim();
+    const bearerMatch = /^Bearer\s+(.+)$/i.exec(authHeader);
+    const token = bearerMatch ? bearerMatch[1].trim() : '';
+    if (!token || token === 'null' || token === 'undefined') {
+      return respond(
+        { code: 'SESSION_EXPIRED', error: 'Authentication required: missing Bearer token.' },
+        401
+      );
     }
 
     const supabaseAdmin = createClient(supabaseUrl, serviceRoleKey, {
@@ -944,15 +1010,30 @@ Deno.serve(async (req: Request) => {
 
     if (!fullName || !cleanUsername || password.length < 6) {
       return respond(
-        { error: 'Full Name, Username, and Password (minimum 6 characters) are required.' },
+        {
+          code: 'INVALID_CREDENTIALS',
+          error: 'Full Name, Username, and Password (minimum 6 characters) are required.',
+        },
         400
       );
     }
     if (password.length > 128) {
-      return respond({ error: 'Password cannot exceed 128 characters.' }, 400);
+      return respond(
+        { code: 'INVALID_CREDENTIALS', error: 'Password cannot exceed 128 characters.' },
+        400
+      );
+    }
+    if (suppliedEmail && !EMAIL_REGEX.test(suppliedEmail)) {
+      return respond(
+        { code: 'INVALID_EMAIL', error: 'Please provide a valid email address.' },
+        400
+      );
     }
     if (!EMAIL_REGEX.test(emailToUse)) {
-      return respond({ error: 'Please provide a valid email address.' }, 400);
+      return respond(
+        { code: 'INVALID_EMAIL', error: 'Please provide a valid email address.' },
+        400
+      );
     }
 
     // Check duplicates in business before touching auth.users
@@ -965,7 +1046,10 @@ Deno.serve(async (req: Request) => {
       .maybeSingle();
     if (existingEmpUser) {
       return respond(
-        { error: `Username "${cleanUsername}" is already assigned to another staff member.` },
+        {
+          code: 'DUPLICATE_USERNAME',
+          error: `Username "${cleanUsername}" is already assigned to another staff member.`,
+        },
         409
       );
     }
@@ -979,7 +1063,10 @@ Deno.serve(async (req: Request) => {
       .maybeSingle();
     if (existingEmpEmail) {
       return respond(
-        { error: `An employee account with email "${emailToUse}" already exists in this business.` },
+        {
+          code: 'DUPLICATE_EMAIL',
+          error: `An employee account with email "${emailToUse}" already exists in this business.`,
+        },
         409
       );
     }
@@ -992,7 +1079,35 @@ Deno.serve(async (req: Request) => {
         .eq('employee_code', cleanCode)
         .maybeSingle();
       if (existingEmpCode) {
-        return respond({ error: `Employee ID "${cleanCode}" already exists.` }, 409);
+        return respond(
+          {
+            code: 'DUPLICATE_EMPLOYEE_ID',
+            error: `Employee ID "${cleanCode}" already exists.`,
+          },
+          409
+        );
+      }
+    }
+
+    const normalizedPhone = normalizePhoneForComparison(phone);
+    if (normalizedPhone && action !== 'create_seller') {
+      const { data: existingPhones } = await supabaseAdmin
+        .from('employees')
+        .select('id, mobile')
+        .eq('business_id', businessId)
+        .not('mobile', 'is', null);
+      const dupPhone = (existingPhones || []).some(
+        (r: { mobile?: string | null }) =>
+          normalizePhoneForComparison(r.mobile) === normalizedPhone
+      );
+      if (dupPhone) {
+        return respond(
+          {
+            code: 'DUPLICATE_PHONE',
+            error: `Phone number "${phone}" is already assigned to another employee in this business.`,
+          },
+          409
+        );
       }
     }
 
@@ -1024,6 +1139,7 @@ Deno.serve(async (req: Request) => {
         );
         return respond(
           {
+            code: isUsernameMatch ? 'DUPLICATE_USERNAME' : 'DUPLICATE_EMAIL',
             error: isUsernameMatch
               ? `Username "${cleanUsername}" is already assigned to another account in this business.`
               : `An account with email "${emailToUse}" already exists in this business.`,
@@ -1082,15 +1198,51 @@ Deno.serve(async (req: Request) => {
       }
     }
 
-    let resolvedBranchId = sanitizeUuid(p.branchId);
+    const rawBranchId = String(p.branchId || '').trim();
+    let resolvedBranchId = sanitizeUuid(rawBranchId);
+    if (rawBranchId && !resolvedBranchId) {
+      return respond(
+        { code: 'INVALID_BRANCH', error: 'Invalid branch identifier.' },
+        400
+      );
+    }
     if (resolvedBranchId) {
       const { data: brRow } = await supabaseAdmin
         .from('branches')
-        .select('id')
+        .select('id, business_id')
         .eq('id', resolvedBranchId)
-        .eq('business_id', businessId)
         .maybeSingle();
-      if (!brRow) resolvedBranchId = null;
+      if (!brRow) {
+        return respond(
+          { code: 'INVALID_BRANCH', error: 'Selected branch does not exist.' },
+          400
+        );
+      }
+      if (brRow.business_id !== businessId) {
+        return respond(
+          {
+            code: 'UNAUTHORIZED_BRANCH',
+            error: 'Unauthorized branch access: selected branch does not belong to this business.',
+          },
+          403
+        );
+      }
+      const allowedBranch = await callerCanAssignBranch(
+        supabaseAdmin,
+        caller.id,
+        businessId,
+        resolvedBranchId,
+        Boolean(createAuthCheck.isOwnerOrAdmin)
+      );
+      if (!allowedBranch) {
+        return respond(
+          {
+            code: 'UNAUTHORIZED_BRANCH',
+            error: 'Unauthorized branch access: you do not have permission to assign staff to this branch.',
+          },
+          403
+        );
+      }
     }
 
     let resolvedRoleId = sanitizeUuid(p.roleId);
@@ -1187,12 +1339,28 @@ Deno.serve(async (req: Request) => {
       if (isDuplicate) {
         return respond(
           {
+            code: 'DUPLICATE_EMAIL',
             error: `Email "${resolvedAuthEmail}" is already registered in authentication. Please use a different email address.`,
           },
           409
         );
       }
-      return respond({ error: msg }, 400);
+      return respond({ code: 'AUTH_CREATE_FAILED', error: msg }, 400);
+    }
+
+    if (!authData.user.email_confirmed_at) {
+      try {
+        await supabaseAdmin.auth.admin.deleteUser(authData.user.id);
+      } catch {
+        // best-effort cleanup
+      }
+      return respond(
+        {
+          code: 'AUTH_CONFIRM_FAILED',
+          error: 'Authentication account was created without email confirmation. Rolled back safely; please retry.',
+        },
+        500
+      );
     }
 
     const authUserId = authData.user.id;
@@ -1200,8 +1368,21 @@ Deno.serve(async (req: Request) => {
     let insertedEmployeeId: string | null = null;
     let createdBusinessUser = false;
     let createdProfile = false;
+    let createdBranchAccess = false;
 
     const rollback = async () => {
+      try {
+        if (createdBranchAccess && resolvedBranchId) {
+          await supabaseAdmin
+            .from('staff_branch_access')
+            .delete()
+            .eq('business_id', businessId)
+            .eq('user_id', authUserId)
+            .eq('branch_id', resolvedBranchId);
+        }
+      } catch {
+        // continue full rollback
+      }
       try {
         if (insertedEmployeeId) {
           await supabaseAdmin.from('employees').delete().eq('id', insertedEmployeeId);
@@ -1269,7 +1450,10 @@ Deno.serve(async (req: Request) => {
       createdBusinessUser = true;
 
       if (action === 'create_seller') {
-        return respond({ userId: authUserId, email: resolvedAuthEmail }, 201);
+        return respond(
+          { userId: authUserId, email: resolvedAuthEmail, emailConfirmed: true },
+          201
+        );
       }
 
       // 4. Insert employees with authentic auth.users.id as user_id
@@ -1303,15 +1487,48 @@ Deno.serve(async (req: Request) => {
       }
       insertedEmployeeId = empInserted.id;
 
-      return respond({ employee: empInserted, userId: authUserId }, 201);
+      // Verify Auth link persisted accurately before returning success
+      if (empInserted.user_id !== authUserId) {
+        throw new Error('Employee record could not be linked to the created Auth user.');
+      }
+
+      // 5. Sync default branch access record when branch is assigned (graceful if legacy DB lacks table)
+      if (resolvedBranchId) {
+        const { error: sbaErr } = await supabaseAdmin.from('staff_branch_access').upsert(
+          {
+            business_id: businessId,
+            user_id: authUserId,
+            employee_id: empInserted.id,
+            branch_id: resolvedBranchId,
+            is_default: true,
+            can_view: true,
+            can_manage: ['super_admin', 'store_manager'].includes(normRoleKey),
+            assigned_by: caller.id,
+            updated_at: now,
+          },
+          { onConflict: 'business_id,user_id,branch_id' }
+        );
+        if (sbaErr && !isUndefinedTableError(sbaErr)) {
+          throw new Error(`Failed to assign employee branch access: ${sbaErr.message}`);
+        }
+        if (!sbaErr) {
+          createdBranchAccess = true;
+        }
+      }
+
+      return respond(
+        { employee: empInserted, userId: authUserId, emailConfirmed: true },
+        201
+      );
     } catch (dbErr: unknown) {
       await rollback();
       const message = dbErr instanceof Error ? dbErr.message : 'Database synchronization failed.';
-      const status =
-        message.toLowerCase().includes('duplicate') || message.toLowerCase().includes('unique')
-          ? 409
-          : 400;
-      return respond({ error: message }, status);
+      const lower = message.toLowerCase();
+      const isDup = lower.includes('duplicate') || lower.includes('unique');
+      return respond(
+        { code: isDup ? 'DUPLICATE_RECORD' : 'DATABASE_ERROR', error: message },
+        isDup ? 409 : 400
+      );
     }
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : 'Unexpected server error.';

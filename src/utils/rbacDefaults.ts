@@ -311,7 +311,7 @@ export const DEFAULT_ROLE_TEMPLATES: DefaultRoleTemplate[] = [
 ];
 
 export function normalizeRoleKey(raw?: string | null): string {
-  const val = (raw || '').trim().toLowerCase();
+  const val = (raw || '').trim().toLowerCase().replace(/\s+/g, '_');
   if (val === 'owner' || val === 'admin' || val === 'super_admin') return 'super_admin';
   if (val === 'manager' || val === 'store_manager') return 'store_manager';
   if (val === 'seller' || val === 'salesman') return 'salesman';
