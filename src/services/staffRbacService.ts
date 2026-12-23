@@ -604,7 +604,18 @@ export const staffRbacService = {
 
     let newEmployee: Employee | null = null;
 
-    if (isSupabaseConfigured && businessId && isValidUuid(businessId)) {
+    if (isSupabaseConfigured) {
+      if (!businessId || !isValidUuid(businessId)) {
+        throw new Error(
+          'No valid active business is selected. Please select an existing business and try again.'
+        );
+      }
+      if (cleanCreatorId && businessId === cleanCreatorId) {
+        throw new Error('Invalid business context: businessId cannot match user ID.');
+      }
+      if (cleanBranchId && businessId === cleanBranchId) {
+        throw new Error('Invalid business context: businessId cannot match branch ID.');
+      }
       let accessToken = '';
       try {
         accessToken = await getFreshAccessToken();

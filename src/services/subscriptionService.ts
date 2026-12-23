@@ -158,21 +158,37 @@ export const subscriptionService = {
     try {
       const { data: rpcRows, error: rpcErr } = await supabase.rpc('get_my_business_memberships');
       if (!rpcErr && Array.isArray(rpcRows)) {
-        return rpcRows.map((r: any) => ({
-          businessId: r.business_id,
-          businessName: r.business_name || 'My Shop',
-          businessType: (r.business_type || 'general') as BusinessType,
-          businessStatus: r.business_status || (r.is_active === false ? 'suspended' : 'active'),
-          isActive: r.is_active !== false,
-          branchId: r.branch_id || undefined,
-          role: r.role || 'owner',
-          roleLevel: roleToBusinessLevel(r.role || 'owner'),
-          membershipStatus: r.membership_status || 'active',
-          planCode: r.plan_code || undefined,
-          planName: r.plan_name || undefined,
-          subscriptionStatus: (r.subscription_status || undefined) as SubscriptionStatus | undefined,
-          currentPeriodEnd: r.current_period_end || undefined,
-        }));
+        const mapped = rpcRows
+          .map((r: any) => {
+            const bizId = r.businessId ?? r.business_id;
+            if (!bizId) return null;
+            const isActiveVal = r.isActive ?? r.is_active;
+            const roleVal = r.role || 'owner';
+            return {
+              businessId: bizId,
+              businessName: r.businessName ?? r.business_name ?? 'My Shop',
+              businessType: (r.businessType ?? r.business_type ?? 'general') as BusinessType,
+              businessStatus:
+                r.businessStatus ??
+                r.business_status ??
+                (isActiveVal === false ? 'suspended' : 'active'),
+              isActive: isActiveVal !== false,
+              branchId: r.branchId ?? r.branch_id ?? undefined,
+              role: roleVal,
+              roleLevel: roleToBusinessLevel(roleVal),
+              membershipStatus: r.membershipStatus ?? r.membership_status ?? 'active',
+              planCode: r.planCode ?? r.plan_code ?? undefined,
+              planName: r.planName ?? r.plan_name ?? undefined,
+              subscriptionStatus: (r.subscriptionStatus ?? r.subscription_status ?? undefined) as
+                | SubscriptionStatus
+                | undefined,
+              currentPeriodEnd: r.currentPeriodEnd ?? r.current_period_end ?? undefined,
+            };
+          })
+          .filter(Boolean) as BusinessMembershipSummary[];
+        if (mapped.length > 0 || rpcRows.length === 0) {
+          return mapped;
+        }
       }
     } catch {
       // Fallback below
@@ -188,7 +204,7 @@ export const subscriptionService = {
     if (error || !memRows || memRows.length === 0) return [];
 
     const bizIds = Array.from(new Set(memRows.map((m: any) => m.business_id).filter(Boolean)));
-    const [{ data: businesses }, { data: subs }] = await Promise.all([
+    const [bizRes, { data: subs }] = await Promise.all([
       supabase.from('businesses').select('id, name, business_type, is_active, status').in('id', bizIds),
       supabase
         .from('business_subscriptions')
@@ -196,7 +212,16 @@ export const subscriptionService = {
         .in('business_id', bizIds),
     ]);
 
-    const bizMap = new Map((businesses || []).map((b: any) => [b.id, b]));
+    let businesses: any[] = bizRes.data || [];
+    if (bizRes.error) {
+      const { data: fallbackBiz } = await supabase
+        .from('businesses')
+        .select('id, name, business_type, is_active')
+        .in('id', bizIds);
+      businesses = fallbackBiz || [];
+    }
+
+    const bizMap = new Map(businesses.map((b: any) => [b.id, b]));
     const subMap = new Map((subs || []).map((s: any) => [s.business_id, s]));
 
     return memRows.map((m: any) => {

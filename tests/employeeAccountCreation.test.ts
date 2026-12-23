@@ -173,6 +173,53 @@ const basePayload = {
 };
 
 try {
+  // 3.0 Invalid or mismatched businessId in cloud mode must fail immediately (never fall back to local mode)
+  await assert.rejects(
+    () => staffRbacService.createEmployeeAccount(basePayload, 'local'),
+    /no valid active business/i
+  );
+  await assert.rejects(
+    () => staffRbacService.createEmployeeAccount(basePayload, BRANCH_ID, '99999999-9999-4999-8999-999999999999'),
+    /cannot match branch id/i
+  );
+  await assert.rejects(
+    () =>
+      staffRbacService.createEmployeeAccount(
+        basePayload,
+        '99999999-9999-4999-8999-999999999999',
+        '99999999-9999-4999-8999-999999999999'
+      ),
+    /cannot match user id/i
+  );
+
+  // 3.0b Verify subscriptionService.fetchMyBusinessMemberships handles camelCase RPC payload
+  const { subscriptionService } = await import('../src/services/subscriptionService');
+  globalClient.rpc = async (fn: string) => {
+    if (fn === 'get_my_business_memberships') {
+      return {
+        data: [
+          {
+            businessId: BIZ_ID,
+            businessName: 'Protiva Flagship',
+            businessType: 'general',
+            businessStatus: 'active',
+            isActive: true,
+            branchId: BRANCH_ID,
+            role: 'owner',
+            membershipStatus: 'active',
+          },
+        ],
+        error: null,
+      };
+    }
+    return { data: null, error: null };
+  };
+  const memberships = await subscriptionService.fetchMyBusinessMemberships('99999999-9999-4999-8999-999999999999');
+  assert.equal(memberships.length, 1);
+  assert.equal(memberships[0].businessId, BIZ_ID);
+  assert.equal(memberships[0].businessName, 'Protiva Flagship');
+  assert.equal(memberships[0].branchId, BRANCH_ID);
+
   // 3a. Missing/expired session must fail clearly (NOT claim backends are unavailable)
   globalClient.auth.getSession = async () => makeSession(null);
   await assert.rejects(

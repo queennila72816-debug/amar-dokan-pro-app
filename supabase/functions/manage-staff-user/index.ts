@@ -51,9 +51,84 @@ function isUndefinedTableError(err?: { code?: string; message?: string } | null)
   return (
     code === '42P01' ||
     code === 'PGRST205' ||
-    msg.includes('does not exist') ||
+    msg.includes('does not exist') && msg.includes('relation') ||
     msg.includes('could not find the table')
   );
+}
+
+function isMissingColumnError(
+  err?: { code?: string; message?: string } | null,
+  columnName?: string
+): boolean {
+  if (!err) return false;
+  const code = String(err.code || '').toUpperCase();
+  const msg = String(err.message || '').toLowerCase();
+  const isMissingCol =
+    code === '42703' ||
+    code === 'PGRST204' ||
+    (msg.includes('column') && msg.includes('does not exist')) ||
+    msg.includes('could not find the');
+  if (!isMissingCol) return false;
+  return columnName ? msg.includes(columnName.toLowerCase()) : true;
+}
+
+async function fetchBusinessForStaffAction(
+  supabaseAdmin: ReturnType<typeof createClient>,
+  businessId: string
+): Promise<{
+  business: { id: string; is_active?: boolean | null; status?: string | null } | null;
+  error?: string;
+}> {
+  // Attempt full status query first (post-20261124 schema)
+  const fullRes = await supabaseAdmin
+    .from('businesses')
+    .select('id, is_active, status')
+    .eq('id', businessId)
+    .maybeSingle();
+
+  if (!fullRes.error) {
+    return { business: fullRes.data };
+  }
+
+  // Fallback for core schema without businesses.status
+  if (isMissingColumnError(fullRes.error, 'status')) {
+    const midRes = await supabaseAdmin
+      .from('businesses')
+      .select('id, is_active')
+      .eq('id', businessId)
+      .maybeSingle();
+    if (!midRes.error) {
+      return { business: midRes.data ? { ...midRes.data, status: null } : null };
+    }
+    if (isMissingColumnError(midRes.error, 'is_active')) {
+      const minRes = await supabaseAdmin
+        .from('businesses')
+        .select('id')
+        .eq('id', businessId)
+        .maybeSingle();
+      if (!minRes.error) {
+        return {
+          business: minRes.data ? { ...minRes.data, is_active: true, status: null } : null,
+        };
+      }
+      return { business: null, error: minRes.error.message };
+    }
+    return { business: null, error: midRes.error.message };
+  }
+
+  if (isMissingColumnError(fullRes.error, 'is_active')) {
+    const noActiveRes = await supabaseAdmin
+      .from('businesses')
+      .select('id, status')
+      .eq('id', businessId)
+      .maybeSingle();
+    if (!noActiveRes.error) {
+      return { business: noActiveRes.data ? { ...noActiveRes.data, is_active: true } : null };
+    }
+    return { business: null, error: noActiveRes.error.message };
+  }
+
+  return { business: null, error: fullRes.error.message };
 }
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -131,14 +206,16 @@ async function authorizeBusinessStaffAction(
   ]);
 
   if (!buRow && !empRow) {
-    const { data: ownerBiz } = await supabaseAdmin
+    // Only check optional businesses.owner_id if present in a custom schema;
+    // standard PROTIVA schema tracks ownership via public.business_users.
+    const { data: ownerBiz, error: ownerErr } = await supabaseAdmin
       .from('businesses')
       .select('id, owner_id, is_active')
       .eq('id', businessId)
       .eq('owner_id', callerId)
       .maybeSingle();
 
-    if (ownerBiz && ownerBiz.is_active !== false) {
+    if (!ownerErr && ownerBiz && ownerBiz.is_active !== false) {
       return { authorized: true, isOwnerOrAdmin: true };
     }
 
@@ -1149,24 +1226,43 @@ Deno.serve(async (req: Request) => {
       }
     }
 
-    // Verify business status and subscription max_users quota
-    const { data: bizExists } = await supabaseAdmin
-      .from('businesses')
-      .select('id, is_active, status')
-      .eq('id', businessId)
-      .maybeSingle();
+    // Verify business status and subscription max_users quota (schema-safe: never mask DB errors as 404)
+    const { business: bizExists, error: bizLookupErr } = await fetchBusinessForStaffAction(
+      supabaseAdmin,
+      businessId
+    );
+
+    if (bizLookupErr) {
+      return respond(
+        {
+          code: 'DATABASE_ERROR',
+          error: `Failed to verify target business: ${bizLookupErr}`,
+        },
+        500
+      );
+    }
 
     if (!bizExists) {
-      return respond({ error: 'Target business does not exist.' }, 404);
+      return respond(
+        {
+          code: 'BUSINESS_NOT_FOUND',
+          error:
+            'Target business does not exist. Verify the selected business ID matches an existing record in businesses.',
+        },
+        404
+      );
     }
     if (bizExists.is_active === false || bizExists.status === 'suspended') {
       return respond(
-        { error: 'Business workspace is currently suspended. Activate the subscription before adding staff.' },
+        {
+          code: 'BUSINESS_SUSPENDED',
+          error: 'Business workspace is currently suspended. Activate the subscription before adding staff.',
+        },
         403
       );
     }
 
-    const [{ data: bizSub }, { count: activeStaffCount }] = await Promise.all([
+    const [{ data: bizSub, error: bizSubErr }, { count: activeStaffCount }] = await Promise.all([
       supabaseAdmin
         .from('business_subscriptions')
         .select('max_users, status, plan_code')
@@ -1179,7 +1275,17 @@ Deno.serve(async (req: Request) => {
         .eq('status', 'active'),
     ]);
 
-    if (bizSub) {
+    if (bizSubErr && !isUndefinedTableError(bizSubErr) && !isMissingColumnError(bizSubErr)) {
+      return respond(
+        {
+          code: 'DATABASE_ERROR',
+          error: `Failed to verify business subscription: ${bizSubErr.message}`,
+        },
+        500
+      );
+    }
+
+    if (!bizSubErr && bizSub) {
       if (['suspended', 'cancelled', 'expired'].includes(String(bizSub.status || ''))) {
         return respond(
           { error: `Subscription is ${bizSub.status}. Please renew your plan to add new staff accounts.` },
