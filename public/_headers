@@ -9,11 +9,26 @@
   Referrer-Policy: strict-origin-when-cross-origin
 
 /manifest.webmanifest
+  Content-Type: application/manifest+json; charset=utf-8
   Cache-Control: no-cache, must-revalidate
   X-Content-Type-Options: nosniff
 
 /sw.js
+  Content-Type: application/javascript; charset=utf-8
+  Service-Worker-Allowed: /
   Cache-Control: no-cache, no-store, must-revalidate
+  X-Content-Type-Options: nosniff
+
+/pwa-*.png
+  Cache-Control: public, max-age=86400
+  X-Content-Type-Options: nosniff
+
+/apple-touch-icon.png
+  Cache-Control: public, max-age=86400
+  X-Content-Type-Options: nosniff
+
+/favicon*
+  Cache-Control: public, max-age=86400
   X-Content-Type-Options: nosniff
 
 /assets/*

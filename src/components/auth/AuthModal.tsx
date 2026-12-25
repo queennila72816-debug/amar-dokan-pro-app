@@ -10,6 +10,7 @@ import { staffRbacService } from '../../services/staffRbacService';
 import { APP_IDENTITY } from '../../config/appIdentity';
 import { evaluateBrowserCompatibility } from '../../utils/browserCompat';
 import { AppFooter } from '../layout/AppFooter';
+import { PWAInstallButton } from '../common/PWAInstallButton';
 import {
   Store,
   Mail,
@@ -299,7 +300,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           <div className="w-full max-w-[440px] sm:max-w-[480px] lg:max-w-[460px] bg-white dark:bg-[#101B3F] rounded-[14px] shadow-2xl border border-[#E2E8F0] dark:border-[#243B70] overflow-hidden adp-modal-enter min-w-0">
             {/* Mobile & Tablet Official Brand Header (< 1024px) */}
             <div className="lg:hidden relative px-4 py-4 min-[375px]:px-6 sm:py-5 bg-[#101B3F] bg-gradient-to-br from-[#101B3F] via-[#172855] to-[#1D4ED8] text-white text-center border-b border-[#06B6D4]/35">
-              <div className="flex justify-end mb-2">
+              <div className="flex items-center justify-end gap-2 mb-2">
+                <PWAInstallButton variant="auth" />
                 <div className="inline-flex items-center gap-1 px-2 py-1 rounded-[8px] bg-white/10 border border-white/20 text-[11px] font-semibold">
                   <Globe className="w-3.5 h-3.5 text-[#22D3EE]" />
                   <select
@@ -351,21 +353,24 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   </p>
                 </div>
               </div>
-              <div className="inline-flex items-center gap-1 px-2 py-1 rounded-[8px] bg-white/10 border border-white/20 text-[11px] font-semibold shrink-0">
-                <Globe className="w-3.5 h-3.5 text-[#22D3EE]" />
-                <select
-                  data-testid="auth-language-selector"
-                  aria-label={t('common.language')}
-                  value={language}
-                  onChange={(e) => setLanguage(e.target.value)}
-                  className="bg-transparent text-white font-bold focus:outline-none cursor-pointer [&>option]:bg-[#101B3F] [&>option]:text-white"
-                >
-                  {availableLanguages.map(lang => (
-                    <option key={lang.code} value={lang.code}>
-                      {lang.nativeLabel}
-                    </option>
-                  ))}
-                </select>
+              <div className="flex items-center gap-2 shrink-0">
+                <PWAInstallButton variant="auth" />
+                <div className="inline-flex items-center gap-1 px-2 py-1 rounded-[8px] bg-white/10 border border-white/20 text-[11px] font-semibold shrink-0">
+                  <Globe className="w-3.5 h-3.5 text-[#22D3EE]" />
+                  <select
+                    data-testid="auth-language-selector"
+                    aria-label={t('common.language')}
+                    value={language}
+                    onChange={(e) => setLanguage(e.target.value)}
+                    className="bg-transparent text-white font-bold focus:outline-none cursor-pointer [&>option]:bg-[#101B3F] [&>option]:text-white"
+                  >
+                    {availableLanguages.map(lang => (
+                      <option key={lang.code} value={lang.code}>
+                        {lang.nativeLabel}
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
             </div>
 

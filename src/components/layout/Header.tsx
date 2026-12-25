@@ -461,7 +461,7 @@ export const Header: React.FC<HeaderProps> = React.memo(({
           </button>
         )}
 
-        {showDesktopFull && <PWAInstallButton />}
+        {isDesktop && <PWAInstallButton />}
 
         {isPlatformAdmin && showDesktopFull && (
           <div>
@@ -832,9 +832,11 @@ export const Header: React.FC<HeaderProps> = React.memo(({
                     )
                   )}
 
-                  <div className="pt-1">
-                    <PWAInstallButton forceShowLabel />
-                  </div>
+                  {!isDesktop && (
+                    <div className="pt-1">
+                      <PWAInstallButton variant="menu" forceShowLabel />
+                    </div>
+                  )}
 
                   {!isDesktop && !showTabletWide && (
                     <button

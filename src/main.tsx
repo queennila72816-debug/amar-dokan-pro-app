@@ -2,8 +2,11 @@ import './utils/polyfills';
 import {createRoot} from 'react-dom/client';
 import App from './App.tsx';
 import './index.css';
+import { initPWAInstallCapture, registerPWAServiceWorker } from './utils/pwaInstallStore';
 
 if (typeof window !== 'undefined') {
+  initPWAInstallCapture();
+
   const dispatchQuotaExceeded = () => {
     window.dispatchEvent(new CustomEvent('gmp-quota-exceeded'));
   };
@@ -25,11 +28,7 @@ if (typeof window !== 'undefined') {
     origConsoleError(...args);
   };
 
-  if ('serviceWorker' in navigator && import.meta.env.PROD) {
-    window.addEventListener('load', () => {
-      navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' }).catch(() => undefined);
-    });
-  }
+  registerPWAServiceWorker();
 }
 
 createRoot(document.getElementById('root')!).render(<App />);

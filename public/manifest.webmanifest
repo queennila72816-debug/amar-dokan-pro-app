@@ -1,14 +1,17 @@
 {
   "id": "/",
-  "name": "PROTIVA - Innovation Beyond Limits.",
+  "name": "PROTIVA",
   "short_name": "PROTIVA",
-  "description": "PROTIVA — Innovation Beyond Limits. Smart multi-tenant business management, POS, inventory, apparel catalog, accounts, and invoice system.",
+  "description": "Business Management & POS",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#F5F7FC",
-  "theme_color": "#101B3F",
   "orientation": "any",
+  "theme_color": "#101B3F",
+  "background_color": "#F3F7FD",
+  "lang": "en",
+  "dir": "ltr",
+  "categories": ["business", "finance", "productivity"],
   "icons": [
     {
       "src": "/pwa-192x192.png",
@@ -21,6 +24,12 @@
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any"
+    },
+    {
+      "src": "/pwa-maskable-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
     },
     {
       "src": "/pwa-maskable-512x512.png",
