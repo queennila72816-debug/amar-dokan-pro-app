@@ -4,6 +4,10 @@ export type LoyaltyRemainderMode = 'carry_forward' | 'floor_per_sale';
 
 export type LoyaltyPartialPaymentRule = 'paid_only' | 'proportional_paid' | 'full_invoice';
 
+export type LoyaltyReversalShortfallPolicy = 'record_debt' | 'cap_at_available';
+
+export type LoyaltyAllocationType = 'redeem' | 'expiry' | 'reversal' | 'manual_adjustment';
+
 export type VipTierKey = 'regular' | 'silver' | 'gold' | 'platinum';
 
 export type LoyaltyTransactionType =
@@ -49,6 +53,7 @@ export interface LoyaltySettings {
   maxRedemptionPointsPerInvoice: number | null;
   maxRedemptionPercentPerInvoice: number;
   partialPaymentRule: LoyaltyPartialPaymentRule;
+  reversalShortfallPolicy: LoyaltyReversalShortfallPolicy;
   eligiblePaymentMethods: string[];
   eligibleCategories: string[]; // empty = all categories eligible
   vipTiers: VipTierConfig[];
@@ -72,8 +77,12 @@ export interface LoyaltyTransactionRuleSnapshot {
   expiredBatchId?: string;
   originalExpiryDate?: string;
   reversedPoints?: number;
+  shortfallPoints?: number;
+  shortfallPolicy?: LoyaltyReversalShortfallPolicy;
+  debtOffsetPoints?: number;
   saleId?: string;
   returnId?: string;
+  invoiceTotal?: number;
 }
 
 export interface LoyaltyTransaction {
@@ -140,6 +149,33 @@ export interface LoyaltyRewardRedemption {
   createdAt: string;
 }
 
+export interface LoyaltyPointAllocation {
+  id: string;
+  businessId: string;
+  customerId: string;
+  branchId?: string | null;
+  scopeKey: string;
+  sourceTxId: string;
+  consumerTxId: string;
+  allocationType: LoyaltyAllocationType;
+  pointsConsumed: number;
+  createdAt: string;
+}
+
+export interface LoyaltyCustomerProfile {
+  businessId: string;
+  customerId: string;
+  scopeKey: string;
+  currentBalance: number;
+  pendingSpendCarry: number;
+  pointDebt: number;
+  lifetimeEarned: number;
+  lifetimeRedeemed: number;
+  lifetimeExpired: number;
+  lifetimeReversed: number;
+  updatedAt?: string;
+}
+
 export interface LoyaltyCustomerSummary {
   customerId: string;
   customerName: string;
@@ -153,6 +189,7 @@ export interface LoyaltyCustomerSummary {
   bonusMultiplier: number;
   tierDiscountPercent: number;
   availableBalance: number;
+  pointDebt: number;
   lifetimeEarned: number;
   lifetimeRedeemed: number;
   lifetimeExpired: number;

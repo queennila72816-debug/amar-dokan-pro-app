@@ -174,8 +174,11 @@ export const POSView: React.FC<POSViewProps> = ({ onOpenMobileWirelessScanner })
   // Customer Loyalty Integration
   const [loyaltySettings, setLoyaltySettings] = useState<LoyaltySettings | null>(null);
   const [loyaltyTxList, setLoyaltyTxList] = useState<LoyaltyTransaction[]>([]);
+  const [loyaltyAllocations, setLoyaltyAllocations] = useState<import('../../types/loyalty').LoyaltyPointAllocation[]>([]);
+  const [loyaltyProfiles, setLoyaltyProfiles] = useState<import('../../types/loyalty').LoyaltyCustomerProfile[]>([]);
   const [loyaltyRewards, setLoyaltyRewards] = useState<LoyaltyReward[]>([]);
   const [loyaltyRedemptions, setLoyaltyRedemptions] = useState<LoyaltyRewardRedemption[]>([]);
+  const [loyaltyStorageMode, setLoyaltyStorageMode] = useState<'supabase' | 'local_pending_migration'>('local_pending_migration');
   const [loyaltyPointsToRedeem, setLoyaltyPointsToRedeem] = useState<number>(0);
   const [loyaltyCouponInput, setLoyaltyCouponInput] = useState<string>('');
   const [appliedCoupon, setAppliedCoupon] = useState<{ reward: LoyaltyReward; discountAmount: number } | null>(null);
@@ -190,8 +193,11 @@ export const POSView: React.FC<POSViewProps> = ({ onOpenMobileWirelessScanner })
         if (!alive) return;
         setLoyaltySettings(bundle.settings);
         setLoyaltyTxList(bundle.transactions);
+        setLoyaltyAllocations(bundle.allocations);
+        setLoyaltyProfiles(bundle.profiles);
         setLoyaltyRewards(bundle.rewards);
         setLoyaltyRedemptions(bundle.redemptions);
+        setLoyaltyStorageMode(bundle.storageMode);
       })
       .catch(() => {});
     return () => {
@@ -1268,11 +1274,13 @@ export const POSView: React.FC<POSViewProps> = ({ onOpenMobileWirelessScanner })
     return computeCustomerLoyaltySummary({
       customer: selectedCustomer,
       transactions: loyaltyTxList,
+      allocations: loyaltyAllocations,
+      profiles: loyaltyProfiles,
       sales,
       settings: loyaltySettings,
       activeBranchId,
     });
-  }, [selectedCustomer, loyaltySettings, loyaltyTxList, sales, activeBranchId]);
+  }, [selectedCustomer, loyaltySettings, loyaltyTxList, loyaltyAllocations, loyaltyProfiles, sales, activeBranchId]);
 
   const loyaltyRedeemValidation = useMemo(() => {
     if (!loyaltySettings || !selectedCustomerLoyalty || loyaltyPointsToRedeem <= 0) return null;
@@ -1296,7 +1304,11 @@ export const POSView: React.FC<POSViewProps> = ({ onOpenMobileWirelessScanner })
       productsById,
     });
     const scopeKey = resolveScopeKey(loyaltySettings.scope, activeBranchId);
-    const carry = loyaltyService.getLocalCarry(activeBusinessId, selectedCustomer.id, scopeKey);
+    // In cloud mode, read authoritative pendingSpendCarry from loyalty_customer_profiles only.
+    const carry =
+      loyaltyStorageMode === 'supabase'
+        ? selectedCustomerLoyalty.pendingSpendCarry
+        : loyaltyService.getLocalCarry(activeBusinessId, selectedCustomer.id, scopeKey);
     const tier = resolveVipTier(selectedCustomerLoyalty.totalPurchases, loyaltySettings.vipTiers);
     return calculatePointsToEarn({
       settings: loyaltySettings,
@@ -1304,7 +1316,7 @@ export const POSView: React.FC<POSViewProps> = ({ onOpenMobileWirelessScanner })
       pendingSpendCarry: carry,
       vipTier: tier,
     });
-  }, [loyaltySettings, selectedCustomer, selectedCustomerLoyalty, products, grandTotal, effectivePaid, paymentMethod, cart, activeBranchId, activeBusinessId]);
+  }, [loyaltySettings, selectedCustomer, selectedCustomerLoyalty, products, grandTotal, effectivePaid, paymentMethod, cart, activeBranchId, activeBusinessId, loyaltyStorageMode]);
 
   const handleApplyLoyaltyCoupon = () => {
     if (!loyaltyCouponInput.trim()) return;
@@ -1664,6 +1676,7 @@ export const POSView: React.FC<POSViewProps> = ({ onOpenMobileWirelessScanner })
               branchId: concreteBranch,
               saleId: saleRecord.id,
               points: loyaltyPointsToRedeem,
+              invoiceTotal: preLoyaltyTaxable,
               referenceKey: `redeem:${saleRecord.id}`,
               settings: loyaltySettings,
               reason: `Redeemed on Invoice ${saleRecord.invoiceNumber}`,
@@ -1671,16 +1684,16 @@ export const POSView: React.FC<POSViewProps> = ({ onOpenMobileWirelessScanner })
             redeemedPts = loyaltyPointsToRedeem;
           }
           if (appliedCoupon) {
-            await loyaltyService.recordCouponRedemption({
+            await loyaltyService.redeemReward({
               businessId: activeBusinessId,
               rewardId: appliedCoupon.reward.id,
               customerId: selectedCustomer.id,
               branchId: concreteBranch,
               saleId: saleRecord.id,
+              invoiceTotal: preLoyaltyTaxable,
               couponCode: appliedCoupon.reward.couponCode,
-              discountAmount: appliedCoupon.discountAmount,
-              pointsSpent: appliedCoupon.reward.pointsCost || 0,
               referenceKey: `coupon:${saleRecord.id}:${appliedCoupon.reward.id}`,
+              settings: loyaltySettings,
             });
           }
           if (projectedLoyaltyEarn && (projectedLoyaltyEarn.totalPointsEarned > 0 || projectedLoyaltyEarn.carryOut > 0)) {
@@ -1708,8 +1721,11 @@ export const POSView: React.FC<POSViewProps> = ({ onOpenMobileWirelessScanner })
           };
           void loyaltyService.loadBundle(activeBusinessId).then(b => {
             setLoyaltyTxList(b.transactions);
+            setLoyaltyAllocations(b.allocations);
+            setLoyaltyProfiles(b.profiles);
             setLoyaltyRewards(b.rewards);
             setLoyaltyRedemptions(b.redemptions);
+            setLoyaltyStorageMode(b.storageMode);
           }).catch(() => {});
         } catch (loyErr: any) {
           feedback.showWarning(

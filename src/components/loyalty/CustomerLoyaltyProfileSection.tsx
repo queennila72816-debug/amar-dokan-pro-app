@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Customer, Sale } from '../../types';
-import { LoyaltyReward, LoyaltySettings, LoyaltyTransaction } from '../../types/loyalty';
+import { LoyaltyCustomerProfile, LoyaltyPointAllocation, LoyaltyReward, LoyaltySettings, LoyaltyTransaction } from '../../types/loyalty';
 import { loyaltyService } from '../../services/loyaltyService';
 import { computeCustomerLoyaltySummary, createDefaultLoyaltySettings } from '../../utils/loyaltyEngine';
 import { useTranslation } from '../../i18n';
@@ -30,6 +30,8 @@ export const CustomerLoyaltyProfileSection: React.FC<CustomerLoyaltyProfileSecti
   const { bi, formatNum, formatMoney, formatDate } = useTranslation();
   const [settings, setSettings] = useState<LoyaltySettings>(() => createDefaultLoyaltySettings(businessId));
   const [transactions, setTransactions] = useState<LoyaltyTransaction[]>([]);
+  const [allocations, setAllocations] = useState<LoyaltyPointAllocation[]>([]);
+  const [profiles, setProfiles] = useState<LoyaltyCustomerProfile[]>([]);
   const [rewards, setRewards] = useState<LoyaltyReward[]>([]);
   const [cardOpen, setCardOpen] = useState(false);
 
@@ -41,6 +43,8 @@ export const CustomerLoyaltyProfileSection: React.FC<CustomerLoyaltyProfileSecti
         if (!active) return;
         setSettings(bundle.settings);
         setTransactions(bundle.transactions);
+        setAllocations(bundle.allocations);
+        setProfiles(bundle.profiles);
         setRewards(bundle.rewards.filter((r) => r.isActive));
       })
       .catch(() => {});
@@ -54,11 +58,13 @@ export const CustomerLoyaltyProfileSection: React.FC<CustomerLoyaltyProfileSecti
       computeCustomerLoyaltySummary({
         customer,
         transactions,
+        allocations,
+        profiles,
         sales,
         settings,
         activeBranchId,
       }),
-    [customer, transactions, sales, settings, activeBranchId]
+    [customer, transactions, allocations, profiles, sales, settings, activeBranchId]
   );
 
   const eligibleRewards = rewards.filter((r) => r.pointsCost <= summary.availableBalance);

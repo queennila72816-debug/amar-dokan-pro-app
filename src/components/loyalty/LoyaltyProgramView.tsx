@@ -72,6 +72,8 @@ export const LoyaltyProgramView: React.FC = () => {
     createDefaultLoyaltySettings(activeBusinessId)
   );
   const [transactions, setTransactions] = useState<LoyaltyTransaction[]>([]);
+  const [allocations, setAllocations] = useState<import('../../types/loyalty').LoyaltyPointAllocation[]>([]);
+  const [profiles, setProfiles] = useState<import('../../types/loyalty').LoyaltyCustomerProfile[]>([]);
   const [rewards, setRewards] = useState<LoyaltyReward[]>([]);
   const [redemptions, setRedemptions] = useState<LoyaltyRewardRedemption[]>([]);
   const [storageMode, setStorageMode] = useState<'supabase' | 'local_pending_migration'>('supabase');
@@ -97,6 +99,8 @@ export const LoyaltyProgramView: React.FC = () => {
       const bundle = await loyaltyService.loadBundle(activeBusinessId);
       setLoyaltySettings(bundle.settings);
       setTransactions(bundle.transactions);
+      setAllocations(bundle.allocations);
+      setProfiles(bundle.profiles);
       setRewards(bundle.rewards);
       setRedemptions(bundle.redemptions);
       setStorageMode(bundle.storageMode);
@@ -117,8 +121,8 @@ export const LoyaltyProgramView: React.FC = () => {
   const storageNotice =
     storageMode === 'local_pending_migration'
       ? bi(
-          'Pending Supabase migration (supabase/migrations/20261225_customer_loyalty_program.sql). Records are stored locally until the migration is applied.',
-          'সুপাবেজ মাইগ্রেশন (supabase/migrations/20261225_customer_loyalty_program.sql) অপেক্ষমান। মাইগ্রেশন প্রয়োগ না হওয়া পর্যন্ত তথ্য স্থানীয়ভাবে সংরক্ষিত থাকবে।'
+          'Pending Supabase migrations (20261225_customer_loyalty_program.sql & 20261226_corrective_customer_loyalty_program.sql). Records are stored locally until applied.',
+          'সুপাবেজ মাইগ্রেশন (20261225_customer_loyalty_program.sql ও 20261226_corrective_customer_loyalty_program.sql) অপেক্ষমান। প্রয়োগ না হওয়া পর্যন্ত তথ্য স্থানীয়ভাবে সংরক্ষিত থাকবে।'
         )
       : null;
 
@@ -133,12 +137,14 @@ export const LoyaltyProgramView: React.FC = () => {
         authorizedBranchIds: isOwnerOrAdmin ? undefined : authorizedBranchIds,
         activeBranchId: branchFilter,
         transactions,
+        allocations,
+        profiles,
         redemptions,
         settings: loyaltySettings,
         dateFrom: dateFrom || undefined,
         dateTo: dateTo || undefined,
       }),
-    [customers, sales, branches, isOwnerOrAdmin, authorizedBranchIds, branchFilter, transactions, redemptions, loyaltySettings, dateFrom, dateTo]
+    [customers, sales, branches, isOwnerOrAdmin, authorizedBranchIds, branchFilter, transactions, allocations, profiles, redemptions, loyaltySettings, dateFrom, dateTo]
   );
 
   const memberSummaries = useMemo(() => {
@@ -148,6 +154,8 @@ export const LoyaltyProgramView: React.FC = () => {
         computeCustomerLoyaltySummary({
           customer: c,
           transactions,
+          allocations,
+          profiles,
           sales,
           settings: loyaltySettings,
           activeBranchId: branchFilter !== 'all' ? branchFilter : undefined,
@@ -163,7 +171,7 @@ export const LoyaltyProgramView: React.FC = () => {
         );
       })
       .sort((a, b) => b.availableBalance - a.availableBalance || b.totalPurchases - a.totalPurchases);
-  }, [customers, transactions, sales, loyaltySettings, branchFilter, searchQuery]);
+  }, [customers, transactions, allocations, profiles, sales, loyaltySettings, branchFilter, searchQuery]);
 
   const availableCategories = useMemo(
     () => Array.from(new Set(products.map((p) => p.category).filter(Boolean))).sort(),

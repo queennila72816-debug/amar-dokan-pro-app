@@ -1,5 +1,9 @@
 import { supabase, isSupabaseConfigured, sanitizeUuid } from '../lib/supabase';
 import {
+  LoyaltyAllocationType,
+  LoyaltyCustomerProfile,
+  LoyaltyPointAllocation,
+  LoyaltyReversalShortfallPolicy,
   LoyaltyReward,
   LoyaltyRewardRedemption,
   LoyaltySettings,
@@ -10,15 +14,19 @@ import {
   addMonthsIso,
   createDefaultLoyaltySettings,
   resolveScopeKey,
+  validateCouponRedemption,
+  validatePointsRedemption,
 } from '../utils/loyaltyEngine';
 
 const SETTINGS_KEY = (bizId: string) => `PROTIVA_LOYALTY_SETTINGS_V1_${bizId || 'default'}`;
 const TX_KEY = (bizId: string) => `PROTIVA_LOYALTY_TX_V1_${bizId || 'default'}`;
+const ALLOC_KEY = (bizId: string) => `PROTIVA_LOYALTY_ALLOC_V1_${bizId || 'default'}`;
+const PROFILES_KEY = (bizId: string) => `PROTIVA_LOYALTY_PROFILES_V1_${bizId || 'default'}`;
 const REWARDS_KEY = (bizId: string) => `PROTIVA_LOYALTY_REWARDS_V1_${bizId || 'default'}`;
 const REDEMPTIONS_KEY = (bizId: string) => `PROTIVA_LOYALTY_REDEMPTIONS_V1_${bizId || 'default'}`;
 const CARRY_KEY = (bizId: string) => `PROTIVA_LOYALTY_CARRY_V1_${bizId || 'default'}`;
 
-// In-process mutex to guarantee atomic sequential execution against concurrent redemptions
+// In-process mutex to guarantee atomic sequential execution against concurrent redemptions & expiry
 const lockQueue = new Map<string, Promise<unknown>>();
 async function withCustomerLock<T>(key: string, fn: () => Promise<T>): Promise<T> {
   const prev = lockQueue.get(key) || Promise.resolve();
@@ -72,8 +80,185 @@ function writeLocal<T>(key: string, value: T): void {
   }
 }
 
+let localSeq = 0;
+function nextLocalId(prefix: string): string {
+  localSeq += 1;
+  return `${prefix}-${Date.now()}-${String(localSeq).padStart(4, '0')}`;
+}
+
+function assertRefKeyConsistency(
+  existing: LoyaltyTransaction,
+  expectedCustomerId: string,
+  expectedScopeKey: string,
+  expectedType: LoyaltyTransactionType
+): void {
+  if (
+    existing.customerId !== expectedCustomerId ||
+    existing.scopeKey !== expectedScopeKey ||
+    existing.transactionType !== expectedType
+  ) {
+    throw new Error(
+      `referenceKey "${existing.referenceKey}" conflicts with an existing ${existing.transactionType} transaction for another customer or scope.`
+    );
+  }
+}
+
+function getOrCreateLocalProfile(
+  businessId: string,
+  customerId: string,
+  scopeKey: string
+): LoyaltyCustomerProfile {
+  const list = readLocal<LoyaltyCustomerProfile[]>(PROFILES_KEY(businessId), []);
+  const found = list.find((p) => p.customerId === customerId && p.scopeKey === scopeKey);
+  if (found) return { ...found };
+  return {
+    businessId,
+    customerId,
+    scopeKey,
+    currentBalance: 0,
+    pendingSpendCarry: 0,
+    pointDebt: 0,
+    lifetimeEarned: 0,
+    lifetimeRedeemed: 0,
+    lifetimeExpired: 0,
+    lifetimeReversed: 0,
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+function saveLocalProfile(profile: LoyaltyCustomerProfile): void {
+  const list = readLocal<LoyaltyCustomerProfile[]>(PROFILES_KEY(profile.businessId), []);
+  const idx = list.findIndex(
+    (p) => p.customerId === profile.customerId && p.scopeKey === profile.scopeKey
+  );
+  const nextProfile: LoyaltyCustomerProfile = {
+    ...profile,
+    updatedAt: new Date().toISOString(),
+  };
+  if (idx >= 0) {
+    const copy = list.slice();
+    copy[idx] = nextProfile;
+    writeLocal(PROFILES_KEY(profile.businessId), copy);
+  } else {
+    writeLocal(PROFILES_KEY(profile.businessId), [...list, nextProfile]);
+  }
+}
+
+function computeConsumedMap(allocs: LoyaltyPointAllocation[]): Map<string, number> {
+  const map = new Map<string, number>();
+  for (const a of allocs) {
+    map.set(a.sourceTxId, (map.get(a.sourceTxId) || 0) + Math.max(0, Number(a.pointsConsumed || 0)));
+  }
+  return map;
+}
+
+function compareBatchFifo(a: LoyaltyTransaction, b: LoyaltyTransaction): number {
+  const aExp = a.expiryDate ? new Date(a.expiryDate).getTime() : Infinity;
+  const bExp = b.expiryDate ? new Date(b.expiryDate).getTime() : Infinity;
+  if (aExp !== bExp) return aExp - bExp;
+  const aCr = new Date(a.createdAt).getTime();
+  const bCr = new Date(b.createdAt).getTime();
+  if (aCr !== bCr) return aCr - bCr;
+  return a.id.localeCompare(b.id);
+}
+
+/**
+ * Append-only expiry sweep in local fallback mode:
+ * - Never mutates source earn/bonus rows in loyalty_transactions.
+ * - Appends 'expiry' ledger entries + allocation rows consuming remaining unconsumed points.
+ */
+function runLocalExpirySweepInternal(
+  businessId: string,
+  customerId: string,
+  scopeKey: string,
+  now: Date
+): { expiredPoints: number; txList: LoyaltyTransaction[]; allocList: LoyaltyPointAllocation[]; profile: LoyaltyCustomerProfile } {
+  const txList = readLocal<LoyaltyTransaction[]>(TX_KEY(businessId), []);
+  const allocList = readLocal<LoyaltyPointAllocation[]>(ALLOC_KEY(businessId), []);
+  const profile = getOrCreateLocalProfile(businessId, customerId, scopeKey);
+  const consumed = computeConsumedMap(allocList);
+  const nowMs = now.getTime();
+
+  const dueBatches = txList
+    .filter(
+      (t) =>
+        t.customerId === customerId &&
+        t.scopeKey === scopeKey &&
+        (t.transactionType === 'earn' || t.transactionType === 'bonus') &&
+        t.points > 0 &&
+        t.expiryDate != null &&
+        new Date(t.expiryDate).getTime() <= nowMs
+    )
+    .sort(compareBatchFifo);
+
+  const newTxRows: LoyaltyTransaction[] = [];
+  const newAllocRows: LoyaltyPointAllocation[] = [];
+  let totalExpired = 0;
+
+  for (const batch of dueBatches) {
+    const used = consumed.get(batch.id) || 0;
+    const avail = Math.max(0, Math.floor(batch.points - used));
+    if (avail <= 0) continue;
+
+    const expRef = `expiry:${batch.id}`;
+    if (txList.some((t) => t.referenceKey === expRef)) continue;
+
+    totalExpired += avail;
+    const expTx: LoyaltyTransaction = {
+      id: nextLocalId('ltx-exp'),
+      businessId,
+      customerId,
+      branchId: batch.branchId || null,
+      scopeKey,
+      transactionType: 'expiry',
+      points: -avail,
+      remainingPoints: 0,
+      eligibleAmount: 0,
+      ruleSnapshot: {
+        expiredBatchId: batch.id,
+        originalExpiryDate: batch.expiryDate || undefined,
+      },
+      balanceAfter: Math.max(0, profile.currentBalance - totalExpired),
+      isExpired: true,
+      referenceKey: expRef,
+      reason: `Batch ${batch.id} expired on ${batch.expiryDate}`,
+      createdAt: now.toISOString(),
+    };
+    const alloc: LoyaltyPointAllocation = {
+      id: nextLocalId('lal'),
+      businessId,
+      customerId,
+      branchId: batch.branchId || null,
+      scopeKey,
+      sourceTxId: batch.id,
+      consumerTxId: expTx.id,
+      allocationType: 'expiry',
+      pointsConsumed: avail,
+      createdAt: now.toISOString(),
+    };
+    consumed.set(batch.id, used + avail);
+    newTxRows.push(expTx);
+    newAllocRows.push(alloc);
+  }
+
+  if (totalExpired > 0) {
+    profile.currentBalance = Math.max(0, profile.currentBalance - totalExpired);
+    profile.lifetimeExpired += totalExpired;
+    const nextTx = [...newTxRows.reverse(), ...txList];
+    const nextAlloc = [...allocList, ...newAllocRows];
+    writeLocal(TX_KEY(businessId), nextTx);
+    writeLocal(ALLOC_KEY(businessId), nextAlloc);
+    saveLocalProfile(profile);
+    return { expiredPoints: totalExpired, txList: nextTx, allocList: nextAlloc, profile };
+  }
+
+  return { expiredPoints: 0, txList, allocList, profile };
+}
+
 function mapSettingsRow(row: any): LoyaltySettings {
   const defaults = createDefaultLoyaltySettings(row.business_id);
+  const policy: LoyaltyReversalShortfallPolicy =
+    row.reversal_shortfall_policy === 'cap_at_available' ? 'cap_at_available' : 'record_debt';
   return {
     businessId: row.business_id,
     enabled: row.enabled !== false,
@@ -90,12 +275,11 @@ function mapSettingsRow(row: any): LoyaltySettings {
       row.max_redemption_percent_per_invoice ?? defaults.maxRedemptionPercentPerInvoice
     ),
     partialPaymentRule: row.partial_payment_rule || defaults.partialPaymentRule,
+    reversalShortfallPolicy: policy,
     eligiblePaymentMethods: Array.isArray(row.eligible_payment_methods)
       ? row.eligible_payment_methods
       : defaults.eligiblePaymentMethods,
-    eligibleCategories: Array.isArray(row.eligible_categories)
-      ? row.eligible_categories
-      : [],
+    eligibleCategories: Array.isArray(row.eligible_categories) ? row.eligible_categories : [],
     vipTiers: Array.isArray(row.vip_tiers) && row.vip_tiers.length > 0 ? row.vip_tiers : defaults.vipTiers,
     expiryNotificationEnabled: row.expiry_notification_enabled !== false,
     expiryNotificationDays: Number(row.expiry_notification_days ?? defaults.expiryNotificationDays),
@@ -132,6 +316,37 @@ function mapTxRow(row: any): LoyaltyTransaction {
   };
 }
 
+function mapAllocationRow(row: any): LoyaltyPointAllocation {
+  return {
+    id: row.id,
+    businessId: row.business_id,
+    customerId: row.customer_id,
+    branchId: row.branch_id || null,
+    scopeKey: row.scope_key || 'business_wide',
+    sourceTxId: row.source_tx_id,
+    consumerTxId: row.consumer_tx_id,
+    allocationType: row.allocation_type as LoyaltyAllocationType,
+    pointsConsumed: Number(row.points_consumed || 0),
+    createdAt: row.created_at,
+  };
+}
+
+function mapProfileRow(row: any): LoyaltyCustomerProfile {
+  return {
+    businessId: row.business_id,
+    customerId: row.customer_id,
+    scopeKey: row.scope_key || 'business_wide',
+    currentBalance: Number(row.current_balance || 0),
+    pendingSpendCarry: Number(row.pending_spend_carry || 0),
+    pointDebt: Number(row.point_debt || 0),
+    lifetimeEarned: Number(row.lifetime_earned || 0),
+    lifetimeRedeemed: Number(row.lifetime_redeemed || 0),
+    lifetimeExpired: Number(row.lifetime_expired || 0),
+    lifetimeReversed: Number(row.lifetime_reversed || 0),
+    updatedAt: row.updated_at || undefined,
+  };
+}
+
 function mapRewardRow(row: any): LoyaltyReward {
   return {
     id: row.id,
@@ -162,6 +377,8 @@ function mapRewardRow(row: any): LoyaltyReward {
 export interface LoyaltyBundleResult {
   settings: LoyaltySettings;
   transactions: LoyaltyTransaction[];
+  allocations: LoyaltyPointAllocation[];
+  profiles: LoyaltyCustomerProfile[];
   rewards: LoyaltyReward[];
   redemptions: LoyaltyRewardRedemption[];
   storageMode: 'supabase' | 'local_pending_migration';
@@ -169,11 +386,13 @@ export interface LoyaltyBundleResult {
 
 export const loyaltyService = {
   async loadBundle(businessId: string): Promise<LoyaltyBundleResult> {
-    const localSettings = readLocal<LoyaltySettings>(
-      SETTINGS_KEY(businessId),
-      { ...createDefaultLoyaltySettings(businessId), storageMode: 'local_pending_migration' }
-    );
+    const localSettings = readLocal<LoyaltySettings>(SETTINGS_KEY(businessId), {
+      ...createDefaultLoyaltySettings(businessId),
+      storageMode: 'local_pending_migration',
+    });
     const localTx = readLocal<LoyaltyTransaction[]>(TX_KEY(businessId), []);
+    const localAlloc = readLocal<LoyaltyPointAllocation[]>(ALLOC_KEY(businessId), []);
+    const localProfiles = readLocal<LoyaltyCustomerProfile[]>(PROFILES_KEY(businessId), []);
     const localRewards = readLocal<LoyaltyReward[]>(REWARDS_KEY(businessId), []);
     const localRedemptions = readLocal<LoyaltyRewardRedemption[]>(REDEMPTIONS_KEY(businessId), []);
 
@@ -181,13 +400,15 @@ export const loyaltyService = {
       return {
         settings: localSettings,
         transactions: localTx,
+        allocations: localAlloc,
+        profiles: localProfiles,
         rewards: localRewards,
         redemptions: localRedemptions,
         storageMode: 'local_pending_migration',
       };
     }
 
-    const [settingsRes, txRes, rewardsRes, redemptionsRes] = await Promise.all([
+    const [settingsRes, txRes, rewardsRes, redemptionsRes, allocRes, profilesRes] = await Promise.all([
       supabase.rpc('loyalty_get_or_init_settings', { p_business_id: businessId }),
       supabase
         .from('loyalty_transactions')
@@ -204,6 +425,15 @@ export const loyaltyService = {
         .select('*')
         .eq('business_id', businessId)
         .order('created_at', { ascending: false }),
+      supabase
+        .from('loyalty_point_allocations')
+        .select('*')
+        .eq('business_id', businessId)
+        .order('created_at', { ascending: true }),
+      supabase
+        .from('loyalty_customer_profiles')
+        .select('*')
+        .eq('business_id', businessId),
     ]);
 
     if (
@@ -213,32 +443,43 @@ export const loyaltyService = {
       return {
         settings: localSettings,
         transactions: localTx,
+        allocations: localAlloc,
+        profiles: localProfiles,
         rewards: localRewards,
         redemptions: localRedemptions,
         storageMode: 'local_pending_migration',
       };
     }
 
+    // Never mask real auth, permission, or network errors with local fallback balances.
     if (settingsRes.error) throw settingsRes.error;
     if (txRes.error) throw txRes.error;
+    if (rewardsRes.error && !isMissingSchemaError(rewardsRes.error)) throw rewardsRes.error;
+    if (redemptionsRes.error && !isMissingSchemaError(redemptionsRes.error)) throw redemptionsRes.error;
+    if (allocRes.error && !isMissingSchemaError(allocRes.error)) throw allocRes.error;
+    if (profilesRes.error && !isMissingSchemaError(profilesRes.error)) throw profilesRes.error;
 
     return {
       settings: settingsRes.data ? mapSettingsRow(settingsRes.data) : localSettings,
       transactions: (txRes.data || []).map(mapTxRow),
-      rewards: (rewardsRes.data || []).map(mapRewardRow),
-      redemptions: (redemptionsRes.data || []).map((r: any) => ({
-        id: r.id,
-        businessId: r.business_id,
-        rewardId: r.reward_id,
-        customerId: r.customer_id || null,
-        branchId: r.branch_id || null,
-        saleId: r.sale_id || null,
-        couponCode: r.coupon_code || null,
-        discountAmount: Number(r.discount_amount || 0),
-        pointsSpent: Number(r.points_spent || 0),
-        referenceKey: r.reference_key,
-        createdAt: r.created_at,
-      })),
+      allocations: allocRes.error ? [] : (allocRes.data || []).map(mapAllocationRow),
+      profiles: profilesRes.error ? [] : (profilesRes.data || []).map(mapProfileRow),
+      rewards: rewardsRes.error ? [] : (rewardsRes.data || []).map(mapRewardRow),
+      redemptions: redemptionsRes.error
+        ? []
+        : (redemptionsRes.data || []).map((r: any) => ({
+            id: r.id,
+            businessId: r.business_id,
+            rewardId: r.reward_id,
+            customerId: r.customer_id || null,
+            branchId: r.branch_id || null,
+            saleId: r.sale_id || null,
+            couponCode: r.coupon_code || null,
+            discountAmount: Number(r.discount_amount || 0),
+            pointsSpent: Number(r.points_spent || 0),
+            referenceKey: r.reference_key,
+            createdAt: r.created_at,
+          })),
       storageMode: 'supabase',
     };
   },
@@ -270,6 +511,8 @@ export const loyaltyService = {
     const updated: LoyaltySettings = {
       ...settings,
       businessId,
+      reversalShortfallPolicy:
+        settings.reversalShortfallPolicy === 'cap_at_available' ? 'cap_at_available' : 'record_debt',
       updatedAt: new Date().toISOString(),
     };
 
@@ -295,6 +538,7 @@ export const loyaltyService = {
           max_redemption_points_per_invoice: updated.maxRedemptionPointsPerInvoice,
           max_redemption_percent_per_invoice: updated.maxRedemptionPercentPerInvoice,
           partial_payment_rule: updated.partialPaymentRule,
+          reversal_shortfall_policy: updated.reversalShortfallPolicy,
           eligible_payment_methods: updated.eligiblePaymentMethods,
           eligible_categories: updated.eligibleCategories,
           vip_tiers: updated.vipTiers,
@@ -360,18 +604,36 @@ export const loyaltyService = {
         }
       }
 
-      // Local idempotent fallback (pre-migration mode or unit tests)
-      const list = readLocal<LoyaltyTransaction[]>(TX_KEY(params.businessId), []);
-      const existing = list.find((t) => t.referenceKey === params.referenceKey);
-      if (existing) return existing;
+      // Append-only idempotent local fallback (pre-migration mode or unit tests)
+      const swept = runLocalExpirySweepInternal(params.businessId, params.customerId, scopeKey, now);
+      const list = swept.txList;
+      const existingByRef = list.find((t) => t.referenceKey === params.referenceKey);
+      if (existingByRef) {
+        assertRefKeyConsistency(existingByRef, params.customerId, scopeKey, 'earn');
+        return existingByRef;
+      }
 
-      const currentBal = list
-        .filter((t) => t.customerId === params.customerId && t.scopeKey === scopeKey)
-        .reduce((s, t) => s + t.points, 0);
+      // Enforce duplicate (saleId, paymentId) idempotency even if caller sends a different referenceKey
+      if (params.saleId && params.paymentId) {
+        const existingByPayment = list.find(
+          (t) =>
+            t.businessId === params.businessId &&
+            t.transactionType === 'earn' &&
+            t.saleId === params.saleId &&
+            t.paymentId === params.paymentId
+        );
+        if (existingByPayment) {
+          return existingByPayment;
+        }
+      }
 
-      const pts = Math.max(0, Math.floor(params.pointsToAward));
+      const grossPts = Math.max(0, Math.floor(params.pointsToAward));
+      const profile = swept.profile;
+      const debtOffset = Math.min(profile.pointDebt, grossPts);
+      const netPts = grossPts - debtOffset;
+
       const tx: LoyaltyTransaction = {
-        id: `ltx-local-${Date.now()}-${Math.floor(Math.random() * 10000)}`,
+        id: nextLocalId('ltx-earn'),
         businessId: params.businessId,
         customerId: params.customerId,
         branchId: params.branchId || null,
@@ -379,8 +641,8 @@ export const loyaltyService = {
         saleId: params.saleId || null,
         paymentId: params.paymentId || null,
         transactionType: 'earn',
-        points: pts,
-        remainingPoints: pts,
+        points: netPts,
+        remainingPoints: netPts,
         eligibleAmount: params.eligibleAmount,
         ruleSnapshot: {
           scope: params.settings.scope,
@@ -389,8 +651,9 @@ export const loyaltyService = {
           remainderMode: params.settings.remainderMode,
           expiryMonths: params.settings.expiryMonths,
           pointRedemptionValue: params.settings.pointRedemptionValue,
+          debtOffsetPoints: debtOffset > 0 ? debtOffset : undefined,
         },
-        balanceAfter: Math.max(0, currentBal + pts),
+        balanceAfter: Math.max(0, profile.currentBalance + netPts),
         expiryDate: addMonthsIso(now, params.settings.expiryMonths),
         isExpired: false,
         referenceKey: params.referenceKey,
@@ -398,11 +661,40 @@ export const loyaltyService = {
         createdAt: now.toISOString(),
       };
 
+      profile.pointDebt = Math.max(0, profile.pointDebt - debtOffset);
+      profile.currentBalance = Math.max(0, profile.currentBalance + netPts);
+      profile.lifetimeEarned += grossPts;
+      profile.pendingSpendCarry = Math.max(0, Number(params.carryAfter ?? 0));
+
       writeLocal(TX_KEY(params.businessId), [tx, ...list]);
+      saveLocalProfile(profile);
       const carries = readLocal<Record<string, number>>(CARRY_KEY(params.businessId), {});
-      carries[`${params.customerId}::${scopeKey}`] = params.carryAfter ?? 0;
+      carries[`${params.customerId}::${scopeKey}`] = profile.pendingSpendCarry;
       writeLocal(CARRY_KEY(params.businessId), carries);
       return tx;
+    });
+  },
+
+  async expireDuePoints(
+    businessId: string,
+    customerId: string,
+    scopeKey: string,
+    now?: Date
+  ): Promise<number> {
+    const lockKey = `${businessId}::${customerId}`;
+    return withCustomerLock(lockKey, async () => {
+      if (isSupabaseConfigured && businessId) {
+        const { data, error } = await supabase.rpc('loyalty_expire_due_points', {
+          p_business_id: businessId,
+          p_customer_id: customerId,
+          p_scope_key: scopeKey,
+        });
+        if (!error) return Number(data || 0);
+        if (!isMissingSchemaError(error)) throw error;
+      }
+
+      const swept = runLocalExpirySweepInternal(businessId, customerId, scopeKey, now || new Date());
+      return swept.expiredPoints;
     });
   },
 
@@ -412,6 +704,7 @@ export const loyaltyService = {
     branchId?: string | null;
     saleId?: string | null;
     points: number;
+    invoiceTotal?: number;
     referenceKey: string;
     settings: LoyaltySettings;
     reason?: string;
@@ -436,6 +729,7 @@ export const loyaltyService = {
           p_points: pts,
           p_reference_key: params.referenceKey,
           p_reason: params.reason || 'POS checkout redemption',
+          p_invoice_total: params.invoiceTotal ?? null,
         });
 
         if (!error && data) {
@@ -446,11 +740,19 @@ export const loyaltyService = {
         }
       }
 
-      // Local atomic fallback enforcing expiry + non-negative balance + idempotency
-      const list = readLocal<LoyaltyTransaction[]>(TX_KEY(params.businessId), []);
-      const existing = list.find((t) => t.referenceKey === params.referenceKey);
-      if (existing) return existing;
+      // Atomic append-only local fallback: sweep expiry first, validate limits, allocate FIFO without mutating earn rows.
+      const swept = runLocalExpirySweepInternal(params.businessId, params.customerId, scopeKey, now);
+      const list = swept.txList;
+      const allocList = swept.allocList;
+      const profile = swept.profile;
 
+      const existing = list.find((t) => t.referenceKey === params.referenceKey);
+      if (existing) {
+        assertRefKeyConsistency(existing, params.customerId, scopeKey, 'redeem');
+        return existing;
+      }
+
+      const consumed = computeConsumedMap(allocList);
       const nowMs = now.getTime();
       const activeBatches = list
         .filter(
@@ -458,33 +760,37 @@ export const loyaltyService = {
             t.customerId === params.customerId &&
             t.scopeKey === scopeKey &&
             (t.transactionType === 'earn' || t.transactionType === 'bonus') &&
-            !t.isExpired &&
-            t.remainingPoints > 0 &&
+            t.points > 0 &&
             (!t.expiryDate || new Date(t.expiryDate).getTime() > nowMs)
         )
-        .sort(
-          (a, b) =>
-            (a.expiryDate ? new Date(a.expiryDate).getTime() : Infinity) -
-            (b.expiryDate ? new Date(b.expiryDate).getTime() : Infinity)
-        );
+        .map((batch) => ({
+          batch,
+          available: Math.max(0, Math.floor(batch.points - (consumed.get(batch.id) || 0))),
+        }))
+        .filter((entry) => entry.available > 0)
+        .sort((a, b) => compareBatchFifo(a.batch, b.batch));
 
-      const available = activeBatches.reduce((s, b) => s + b.remainingPoints, 0);
-      if (available < pts) {
-        throw new Error('Insufficient non-expired loyalty points balance.');
-      }
+      const available = activeBatches.reduce((s, b) => s + b.available, 0);
 
-      let remaining = pts;
-      const deductedById = new Map<string, number>();
-      for (const batch of activeBatches) {
-        if (remaining <= 0) break;
-        const take = Math.min(remaining, batch.remainingPoints);
-        deductedById.set(batch.id, take);
-        remaining -= take;
+      // Server-equivalent validation (enabled, min/max pts, max %, balance, invoice payable)
+      const invoiceTotal = params.invoiceTotal ?? Number.MAX_SAFE_INTEGER;
+      const check = validatePointsRedemption({
+        settings: params.settings,
+        availableBalance: available,
+        requestedPoints: pts,
+        invoiceTotal,
+      });
+      if (!check.ok) {
+        throw new Error(check.message || 'Redemption rejected by loyalty policy.');
       }
 
       const discountAmount = Math.round(pts * params.settings.pointRedemptionValue * 100) / 100;
+      if (params.invoiceTotal != null && discountAmount > params.invoiceTotal + 0.01) {
+        throw new Error('Redemption discount cannot exceed invoice payable amount.');
+      }
+
       const tx: LoyaltyTransaction = {
-        id: `ltx-red-${Date.now()}-${Math.floor(Math.random() * 10000)}`,
+        id: nextLocalId('ltx-red'),
         businessId: params.businessId,
         customerId: params.customerId,
         branchId: params.branchId || null,
@@ -498,6 +804,7 @@ export const loyaltyService = {
           scope: params.settings.scope,
           pointRedemptionValue: params.settings.pointRedemptionValue,
           discountAmount,
+          invoiceTotal: params.invoiceTotal,
         },
         balanceAfter: Math.max(0, available - pts),
         isExpired: false,
@@ -506,14 +813,39 @@ export const loyaltyService = {
         createdAt: now.toISOString(),
       };
 
-      const nextList = [
-        tx,
-        ...list.map((row) => {
-          const take = deductedById.get(row.id);
-          return take ? { ...row, remainingPoints: Math.max(0, row.remainingPoints - take) } : row;
-        }),
-      ];
-      writeLocal(TX_KEY(params.businessId), nextList);
+      let remaining = pts;
+      const newAllocs: LoyaltyPointAllocation[] = [];
+      let allocatedTotal = 0;
+      for (const entry of activeBatches) {
+        if (remaining <= 0) break;
+        const take = Math.min(remaining, entry.available);
+        newAllocs.push({
+          id: nextLocalId('lal'),
+          businessId: params.businessId,
+          customerId: params.customerId,
+          branchId: params.branchId || null,
+          scopeKey,
+          sourceTxId: entry.batch.id,
+          consumerTxId: tx.id,
+          allocationType: 'redeem',
+          pointsConsumed: take,
+          createdAt: now.toISOString(),
+        });
+        remaining -= take;
+        allocatedTotal += take;
+      }
+
+      if (allocatedTotal !== pts) {
+        throw new Error('Atomic FIFO allocation mismatch. Redemption aborted.');
+      }
+
+      profile.currentBalance = Math.max(0, available - pts);
+      profile.lifetimeRedeemed += pts;
+
+      // Append new rows ONLY — never mutate historical earn transactions.
+      writeLocal(TX_KEY(params.businessId), [tx, ...list]);
+      writeLocal(ALLOC_KEY(params.businessId), [...allocList, ...newAllocs]);
+      saveLocalProfile(profile);
       return tx;
     });
   },
@@ -529,11 +861,13 @@ export const loyaltyService = {
     referenceKey: string;
     settings: LoyaltySettings;
     reason?: string;
+    now?: Date;
   }): Promise<LoyaltyTransaction> {
     const lockKey = `${params.businessId}::${params.customerId}`;
     return withCustomerLock(lockKey, async () => {
-      const rev = Math.floor(Math.max(0, params.pointsToReverse));
+      const requestedRev = Math.floor(Math.max(0, params.pointsToReverse));
       const scopeKey = resolveScopeKey(params.settings.scope, params.branchId);
+      const now = params.now || new Date();
 
       if (isSupabaseConfigured && params.businessId) {
         const { data, error } = await supabase.rpc('loyalty_reverse_points', {
@@ -542,7 +876,7 @@ export const loyaltyService = {
           p_branch_id: sanitizeUuid(params.branchId || undefined),
           p_sale_id: sanitizeUuid(params.saleId || undefined),
           p_return_id: sanitizeUuid(params.returnId || undefined),
-          p_points_to_reverse: rev,
+          p_points_to_reverse: requestedRev,
           p_tx_type: params.txType,
           p_reference_key: params.referenceKey,
           p_reason: params.reason || 'Sale return / void reversal',
@@ -552,16 +886,93 @@ export const loyaltyService = {
         if (error && !isMissingSchemaError(error)) throw error;
       }
 
-      const list = readLocal<LoyaltyTransaction[]>(TX_KEY(params.businessId), []);
-      const existing = list.find((t) => t.referenceKey === params.referenceKey);
-      if (existing) return existing;
+      // Append-only local fallback enforcing duplicate return/void guard, earned cap, and shortfall policy
+      const swept = runLocalExpirySweepInternal(params.businessId, params.customerId, scopeKey, now);
+      const list = swept.txList;
+      const allocList = swept.allocList;
+      const profile = swept.profile;
 
-      const currentBal = list
-        .filter((t) => t.customerId === params.customerId && t.scopeKey === scopeKey)
-        .reduce((s, t) => s + t.points, 0);
+      const existingByRef = list.find((t) => t.referenceKey === params.referenceKey);
+      if (existingByRef) {
+        assertRefKeyConsistency(existingByRef, params.customerId, scopeKey, params.txType);
+        return existingByRef;
+      }
+
+      if (params.returnId) {
+        const existingReturn = list.find(
+          (t) =>
+            t.businessId === params.businessId &&
+            t.returnId === params.returnId &&
+            t.transactionType === 'return_reversal'
+        );
+        if (existingReturn) return existingReturn;
+      }
+      if (params.saleId && params.txType === 'void_reversal') {
+        const existingVoid = list.find(
+          (t) =>
+            t.businessId === params.businessId &&
+            t.saleId === params.saleId &&
+            t.transactionType === 'void_reversal'
+        );
+        if (existingVoid) return existingVoid;
+      }
+
+      // Derive maximum reversible points from ledger when saleId is provided
+      let maxReversible = requestedRev;
+      if (params.saleId) {
+        const saleEarned = list
+          .filter(
+            (t) =>
+              t.saleId === params.saleId &&
+              t.customerId === params.customerId &&
+              (t.transactionType === 'earn' || t.transactionType === 'bonus')
+          )
+          .reduce((s, t) => s + Math.max(0, t.points), 0);
+        const alreadyReversed = list
+          .filter(
+            (t) =>
+              t.saleId === params.saleId &&
+              t.customerId === params.customerId &&
+              (t.transactionType === 'return_reversal' || t.transactionType === 'void_reversal')
+          )
+          .reduce((s, t) => s + Math.abs(t.points), 0);
+        maxReversible = Math.max(0, saleEarned - alreadyReversed);
+      }
+
+      const targetRev = Math.min(requestedRev, maxReversible);
+      const consumed = computeConsumedMap(allocList);
+      const nowMs = now.getTime();
+
+      const candidateBatches = list
+        .filter(
+          (t) =>
+            t.customerId === params.customerId &&
+            t.scopeKey === scopeKey &&
+            (t.transactionType === 'earn' || t.transactionType === 'bonus') &&
+            t.points > 0 &&
+            (!t.expiryDate || new Date(t.expiryDate).getTime() > nowMs)
+        )
+        .map((batch) => ({
+          batch,
+          available: Math.max(0, Math.floor(batch.points - (consumed.get(batch.id) || 0))),
+        }))
+        .filter((e) => e.available > 0)
+        // Prefer reversing directly from the originating sale's earn batches first, then FIFO
+        .sort((a, b) => {
+          const aMatch = params.saleId && a.batch.saleId === params.saleId ? 0 : 1;
+          const bMatch = params.saleId && b.batch.saleId === params.saleId ? 0 : 1;
+          if (aMatch !== bMatch) return aMatch - bMatch;
+          return compareBatchFifo(a.batch, b.batch);
+        });
+
+      const availablePoints = candidateBatches.reduce((s, b) => s + b.available, 0);
+      const policy: LoyaltyReversalShortfallPolicy =
+        params.settings.reversalShortfallPolicy === 'cap_at_available' ? 'cap_at_available' : 'record_debt';
+      const deductedFromBalance = Math.min(targetRev, availablePoints);
+      const shortfall = Math.max(0, targetRev - deductedFromBalance);
 
       const tx: LoyaltyTransaction = {
-        id: `ltx-rev-${Date.now()}-${Math.floor(Math.random() * 10000)}`,
+        id: nextLocalId('ltx-rev'),
         businessId: params.businessId,
         customerId: params.customerId,
         branchId: params.branchId || null,
@@ -569,26 +980,64 @@ export const loyaltyService = {
         saleId: params.saleId || null,
         returnId: params.returnId || null,
         transactionType: params.txType,
-        points: -rev,
+        points: -deductedFromBalance,
         remainingPoints: 0,
         eligibleAmount: 0,
-        ruleSnapshot: { reversedPoints: rev, saleId: params.saleId || undefined, returnId: params.returnId || undefined },
-        balanceAfter: Math.max(0, currentBal - rev),
+        ruleSnapshot: {
+          reversedPoints: deductedFromBalance,
+          shortfallPoints: shortfall,
+          shortfallPolicy: policy,
+          saleId: params.saleId || undefined,
+          returnId: params.returnId || undefined,
+        },
+        balanceAfter: Math.max(0, availablePoints - deductedFromBalance),
         isExpired: false,
         referenceKey: params.referenceKey,
         reason: params.reason || 'Sale return / void reversal',
-        createdAt: new Date().toISOString(),
+        createdAt: now.toISOString(),
       };
+
+      let remaining = deductedFromBalance;
+      const newAllocs: LoyaltyPointAllocation[] = [];
+      for (const entry of candidateBatches) {
+        if (remaining <= 0) break;
+        const take = Math.min(remaining, entry.available);
+        newAllocs.push({
+          id: nextLocalId('lal'),
+          businessId: params.businessId,
+          customerId: params.customerId,
+          branchId: params.branchId || null,
+          scopeKey,
+          sourceTxId: entry.batch.id,
+          consumerTxId: tx.id,
+          allocationType: 'reversal',
+          pointsConsumed: take,
+          createdAt: now.toISOString(),
+        });
+        remaining -= take;
+      }
+
+      profile.currentBalance = Math.max(0, availablePoints - deductedFromBalance);
+      profile.lifetimeReversed += deductedFromBalance;
+      if (shortfall > 0 && policy === 'record_debt') {
+        profile.pointDebt += shortfall;
+      }
+
       writeLocal(TX_KEY(params.businessId), [tx, ...list]);
+      writeLocal(ALLOC_KEY(params.businessId), [...allocList, ...newAllocs]);
+      saveLocalProfile(profile);
       return tx;
     });
   },
 
-  async createReward(businessId: string, reward: Omit<LoyaltyReward, 'id' | 'businessId' | 'usageCount' | 'createdAt'>): Promise<LoyaltyReward> {
+  async createReward(
+    businessId: string,
+    reward: Omit<LoyaltyReward, 'id' | 'businessId' | 'usageCount' | 'createdAt'>
+  ): Promise<LoyaltyReward> {
     if (!isSupabaseConfigured || !businessId) {
       const rec: LoyaltyReward = {
         ...reward,
-        id: `rew-local-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+        id: nextLocalId('rew-local'),
         businessId,
         usageCount: 0,
         createdAt: new Date().toISOString(),
@@ -627,7 +1076,7 @@ export const loyaltyService = {
       if (isMissingSchemaError(error)) {
         const rec: LoyaltyReward = {
           ...reward,
-          id: `rew-local-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+          id: nextLocalId('rew-local'),
           businessId,
           usageCount: 0,
           createdAt: new Date().toISOString(),
@@ -642,55 +1091,176 @@ export const loyaltyService = {
     return mapRewardRow(data);
   },
 
-  async recordCouponRedemption(params: {
+  async redeemReward(params: {
     businessId: string;
     rewardId: string;
     customerId?: string | null;
     branchId?: string | null;
     saleId?: string | null;
+    invoiceTotal: number;
     couponCode?: string | null;
-    discountAmount: number;
-    pointsSpent: number;
     referenceKey: string;
-  }): Promise<void> {
-    if (!isSupabaseConfigured || !params.businessId || params.rewardId.startsWith('rew-local-')) {
-      const existing = readLocal<LoyaltyRewardRedemption[]>(REDEMPTIONS_KEY(params.businessId), []);
-      if (existing.some((r) => r.referenceKey === params.referenceKey)) return;
+    settings?: LoyaltySettings;
+    now?: Date;
+  }): Promise<{ discountAmount: number; pointsSpent: number }> {
+    if (isSupabaseConfigured && params.businessId && !params.rewardId.startsWith('rew-local-')) {
+      const { data, error } = await supabase.rpc('loyalty_redeem_reward', {
+        p_business_id: params.businessId,
+        p_reward_id: params.rewardId,
+        p_customer_id: sanitizeUuid(params.customerId || undefined),
+        p_branch_id: sanitizeUuid(params.branchId || undefined),
+        p_sale_id: sanitizeUuid(params.saleId || undefined),
+        p_invoice_total: params.invoiceTotal,
+        p_coupon_code: params.couponCode || null,
+        p_reference_key: params.referenceKey,
+      });
+      if (!error && data) {
+        return {
+          discountAmount: Number(data.discount_amount || 0),
+          pointsSpent: Number(data.points_spent || 0),
+        };
+      }
+      if (error && !isMissingSchemaError(error)) {
+        throw error;
+      }
+    }
+
+    const lockKey = `${params.businessId}::${params.customerId || 'walkin'}`;
+    return withCustomerLock(lockKey, async () => {
+      const rewards = readLocal<LoyaltyReward[]>(REWARDS_KEY(params.businessId), []);
+      const redemptions = readLocal<LoyaltyRewardRedemption[]>(REDEMPTIONS_KEY(params.businessId), []);
+      const existing = redemptions.find((r) => r.referenceKey === params.referenceKey);
+      if (existing) {
+        return { discountAmount: existing.discountAmount, pointsSpent: existing.pointsSpent };
+      }
+
+      const reward = rewards.find((r) => r.id === params.rewardId && r.businessId === params.businessId);
+      if (!reward) {
+        throw new Error('Reward does not exist in this business.');
+      }
+
+      const settings = params.settings || createDefaultLoyaltySettings(params.businessId);
+      const scopeKey = resolveScopeKey(settings.scope, params.branchId);
+      const now = params.now || new Date();
+
+      let available = 0;
+      if (params.customerId) {
+        const swept = runLocalExpirySweepInternal(params.businessId, params.customerId, scopeKey, now);
+        available = swept.profile.currentBalance;
+      }
+
+      const check = validateCouponRedemption({
+        couponCode: params.couponCode || reward.couponCode || '',
+        rewards: [reward],
+        redemptions,
+        customerId: params.customerId || undefined,
+        customerAvailablePoints: available,
+        branchId: params.branchId || undefined,
+        purchaseTotal: params.invoiceTotal,
+        now,
+      });
+      if (!check.valid) {
+        throw new Error(check.message || 'Reward redemption rejected.');
+      }
+
+      if (reward.pointsCost > 0 && params.customerId) {
+        // Deduct points atomically via FIFO allocations (bypassing min-pts limit for fixed-cost rewards)
+        const txList = readLocal<LoyaltyTransaction[]>(TX_KEY(params.businessId), []);
+        const allocList = readLocal<LoyaltyPointAllocation[]>(ALLOC_KEY(params.businessId), []);
+        const profile = getOrCreateLocalProfile(params.businessId, params.customerId, scopeKey);
+        const consumed = computeConsumedMap(allocList);
+        const nowMs = now.getTime();
+        const activeBatches = txList
+          .filter(
+            (t) =>
+              t.customerId === params.customerId &&
+              t.scopeKey === scopeKey &&
+              (t.transactionType === 'earn' || t.transactionType === 'bonus') &&
+              t.points > 0 &&
+              (!t.expiryDate || new Date(t.expiryDate).getTime() > nowMs)
+          )
+          .map((batch) => ({
+            batch,
+            available: Math.max(0, Math.floor(batch.points - (consumed.get(batch.id) || 0))),
+          }))
+          .filter((e) => e.available > 0)
+          .sort((a, b) => compareBatchFifo(a.batch, b.batch));
+
+        const totalAvail = activeBatches.reduce((s, e) => s + e.available, 0);
+        if (totalAvail < reward.pointsCost) {
+          throw new Error('Insufficient non-expired loyalty points for this reward.');
+        }
+
+        const redTx: LoyaltyTransaction = {
+          id: nextLocalId('ltx-rwd'),
+          businessId: params.businessId,
+          customerId: params.customerId,
+          branchId: params.branchId || null,
+          scopeKey,
+          saleId: params.saleId || null,
+          rewardId: reward.id,
+          couponCode: reward.couponCode || null,
+          transactionType: 'redeem',
+          points: -reward.pointsCost,
+          remainingPoints: 0,
+          eligibleAmount: check.discountAmount,
+          ruleSnapshot: { discountAmount: check.discountAmount, invoiceTotal: params.invoiceTotal },
+          balanceAfter: Math.max(0, totalAvail - reward.pointsCost),
+          isExpired: false,
+          referenceKey: `${params.referenceKey}:pts`,
+          reason: `Reward redeemed: ${reward.title}`,
+          createdAt: now.toISOString(),
+        };
+
+        let left = reward.pointsCost;
+        const newAllocs: LoyaltyPointAllocation[] = [];
+        for (const e of activeBatches) {
+          if (left <= 0) break;
+          const take = Math.min(left, e.available);
+          newAllocs.push({
+            id: nextLocalId('lal'),
+            businessId: params.businessId,
+            customerId: params.customerId,
+            branchId: params.branchId || null,
+            scopeKey,
+            sourceTxId: e.batch.id,
+            consumerTxId: redTx.id,
+            allocationType: 'redeem',
+            pointsConsumed: take,
+            createdAt: now.toISOString(),
+          });
+          left -= take;
+        }
+        profile.currentBalance = Math.max(0, totalAvail - reward.pointsCost);
+        profile.lifetimeRedeemed += reward.pointsCost;
+        writeLocal(TX_KEY(params.businessId), [redTx, ...txList]);
+        writeLocal(ALLOC_KEY(params.businessId), [...allocList, ...newAllocs]);
+        saveLocalProfile(profile);
+      }
+
       const rec: LoyaltyRewardRedemption = {
-        id: `rd-local-${Date.now()}`,
+        id: nextLocalId('rd-local'),
         businessId: params.businessId,
-        rewardId: params.rewardId,
+        rewardId: reward.id,
         customerId: params.customerId || null,
         branchId: params.branchId || null,
         saleId: params.saleId || null,
-        couponCode: params.couponCode || null,
-        discountAmount: params.discountAmount,
-        pointsSpent: params.pointsSpent,
+        couponCode: params.couponCode || reward.couponCode || null,
+        discountAmount: check.discountAmount,
+        pointsSpent: reward.pointsCost || 0,
         referenceKey: params.referenceKey,
-        createdAt: new Date().toISOString(),
+        createdAt: now.toISOString(),
       };
-      writeLocal(REDEMPTIONS_KEY(params.businessId), [rec, ...existing]);
-      const rewards = readLocal<LoyaltyReward[]>(REWARDS_KEY(params.businessId), []).map((rw) =>
-        rw.id === params.rewardId ? { ...rw, usageCount: (rw.usageCount || 0) + 1 } : rw
+      writeLocal(REDEMPTIONS_KEY(params.businessId), [rec, ...redemptions]);
+      writeLocal(
+        REWARDS_KEY(params.businessId),
+        rewards.map((rw) =>
+          rw.id === reward.id ? { ...rw, usageCount: (rw.usageCount || 0) + 1 } : rw
+        )
       );
-      writeLocal(REWARDS_KEY(params.businessId), rewards);
-      return;
-    }
 
-    const { error } = await supabase.from('loyalty_reward_redemptions').insert({
-      business_id: params.businessId,
-      reward_id: params.rewardId,
-      customer_id: sanitizeUuid(params.customerId || undefined),
-      branch_id: sanitizeUuid(params.branchId || undefined),
-      sale_id: sanitizeUuid(params.saleId || undefined),
-      coupon_code: params.couponCode || null,
-      discount_amount: params.discountAmount,
-      points_spent: params.pointsSpent,
-      reference_key: params.referenceKey,
+      return { discountAmount: check.discountAmount, pointsSpent: reward.pointsCost || 0 };
     });
-    if (error && !isMissingSchemaError(error) && error.code !== '23505') {
-      throw error;
-    }
   },
 
   async runExpirySweep(businessId: string): Promise<number> {
@@ -706,7 +1276,10 @@ export const loyaltyService = {
   },
 
   getLocalCarry(businessId: string, customerId: string, scopeKey: string): number {
+    const profile = getOrCreateLocalProfile(businessId, customerId, scopeKey);
+    if (profile.pendingSpendCarry > 0) return profile.pendingSpendCarry;
     const carries = readLocal<Record<string, number>>(CARRY_KEY(businessId), {});
     return Number(carries[`${customerId}::${scopeKey}`] || 0);
   },
 };
+

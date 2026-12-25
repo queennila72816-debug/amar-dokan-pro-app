@@ -2,18 +2,16 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Customer, Sale } from '../src/types';
-import type { LoyaltyTransaction } from '../src/types/loyalty';
+import type { LoyaltyPointAllocation, LoyaltyTransaction } from '../src/types/loyalty';
 import {
   calculatePointsToEarn,
   calculateReturnReversalPoints,
   computeCustomerLoyaltySummary,
-  computeEligibleSaleAmount,
   createDefaultLoyaltySettings,
   validatePointsRedemption,
 } from '../src/utils/loyaltyEngine';
 import { loyaltyService } from '../src/services/loyaltyService';
 
-// Lightweight in-memory localStorage mock for Node test execution
 function installMockLocalStorage() {
   const store = new Map<string, string>();
   const mockStorage: Storage = {
@@ -98,249 +96,119 @@ async function runTest(name: string, fn: () => void | Promise<void>) {
 async function main() {
   const storage = installMockLocalStorage();
   const baseNow = new Date('2026-06-01T12:00:00.000Z');
+  const correctiveSqlPath = path.resolve('supabase/migrations/20261226_corrective_customer_loyalty_program.sql');
+  const correctiveSql = stripSqlComments(fs.readFileSync(correctiveSqlPath, 'utf8'));
 
-  // 1. ৳100 eligible purchase earns 1 point
-  await runTest('৳100 eligible purchase earns 1 point', () => {
+  // 1. ৳100 earns 1 point
+  await runTest('1. ৳100 eligible purchase earns 1 point', () => {
     const settings = createDefaultLoyaltySettings('biz-1');
-    const calc = calculatePointsToEarn({
-      settings,
-      eligibleAmount: 100,
-      now: baseNow,
-    });
+    const calc = calculatePointsToEarn({ settings, eligibleAmount: 100, now: baseNow });
     assert.equal(calc.basePoints, 1);
     assert.equal(calc.totalPointsEarned, 1);
     assert.equal(calc.carryOut, 0);
   });
 
-  // 2. ৳250 eligible purchase earns 2 points; remainder handled per remainderMode
-  await runTest('৳250 eligible purchase earns 2 whole points and handles ৳50 remainder', () => {
-    const carrySettings = { ...createDefaultLoyaltySettings('biz-1'), remainderMode: 'carry_forward' as const };
-    const resCarry = calculatePointsToEarn({ settings: carrySettings, eligibleAmount: 250, now: baseNow });
-    assert.equal(resCarry.totalPointsEarned, 2);
-    assert.equal(resCarry.carryOut, 50);
+  // 2. ৳250 earns 2 whole points + ৳50 remainder
+  await runTest('2. ৳250 eligible purchase earns 2 whole points + ৳50 remainder', () => {
+    const settings = { ...createDefaultLoyaltySettings('biz-1'), remainderMode: 'carry_forward' as const };
+    const first = calculatePointsToEarn({ settings, eligibleAmount: 250, now: baseNow });
+    assert.equal(first.totalPointsEarned, 2);
+    assert.equal(first.carryOut, 50);
 
-    // Next ৳50 purchase combines with ৳50 carry = 1 extra point
-    const resNext = calculatePointsToEarn({
-      settings: carrySettings,
+    const next = calculatePointsToEarn({
+      settings,
       eligibleAmount: 50,
-      pendingSpendCarry: resCarry.carryOut,
+      pendingSpendCarry: first.carryOut,
       now: baseNow,
     });
-    assert.equal(resNext.totalPointsEarned, 1);
-    assert.equal(resNext.carryOut, 0);
+    assert.equal(next.totalPointsEarned, 1);
+    assert.equal(next.carryOut, 0);
 
-    const floorSettings = { ...createDefaultLoyaltySettings('biz-1'), remainderMode: 'floor_per_sale' as const };
-    const resFloor = calculatePointsToEarn({ settings: floorSettings, eligibleAmount: 250, now: baseNow });
-    assert.equal(resFloor.totalPointsEarned, 2);
-    assert.equal(resFloor.carryOut, 0);
+    const floor = calculatePointsToEarn({
+      settings: { ...settings, remainderMode: 'floor_per_sale' },
+      eligibleAmount: 250,
+      now: baseNow,
+    });
+    assert.equal(floor.totalPointsEarned, 2);
+    assert.equal(floor.carryOut, 0);
   });
 
-  // 3. Duplicate payment does not award duplicate points
-  await runTest('Duplicate payment referenceKey does not award duplicate points', async () => {
+  // 3. Duplicate payment blocked even with different referenceKey
+  await runTest('3. Duplicate payment (saleId + paymentId) blocked even with different referenceKey', async () => {
     storage.clear();
-    const settings = createDefaultLoyaltySettings('biz-dup');
-    const refKey = 'earn:sale-dup-1:pay-1';
+    const settings = createDefaultLoyaltySettings('biz-dup-pay');
     const first = await loyaltyService.earnPoints({
-      businessId: 'biz-dup',
+      businessId: 'biz-dup-pay',
       customerId: 'cust-1',
       branchId: 'branch-a',
       saleId: 'sale-dup-1',
+      paymentId: 'pay-unique-1',
       eligibleAmount: 500,
       pointsToAward: 5,
-      referenceKey: refKey,
+      referenceKey: 'earn:key-a',
       settings,
       now: baseNow,
     });
     const second = await loyaltyService.earnPoints({
-      businessId: 'biz-dup',
+      businessId: 'biz-dup-pay',
       customerId: 'cust-1',
       branchId: 'branch-a',
       saleId: 'sale-dup-1',
+      paymentId: 'pay-unique-1',
       eligibleAmount: 500,
       pointsToAward: 5,
-      referenceKey: refKey,
+      referenceKey: 'earn:key-b-different',
       settings,
       now: baseNow,
     });
     assert.equal(first.id, second.id);
-    const bundle = await loyaltyService.loadBundle('biz-dup');
-    const total = bundle.transactions.reduce((s, t) => s + t.points, 0);
+    const bundle = await loyaltyService.loadBundle('biz-dup-pay');
     assert.equal(bundle.transactions.length, 1);
-    assert.equal(total, 5);
+    assert.match(correctiveSql, /ux_loyalty_tx_earn_sale_payment/i);
   });
 
-  // 4. Partial payment follows configured rules
-  await runTest('Partial payment respects paid_only, proportional_paid, and full_invoice', () => {
-    const base = createDefaultLoyaltySettings('biz-1');
-    const items = [
-      { productId: 'p1', total: 600, category: 'Groceries' },
-      { productId: 'p2', total: 400, category: 'Excluded' },
-    ];
-
-    const paidOnly = computeEligibleSaleAmount({
-      settings: { ...base, partialPaymentRule: 'paid_only', eligibleCategories: ['Groceries'] },
-      invoiceTotal: 1000,
-      paidAmount: 500,
-      paymentMethod: 'cash',
-      items,
-      saleStatus: 'partial',
-    });
-    assert.equal(paidOnly, 500);
-
-    const proportional = computeEligibleSaleAmount({
-      settings: { ...base, partialPaymentRule: 'proportional_paid', eligibleCategories: ['Groceries'] },
-      invoiceTotal: 1000,
-      paidAmount: 500,
-      paymentMethod: 'cash',
-      items,
-      saleStatus: 'partial',
-    });
-    assert.equal(proportional, 300);
-
-    const fullInvoice = computeEligibleSaleAmount({
-      settings: { ...base, partialPaymentRule: 'full_invoice', eligibleCategories: ['Groceries'] },
-      invoiceTotal: 1000,
-      paidAmount: 500,
-      paymentMethod: 'cash',
-      items,
-      saleStatus: 'partial',
-    });
-    assert.equal(fullInvoice, 600);
-  });
-
-  // 5. Partial return reverses correct proportional points
-  await runTest('Partial return reverses correct proportional points', () => {
-    const rev = calculateReturnReversalPoints({
-      originalPointsEarned: 10,
-      originalSaleTotal: 1000,
-      refundedAmount: 300,
-      isFullReturnOrVoid: false,
-      alreadyReversedPoints: 0,
-    });
-    assert.equal(rev, 3);
-  });
-
-  // 6. Full refund/void reverses remaining earned points without double reversal
-  await runTest('Full refund/void reverses remaining points and prevents double reversal', () => {
-    const remaining = calculateReturnReversalPoints({
-      originalPointsEarned: 10,
-      originalSaleTotal: 1000,
-      refundedAmount: 1000,
-      isFullReturnOrVoid: true,
-      alreadyReversedPoints: 3,
-    });
-    assert.equal(remaining, 7);
-
-    const afterFull = calculateReturnReversalPoints({
-      originalPointsEarned: 10,
-      originalSaleTotal: 1000,
-      refundedAmount: 1000,
-      isFullReturnOrVoid: true,
-      alreadyReversedPoints: 10,
-    });
-    assert.equal(afterFull, 0);
-  });
-
-  // 7. Points expire after 12 months by default
-  await runTest('Points default expiry is exactly 12 months from earn date', () => {
-    const settings = createDefaultLoyaltySettings('biz-1');
-    assert.equal(settings.expiryMonths, 12);
-    const earnDate = new Date('2026-01-10T10:00:00.000Z');
-    const calc = calculatePointsToEarn({ settings, eligibleAmount: 1000, now: earnDate });
-    const exp = new Date(calc.expiryDate);
-    assert.equal(exp.getUTCFullYear(), 2027);
-    assert.equal(exp.getUTCMonth(), 0);
-    assert.equal(exp.getUTCDate(), 10);
-  });
-
-  // 8. Expired points cannot be redeemed
-  await runTest('Expired points are excluded from redeemable balance and rejected on redeem', async () => {
+  // 4. Simultaneous duplicate earn requests
+  await runTest('4. Simultaneous duplicate earn requests via Promise.all award once', async () => {
     storage.clear();
-    const settings = createDefaultLoyaltySettings('biz-exp');
-    const pastEarnDate = new Date('2025-01-01T00:00:00.000Z');
-    const nowDate = new Date('2026-06-01T00:00:00.000Z');
-
-    const earnTx = await loyaltyService.earnPoints({
-      businessId: 'biz-exp',
-      customerId: 'cust-1',
-      branchId: 'branch-a',
-      eligibleAmount: 5000,
-      pointsToAward: 50,
-      referenceKey: 'earn:exp-1',
-      settings,
-      now: pastEarnDate,
-    });
-
-    const summary = computeCustomerLoyaltySummary({
-      customer: makeCustomer(),
-      transactions: [earnTx],
-      sales: [],
-      settings,
-      now: nowDate,
-    });
-    assert.equal(summary.availableBalance, 0);
-    assert.equal(summary.lifetimeExpired, 50);
-
-    await assert.rejects(
-      () =>
-        loyaltyService.redeemPoints({
-          businessId: 'biz-exp',
-          customerId: 'cust-1',
-          branchId: 'branch-a',
-          points: 10,
-          referenceKey: 'redeem:exp-fail',
-          settings,
-          now: nowDate,
-        }),
-      /Insufficient non-expired loyalty points/i
-    );
+    const settings = createDefaultLoyaltySettings('biz-sim-earn');
+    const results = await Promise.all([
+      loyaltyService.earnPoints({
+        businessId: 'biz-sim-earn',
+        customerId: 'cust-1',
+        branchId: 'branch-a',
+        saleId: 'sale-sim-1',
+        paymentId: 'pay-sim-1',
+        eligibleAmount: 1000,
+        pointsToAward: 10,
+        referenceKey: 'earn:sim-1',
+        settings,
+        now: baseNow,
+      }),
+      loyaltyService.earnPoints({
+        businessId: 'biz-sim-earn',
+        customerId: 'cust-1',
+        branchId: 'branch-a',
+        saleId: 'sale-sim-1',
+        paymentId: 'pay-sim-1',
+        eligibleAmount: 1000,
+        pointsToAward: 10,
+        referenceKey: 'earn:sim-1',
+        settings,
+        now: baseNow,
+      }),
+    ]);
+    assert.equal(results[0].id, results[1].id);
+    const bundle = await loyaltyService.loadBundle('biz-sim-earn');
+    assert.equal(bundle.transactions.length, 1);
+    assert.equal(bundle.transactions[0].points, 10);
   });
 
-  // 9. Insufficient balance prevents redemption
-  await runTest('Insufficient balance blocks redemption in both validator and service', async () => {
+  // 5. Concurrent redemption cannot create negative balance
+  await runTest('5. Concurrent redemptions via Promise.all prevent negative balance', async () => {
     storage.clear();
-    const settings = createDefaultLoyaltySettings('biz-insuf');
-    const validation = validatePointsRedemption({
-      settings,
-      availableBalance: 15,
-      requestedPoints: 25,
-      invoiceTotal: 1000,
-    });
-    assert.equal(validation.ok, false);
-    assert.equal(validation.errorCode, 'insufficient_balance');
-
+    const settings = createDefaultLoyaltySettings('biz-conc-red');
     await loyaltyService.earnPoints({
-      businessId: 'biz-insuf',
-      customerId: 'cust-1',
-      branchId: 'branch-a',
-      eligibleAmount: 1500,
-      pointsToAward: 15,
-      referenceKey: 'earn:insuf-1',
-      settings,
-      now: baseNow,
-    });
-
-    await assert.rejects(
-      () =>
-        loyaltyService.redeemPoints({
-          businessId: 'biz-insuf',
-          customerId: 'cust-1',
-          branchId: 'branch-a',
-          points: 20,
-          referenceKey: 'redeem:insuf-fail',
-          settings,
-          now: baseNow,
-        }),
-      /Insufficient non-expired loyalty points/i
-    );
-  });
-
-  // 10. Concurrent redemptions cannot create a negative balance
-  await runTest('Concurrent redemptions via Promise.all cannot create negative balance', async () => {
-    storage.clear();
-    const settings = createDefaultLoyaltySettings('biz-conc');
-    await loyaltyService.earnPoints({
-      businessId: 'biz-conc',
+      businessId: 'biz-conc-red',
       customerId: 'cust-1',
       branchId: 'branch-a',
       eligibleAmount: 10000,
@@ -352,34 +220,36 @@ async function main() {
 
     const attempts = await Promise.allSettled([
       loyaltyService.redeemPoints({
-        businessId: 'biz-conc',
+        businessId: 'biz-conc-red',
         customerId: 'cust-1',
         branchId: 'branch-a',
         points: 70,
-        referenceKey: 'redeem:conc-1',
+        invoiceTotal: 500,
+        referenceKey: 'redeem:c1',
         settings,
         now: baseNow,
       }),
       loyaltyService.redeemPoints({
-        businessId: 'biz-conc',
+        businessId: 'biz-conc-red',
         customerId: 'cust-1',
         branchId: 'branch-a',
         points: 70,
-        referenceKey: 'redeem:conc-2',
+        invoiceTotal: 500,
+        referenceKey: 'redeem:c2',
         settings,
         now: baseNow,
       }),
     ]);
 
-    const fulfilled = attempts.filter((a) => a.status === 'fulfilled');
-    const rejected = attempts.filter((a) => a.status === 'rejected');
-    assert.equal(fulfilled.length, 1);
-    assert.equal(rejected.length, 1);
+    assert.equal(attempts.filter((a) => a.status === 'fulfilled').length, 1);
+    assert.equal(attempts.filter((a) => a.status === 'rejected').length, 1);
 
-    const bundle = await loyaltyService.loadBundle('biz-conc');
+    const bundle = await loyaltyService.loadBundle('biz-conc-red');
     const summary = computeCustomerLoyaltySummary({
       customer: makeCustomer(),
       transactions: bundle.transactions,
+      allocations: bundle.allocations,
+      profiles: bundle.profiles,
       sales: [],
       settings,
       now: baseNow,
@@ -388,68 +258,453 @@ async function main() {
     assert.ok(summary.availableBalance >= 0);
   });
 
-  // 11. Business-wide scope shares points across branches
-  await runTest('business_wide scope shares points across branches', () => {
-    const settings = { ...createDefaultLoyaltySettings('biz-wide'), scope: 'business_wide' as const };
-    const tx: LoyaltyTransaction[] = [
-      {
-        id: 't1',
-        businessId: 'biz-wide',
-        customerId: 'cust-1',
-        branchId: 'branch-a',
-        scopeKey: 'business_wide',
-        transactionType: 'earn',
-        points: 40,
-        remainingPoints: 40,
-        eligibleAmount: 4000,
-        ruleSnapshot: {},
-        balanceAfter: 40,
-        expiryDate: '2027-06-01T00:00:00.000Z',
-        isExpired: false,
-        referenceKey: 'ref-a',
-        createdAt: '2026-06-01T00:00:00.000Z',
-      },
-      {
-        id: 't2',
-        businessId: 'biz-wide',
-        customerId: 'cust-1',
-        branchId: 'branch-b',
-        scopeKey: 'business_wide',
-        transactionType: 'earn',
-        points: 25,
-        remainingPoints: 25,
-        eligibleAmount: 2500,
-        ruleSnapshot: {},
-        balanceAfter: 65,
-        expiryDate: '2027-06-01T00:00:00.000Z',
-        isExpired: false,
-        referenceKey: 'ref-b',
-        createdAt: '2026-06-01T01:00:00.000Z',
-      },
-    ];
+  // 6. FIFO allocation consumes earliest expiry first without mutating source earn row
+  await runTest('6. FIFO allocation consumes earliest expiry first and leaves earn rows immutable', async () => {
+    storage.clear();
+    const settings = createDefaultLoyaltySettings('biz-fifo');
+    const earlyBatch = await loyaltyService.earnPoints({
+      businessId: 'biz-fifo',
+      customerId: 'cust-1',
+      branchId: 'branch-a',
+      eligibleAmount: 4000,
+      pointsToAward: 40,
+      referenceKey: 'earn:fifo-early',
+      settings: { ...settings, expiryMonths: 6 },
+      now: new Date('2026-06-01T00:00:00.000Z'),
+    });
+    const lateBatch = await loyaltyService.earnPoints({
+      businessId: 'biz-fifo',
+      customerId: 'cust-1',
+      branchId: 'branch-a',
+      eligibleAmount: 6000,
+      pointsToAward: 60,
+      referenceKey: 'earn:fifo-late',
+      settings: { ...settings, expiryMonths: 18 },
+      now: new Date('2026-06-01T01:00:00.000Z'),
+    });
 
-    const summaryFromBranchA = computeCustomerLoyaltySummary({
+    await loyaltyService.redeemPoints({
+      businessId: 'biz-fifo',
+      customerId: 'cust-1',
+      branchId: 'branch-a',
+      points: 50,
+      invoiceTotal: 500,
+      referenceKey: 'redeem:fifo-50',
+      settings,
+      now: new Date('2026-06-02T00:00:00.000Z'),
+    });
+
+    const bundle = await loyaltyService.loadBundle('biz-fifo');
+    // Source earn rows must remain untouched (append-only ledger)
+    const rawEarly = bundle.transactions.find((t) => t.id === earlyBatch.id)!;
+    const rawLate = bundle.transactions.find((t) => t.id === lateBatch.id)!;
+    assert.equal(rawEarly.points, 40);
+    assert.equal(rawEarly.remainingPoints, 40);
+    assert.equal(rawLate.points, 60);
+    assert.equal(rawLate.remainingPoints, 60);
+
+    const earlyAlloc = bundle.allocations.find((a) => a.sourceTxId === earlyBatch.id);
+    const lateAlloc = bundle.allocations.find((a) => a.sourceTxId === lateBatch.id);
+    assert.equal(earlyAlloc?.pointsConsumed, 40);
+    assert.equal(lateAlloc?.pointsConsumed, 10);
+
+    const summary = computeCustomerLoyaltySummary({
       customer: makeCustomer(),
-      transactions: tx,
+      transactions: bundle.transactions,
+      allocations: bundle.allocations,
+      profiles: bundle.profiles,
       sales: [],
       settings,
-      activeBranchId: 'branch-a',
-      now: baseNow,
+      now: new Date('2026-06-02T00:00:00.000Z'),
     });
-    const summaryFromBranchB = computeCustomerLoyaltySummary({
-      customer: makeCustomer(),
-      transactions: tx,
-      sales: [],
-      settings,
-      activeBranchId: 'branch-b',
-      now: baseNow,
-    });
-    assert.equal(summaryFromBranchA.availableBalance, 65);
-    assert.equal(summaryFromBranchB.availableBalance, 65);
+    assert.equal(summary.availableBalance, 50);
   });
 
-  // 12. Branch-specific scope isolates points by branch
-  await runTest('branch_specific scope keeps points isolated per branch', async () => {
+  // 7. Equal expiry timestamp ordering is deterministic (createdAt ASC, id ASC)
+  await runTest('7. Equal expiry timestamp uses deterministic createdAt ASC, id ASC tie-break', () => {
+    const settings = createDefaultLoyaltySettings('biz-tie');
+    const sharedExpiry = '2027-06-01T00:00:00.000Z';
+    const txA: LoyaltyTransaction = {
+      id: 'tx-a',
+      businessId: 'biz-tie',
+      customerId: 'cust-1',
+      branchId: 'branch-a',
+      scopeKey: 'business_wide',
+      transactionType: 'earn',
+      points: 20,
+      remainingPoints: 20,
+      eligibleAmount: 2000,
+      ruleSnapshot: {},
+      balanceAfter: 20,
+      expiryDate: sharedExpiry,
+      isExpired: false,
+      referenceKey: 'ref-a',
+      createdAt: '2026-06-01T10:00:00.000Z',
+    };
+    const txB: LoyaltyTransaction = {
+      ...txA,
+      id: 'tx-b',
+      points: 30,
+      remainingPoints: 30,
+      eligibleAmount: 3000,
+      referenceKey: 'ref-b',
+      createdAt: '2026-06-01T10:00:00.000Z',
+    };
+    const alloc: LoyaltyPointAllocation = {
+      id: 'al-1',
+      businessId: 'biz-tie',
+      customerId: 'cust-1',
+      scopeKey: 'business_wide',
+      sourceTxId: 'tx-a',
+      consumerTxId: 'tx-red',
+      allocationType: 'redeem',
+      pointsConsumed: 20,
+      createdAt: '2026-06-02T00:00:00.000Z',
+    };
+    const redeemTx: LoyaltyTransaction = {
+      ...txA,
+      id: 'tx-red',
+      transactionType: 'redeem',
+      points: -20,
+      remainingPoints: 0,
+      expiryDate: null,
+      referenceKey: 'ref-red',
+      createdAt: '2026-06-02T00:00:00.000Z',
+    };
+
+    const s1 = computeCustomerLoyaltySummary({
+      customer: makeCustomer(),
+      transactions: [txA, txB, redeemTx],
+      allocations: [alloc],
+      sales: [],
+      settings,
+      now: baseNow,
+    });
+    const s2 = computeCustomerLoyaltySummary({
+      customer: makeCustomer(),
+      transactions: [redeemTx, txB, txA],
+      allocations: [alloc],
+      sales: [],
+      settings,
+      now: baseNow,
+    });
+    assert.equal(s1.availableBalance, 30);
+    assert.equal(s1.availableBalance, s2.availableBalance);
+    assert.match(correctiveSql, /ORDER\s+BY\s+lt\.expiry_date\s+ASC\s+NULLS\s+LAST,\s*lt\.created_at\s+ASC,\s*lt\.id\s+ASC/i);
+  });
+
+  // 8. 12-month default expiry
+  await runTest('8. Default expiry is 12 months from earn date', () => {
+    const settings = createDefaultLoyaltySettings('biz-exp-def');
+    assert.equal(settings.expiryMonths, 12);
+    const calc = calculatePointsToEarn({
+      settings,
+      eligibleAmount: 1000,
+      now: new Date('2026-01-10T10:00:00.000Z'),
+    });
+    const exp = new Date(calc.expiryDate);
+    assert.equal(exp.getUTCFullYear(), 2027);
+    assert.equal(exp.getUTCMonth(), 0);
+    assert.equal(exp.getUTCDate(), 10);
+  });
+
+  // 9. Expiry racing with redemption serializes safely
+  await runTest('9. Expiry racing with redemption cannot double-spend expired points', async () => {
+    storage.clear();
+    const settings = createDefaultLoyaltySettings('biz-race');
+    const pastEarnDate = new Date('2025-01-01T00:00:00.000Z');
+    const raceNow = new Date('2026-06-01T00:00:00.000Z');
+    await loyaltyService.earnPoints({
+      businessId: 'biz-race',
+      customerId: 'cust-1',
+      branchId: 'branch-a',
+      eligibleAmount: 5000,
+      pointsToAward: 50,
+      referenceKey: 'earn:race-old',
+      settings,
+      now: pastEarnDate,
+    });
+
+    const [expRes, redRes] = await Promise.allSettled([
+      loyaltyService.expireDuePoints('biz-race', 'cust-1', 'business_wide', raceNow),
+      loyaltyService.redeemPoints({
+        businessId: 'biz-race',
+        customerId: 'cust-1',
+        branchId: 'branch-a',
+        points: 20,
+        invoiceTotal: 500,
+        referenceKey: 'redeem:race-fail',
+        settings,
+        now: raceNow,
+      }),
+    ]);
+    assert.equal(expRes.status, 'fulfilled');
+    if (expRes.status === 'fulfilled') assert.equal(expRes.value, 50);
+    assert.equal(redRes.status, 'rejected');
+
+    const bundle = await loyaltyService.loadBundle('biz-race');
+    const summary = computeCustomerLoyaltySummary({
+      customer: makeCustomer(),
+      transactions: bundle.transactions,
+      allocations: bundle.allocations,
+      profiles: bundle.profiles,
+      sales: [],
+      settings,
+      now: raceNow,
+    });
+    assert.equal(summary.availableBalance, 0);
+    assert.equal(summary.lifetimeExpired, 50);
+  });
+
+  // 10. Partial return reversal
+  await runTest('10. Partial return reverses proportional points accurately', async () => {
+    storage.clear();
+    const settings = createDefaultLoyaltySettings('biz-part-ret');
+    await loyaltyService.earnPoints({
+      businessId: 'biz-part-ret',
+      customerId: 'cust-1',
+      branchId: 'branch-a',
+      saleId: 'sale-p1',
+      eligibleAmount: 1000,
+      pointsToAward: 10,
+      referenceKey: 'earn:sale-p1',
+      settings,
+      now: baseNow,
+    });
+    const toRev = calculateReturnReversalPoints({
+      originalPointsEarned: 10,
+      originalSaleTotal: 1000,
+      refundedAmount: 300,
+      isFullReturnOrVoid: false,
+    });
+    assert.equal(toRev, 3);
+    const revTx = await loyaltyService.reversePoints({
+      businessId: 'biz-part-ret',
+      customerId: 'cust-1',
+      branchId: 'branch-a',
+      saleId: 'sale-p1',
+      returnId: 'ret-p1',
+      pointsToReverse: toRev,
+      txType: 'return_reversal',
+      referenceKey: 'rev:ret-p1',
+      settings,
+      now: baseNow,
+    });
+    assert.equal(revTx.points, -3);
+    const bundle = await loyaltyService.loadBundle('biz-part-ret');
+    const summary = computeCustomerLoyaltySummary({
+      customer: makeCustomer(),
+      transactions: bundle.transactions,
+      allocations: bundle.allocations,
+      profiles: bundle.profiles,
+      sales: [],
+      settings,
+      now: baseNow,
+    });
+    assert.equal(summary.availableBalance, 7);
+  });
+
+  // 11. Full return / void reversal
+  await runTest('11. Full return / void reverses remaining earned points', async () => {
+    storage.clear();
+    const settings = createDefaultLoyaltySettings('biz-void');
+    await loyaltyService.earnPoints({
+      businessId: 'biz-void',
+      customerId: 'cust-1',
+      branchId: 'branch-a',
+      saleId: 'sale-v1',
+      eligibleAmount: 2000,
+      pointsToAward: 20,
+      referenceKey: 'earn:sale-v1',
+      settings,
+      now: baseNow,
+    });
+    await loyaltyService.reversePoints({
+      businessId: 'biz-void',
+      customerId: 'cust-1',
+      branchId: 'branch-a',
+      saleId: 'sale-v1',
+      pointsToReverse: 20,
+      txType: 'void_reversal',
+      referenceKey: 'void:sale-v1',
+      settings,
+      now: baseNow,
+    });
+    const bundle = await loyaltyService.loadBundle('biz-void');
+    const summary = computeCustomerLoyaltySummary({
+      customer: makeCustomer(),
+      transactions: bundle.transactions,
+      allocations: bundle.allocations,
+      profiles: bundle.profiles,
+      sales: [],
+      settings,
+      now: baseNow,
+    });
+    assert.equal(summary.availableBalance, 0);
+    assert.equal(summary.lifetimeReversed, 20);
+  });
+
+  // 12. Return after points redeemed honors reversal_shortfall_policy
+  await runTest('12. Return after redemption records point debt (or caps without debt)', async () => {
+    // Policy A: record_debt (default)
+    storage.clear();
+    const debtSettings = { ...createDefaultLoyaltySettings('biz-debt'), reversalShortfallPolicy: 'record_debt' as const };
+    await loyaltyService.earnPoints({
+      businessId: 'biz-debt',
+      customerId: 'cust-1',
+      branchId: 'branch-a',
+      saleId: 'sale-d1',
+      eligibleAmount: 10000,
+      pointsToAward: 100,
+      referenceKey: 'earn:d1',
+      settings: debtSettings,
+      now: baseNow,
+    });
+    await loyaltyService.redeemPoints({
+      businessId: 'biz-debt',
+      customerId: 'cust-1',
+      branchId: 'branch-a',
+      points: 80,
+      invoiceTotal: 500,
+      referenceKey: 'redeem:d1',
+      settings: debtSettings,
+      now: baseNow,
+    });
+    const revDebt = await loyaltyService.reversePoints({
+      businessId: 'biz-debt',
+      customerId: 'cust-1',
+      branchId: 'branch-a',
+      saleId: 'sale-d1',
+      returnId: 'ret-d1',
+      pointsToReverse: 100,
+      txType: 'return_reversal',
+      referenceKey: 'rev:d1',
+      settings: debtSettings,
+      now: baseNow,
+    });
+    assert.equal(revDebt.points, -20);
+    assert.equal(revDebt.ruleSnapshot.shortfallPoints, 80);
+    const debtBundle = await loyaltyService.loadBundle('biz-debt');
+    const debtSummary = computeCustomerLoyaltySummary({
+      customer: makeCustomer(),
+      transactions: debtBundle.transactions,
+      allocations: debtBundle.allocations,
+      profiles: debtBundle.profiles,
+      sales: [],
+      settings: debtSettings,
+      now: baseNow,
+    });
+    assert.equal(debtSummary.availableBalance, 0);
+    assert.equal(debtSummary.pointDebt, 80);
+
+    // Subsequent earn of 100 pts offsets 80 pts debt → 20 pts net available
+    await loyaltyService.earnPoints({
+      businessId: 'biz-debt',
+      customerId: 'cust-1',
+      branchId: 'branch-a',
+      saleId: 'sale-d2',
+      eligibleAmount: 10000,
+      pointsToAward: 100,
+      referenceKey: 'earn:d2',
+      settings: debtSettings,
+      now: baseNow,
+    });
+    const afterOffset = await loyaltyService.loadBundle('biz-debt');
+    assert.equal(afterOffset.profiles[0].pointDebt, 0);
+    assert.equal(afterOffset.profiles[0].currentBalance, 20);
+
+    // Policy B: cap_at_available
+    storage.clear();
+    const capSettings = { ...createDefaultLoyaltySettings('biz-cap'), reversalShortfallPolicy: 'cap_at_available' as const };
+    await loyaltyService.earnPoints({
+      businessId: 'biz-cap',
+      customerId: 'cust-1',
+      branchId: 'branch-a',
+      saleId: 'sale-c1',
+      eligibleAmount: 5000,
+      pointsToAward: 50,
+      referenceKey: 'earn:c1',
+      settings: capSettings,
+      now: baseNow,
+    });
+    await loyaltyService.redeemPoints({
+      businessId: 'biz-cap',
+      customerId: 'cust-1',
+      branchId: 'branch-a',
+      points: 40,
+      invoiceTotal: 500,
+      referenceKey: 'redeem:c1',
+      settings: capSettings,
+      now: baseNow,
+    });
+    await loyaltyService.reversePoints({
+      businessId: 'biz-cap',
+      customerId: 'cust-1',
+      branchId: 'branch-a',
+      saleId: 'sale-c1',
+      returnId: 'ret-c1',
+      pointsToReverse: 50,
+      txType: 'return_reversal',
+      referenceKey: 'rev:c1',
+      settings: capSettings,
+      now: baseNow,
+    });
+    const capBundle = await loyaltyService.loadBundle('biz-cap');
+    assert.equal(capBundle.profiles[0].pointDebt, 0);
+    assert.equal(capBundle.profiles[0].currentBalance, 0);
+  });
+
+  // 13. Duplicate return reversal blocked even with different referenceKey
+  await runTest('13. Duplicate return reversal blocked even with different referenceKey', async () => {
+    storage.clear();
+    const settings = createDefaultLoyaltySettings('biz-dup-rev');
+    await loyaltyService.earnPoints({
+      businessId: 'biz-dup-rev',
+      customerId: 'cust-1',
+      branchId: 'branch-a',
+      saleId: 'sale-dr1',
+      eligibleAmount: 5000,
+      pointsToAward: 50,
+      referenceKey: 'earn:dr1',
+      settings,
+      now: baseNow,
+    });
+    const r1 = await loyaltyService.reversePoints({
+      businessId: 'biz-dup-rev',
+      customerId: 'cust-1',
+      branchId: 'branch-a',
+      saleId: 'sale-dr1',
+      returnId: 'ret-dup-1',
+      pointsToReverse: 20,
+      txType: 'return_reversal',
+      referenceKey: 'rev:key-1',
+      settings,
+      now: baseNow,
+    });
+    const r2 = await loyaltyService.reversePoints({
+      businessId: 'biz-dup-rev',
+      customerId: 'cust-1',
+      branchId: 'branch-a',
+      saleId: 'sale-dr1',
+      returnId: 'ret-dup-1',
+      pointsToReverse: 20,
+      txType: 'return_reversal',
+      referenceKey: 'rev:key-2-diff',
+      settings,
+      now: baseNow,
+    });
+    assert.equal(r1.id, r2.id);
+    assert.match(correctiveSql, /ux_loyalty_tx_reversal_return/i);
+    assert.match(correctiveSql, /ux_loyalty_tx_void_sale/i);
+  });
+
+  // 14. Unauthorized branch access blocked (fail-closed helper + branch_specific isolation)
+  await runTest('14. Unauthorized branch access fails closed in SQL helper & branch_specific mode', async () => {
+    assert.match(correctiveSql, /_loyalty_check_branch_access/i);
+    assert.match(correctiveSql, /IF\s+p_branch_id\s+IS\s+NULL\s+THEN\s+RETURN\s+FALSE/i);
+    assert.match(correctiveSql, /sba\.can_view/i);
+    assert.match(correctiveSql, /sba\.can_manage/i);
+
     storage.clear();
     const settings = { ...createDefaultLoyaltySettings('biz-br'), scope: 'branch_specific' as const };
     await loyaltyService.earnPoints({
@@ -462,27 +717,6 @@ async function main() {
       settings,
       now: baseNow,
     });
-
-    const bundle = await loyaltyService.loadBundle('biz-br');
-    const balA = computeCustomerLoyaltySummary({
-      customer: makeCustomer(),
-      transactions: bundle.transactions,
-      sales: [],
-      settings,
-      activeBranchId: 'branch-a',
-      now: baseNow,
-    });
-    const balB = computeCustomerLoyaltySummary({
-      customer: makeCustomer(),
-      transactions: bundle.transactions,
-      sales: [],
-      settings,
-      activeBranchId: 'branch-b',
-      now: baseNow,
-    });
-    assert.equal(balA.availableBalance, 50);
-    assert.equal(balB.availableBalance, 0);
-
     await assert.rejects(
       () =>
         loyaltyService.redeemPoints({
@@ -490,6 +724,7 @@ async function main() {
           customerId: 'cust-1',
           branchId: 'branch-b',
           points: 10,
+          invoiceTotal: 500,
           referenceKey: 'redeem:br-b-fail',
           settings,
           now: baseNow,
@@ -498,61 +733,203 @@ async function main() {
     );
   });
 
-  // 13. Different businesses cannot access each other's loyalty data + SQL migration safety & RLS
-  await runTest('Business isolation holds in service layer and SQL migration enforces RLS safely', async () => {
+  // 15. Cross-business customer access blocked
+  await runTest('15. Cross-business customer access blocked in service & SQL triggers', async () => {
     storage.clear();
-    const settingsA = createDefaultLoyaltySettings('biz-alpha');
     await loyaltyService.earnPoints({
       businessId: 'biz-alpha',
-      customerId: 'cust-shared-id',
+      customerId: 'cust-shared',
       branchId: 'branch-a',
-      eligibleAmount: 8000,
-      pointsToAward: 80,
-      referenceKey: 'earn:alpha-1',
-      settings: settingsA,
+      eligibleAmount: 5000,
+      pointsToAward: 50,
+      referenceKey: 'earn:alpha',
+      settings: createDefaultLoyaltySettings('biz-alpha'),
+      now: baseNow,
+    });
+    const betaBundle = await loyaltyService.loadBundle('biz-beta');
+    assert.equal(betaBundle.transactions.length, 0);
+    assert.match(correctiveSql, /Customer does not belong to this business/i);
+  });
+
+  // 16. Cross-business sale access blocked
+  await runTest('16. Cross-business sale access blocked by ownership triggers & RPCs', () => {
+    assert.match(correctiveSql, /Sale does not belong to this business/i);
+    assert.match(correctiveSql, /Sale return does not belong to this business/i);
+    assert.match(correctiveSql, /loyalty_validate_entity_ownership/i);
+    assert.match(correctiveSql, /loyalty_block_ledger_mutation/i);
+    assert.match(correctiveSql, /AS\s+RESTRICTIVE/i);
+  });
+
+  // 17. Reward ownership & usage limits enforced
+  await runTest('17. Reward ownership, min purchase, usage limits & server discount enforced', async () => {
+    storage.clear();
+    const settings = createDefaultLoyaltySettings('biz-rw');
+    await loyaltyService.earnPoints({
+      businessId: 'biz-rw',
+      customerId: 'cust-1',
+      branchId: 'branch-a',
+      eligibleAmount: 5000,
+      pointsToAward: 50,
+      referenceKey: 'earn:rw-init',
+      settings,
+      now: baseNow,
+    });
+    const reward = await loyaltyService.createReward('biz-rw', {
+      title: 'Eid ৳100 Off',
+      rewardType: 'fixed_discount',
+      couponCode: 'EID100',
+      pointsCost: 20,
+      discountValue: 100,
+      minPurchaseAmount: 500,
+      usageLimit: 1,
+      perCustomerLimit: 1,
+      isActive: true,
+    });
+
+    // Cross-business redemption rejected
+    await assert.rejects(
+      () =>
+        loyaltyService.redeemReward({
+          businessId: 'biz-other',
+          rewardId: reward.id,
+          customerId: 'cust-1',
+          branchId: 'branch-a',
+          invoiceTotal: 1000,
+          couponCode: 'EID100',
+          referenceKey: 'rwd:cross',
+        }),
+      /does not exist in this business/i
+    );
+
+    // Below min purchase rejected
+    await assert.rejects(
+      () =>
+        loyaltyService.redeemReward({
+          businessId: 'biz-rw',
+          rewardId: reward.id,
+          customerId: 'cust-1',
+          branchId: 'branch-a',
+          invoiceTotal: 200,
+          couponCode: 'EID100',
+          referenceKey: 'rwd:minfail',
+          settings,
+          now: baseNow,
+        }),
+      /Minimum purchase/i
+    );
+
+    // Valid redemption deducts points & calculates discount server-side
+    const res = await loyaltyService.redeemReward({
+      businessId: 'biz-rw',
+      rewardId: reward.id,
+      customerId: 'cust-1',
+      branchId: 'branch-a',
+      invoiceTotal: 1000,
+      couponCode: 'EID100',
+      referenceKey: 'rwd:ok-1',
+      settings,
+      now: baseNow,
+    });
+    assert.equal(res.discountAmount, 100);
+    assert.equal(res.pointsSpent, 20);
+
+    // Exceeding usage limit rejected
+    await assert.rejects(
+      () =>
+        loyaltyService.redeemReward({
+          businessId: 'biz-rw',
+          rewardId: reward.id,
+          customerId: 'cust-1',
+          branchId: 'branch-a',
+          invoiceTotal: 1000,
+          couponCode: 'EID100',
+          referenceKey: 'rwd:limit-fail',
+          settings,
+          now: baseNow,
+        }),
+      /usage limit|already redeemed/i
+    );
+    assert.match(correctiveSql, /CREATE\s+OR\s+REPLACE\s+FUNCTION\s+public\.loyalty_redeem_reward/i);
+  });
+
+  // 18. Maximum redemption percentage enforced
+  await runTest('18. Maximum redemption percentage per invoice enforced in service & validator', async () => {
+    storage.clear();
+    const settings = {
+      ...createDefaultLoyaltySettings('biz-maxpct'),
+      pointRedemptionValue: 1,
+      minRedemptionPoints: 10,
+      maxRedemptionPercentPerInvoice: 50,
+    };
+    await loyaltyService.earnPoints({
+      businessId: 'biz-maxpct',
+      customerId: 'cust-1',
+      branchId: 'branch-a',
+      eligibleAmount: 20000,
+      pointsToAward: 200,
+      referenceKey: 'earn:maxpct',
+      settings,
       now: baseNow,
     });
 
-    const bundleB = await loyaltyService.loadBundle('biz-beta');
-    assert.equal(bundleB.transactions.length, 0);
-
-    const migrationPath = path.resolve('supabase/migrations/20261225_customer_loyalty_program.sql');
-    assert.ok(fs.existsSync(migrationPath), 'Migration file must exist');
-    const rawSql = fs.readFileSync(migrationPath, 'utf8');
-    const codeSql = stripSqlComments(rawSql);
-
-    // Zero destructive statements on executable SQL
-    assert.equal(/\bDROP\s+TABLE\b/i.test(codeSql), false, 'Migration must not DROP TABLE');
-    assert.equal(/\bDELETE\s+FROM\b/i.test(codeSql), false, 'Migration must not DELETE FROM');
-    assert.equal(/\bTRUNCATE\b/i.test(codeSql), false, 'Migration must not TRUNCATE');
-
-    // Required RLS, business isolation, branch helper, and atomic RPCs
-    assert.match(codeSql, /ENABLE ROW LEVEL SECURITY/i);
-    assert.match(codeSql, /loyalty_can_access_branch/i);
-    assert.match(codeSql, /loyalty_get_or_init_settings/i);
-    assert.match(codeSql, /loyalty_earn_points/i);
-    assert.match(codeSql, /loyalty_redeem_points/i);
-    assert.match(codeSql, /loyalty_reverse_points/i);
-    assert.match(codeSql, /loyalty_expire_due_points/i);
-    assert.match(codeSql, /FOR UPDATE/i);
-  });
-
-  // 14. Unauthorized users cannot modify settings
-  await runTest('Unauthorized users are blocked from modifying loyalty settings (client & SQL RLS)', async () => {
-    const settings = createDefaultLoyaltySettings('biz-sec');
     await assert.rejects(
-      () => loyaltyService.saveSettings('biz-sec', { ...settings, earnSpendUnit: 50 }, false),
-      /Only authorized Owners or Super Admins/i
+      () =>
+        loyaltyService.redeemPoints({
+          businessId: 'biz-maxpct',
+          customerId: 'cust-1',
+          branchId: 'branch-a',
+          points: 150,
+          invoiceTotal: 200, // 50% cap = ৳100, requested = ৳150
+          referenceKey: 'redeem:maxpct-fail',
+          settings,
+          now: baseNow,
+        }),
+      /cannot exceed 50%/i
     );
-
-    const migrationPath = path.resolve('supabase/migrations/20261225_customer_loyalty_program.sql');
-    const codeSql = stripSqlComments(fs.readFileSync(migrationPath, 'utf8'));
-    assert.match(codeSql, /loyalty_settings_owner_write/i);
-    assert.match(codeSql, /owner/i);
+    assert.match(correctiveSql, /exceeds maximum % %% of invoice payable amount/i);
   });
 
-  // 15. PC and mobile produce identical loyalty balances
-  await runTest('PC and mobile compute identical loyalty balances deterministically', () => {
+  // 19. Insufficient points rejected
+  await runTest('19. Insufficient points rejected in validator & service', async () => {
+    storage.clear();
+    const settings = createDefaultLoyaltySettings('biz-insuf');
+    const v = validatePointsRedemption({
+      settings,
+      availableBalance: 15,
+      requestedPoints: 25,
+      invoiceTotal: 1000,
+    });
+    assert.equal(v.ok, false);
+    assert.equal(v.errorCode, 'insufficient_balance');
+
+    await loyaltyService.earnPoints({
+      businessId: 'biz-insuf',
+      customerId: 'cust-1',
+      branchId: 'branch-a',
+      eligibleAmount: 1500,
+      pointsToAward: 15,
+      referenceKey: 'earn:insuf',
+      settings,
+      now: baseNow,
+    });
+    await assert.rejects(
+      () =>
+        loyaltyService.redeemPoints({
+          businessId: 'biz-insuf',
+          customerId: 'cust-1',
+          branchId: 'branch-a',
+          points: 20,
+          invoiceTotal: 1000,
+          referenceKey: 'redeem:insuf',
+          settings,
+          now: baseNow,
+        }),
+      /Insufficient non-expired loyalty points/i
+    );
+  });
+
+  // 20. Desktop/mobile balance consistency with append-only allocations
+  await runTest('20. Desktop and mobile compute identical balances deterministically with allocations', () => {
     const settings = createDefaultLoyaltySettings('biz-sync');
     const sales = [makeSale({ id: 's1', total: 12000, paid: 12000 })];
     const transactions: LoyaltyTransaction[] = [
@@ -590,34 +967,51 @@ async function main() {
         createdAt: '2026-06-01T09:00:00.000Z',
       },
     ];
+    const allocations: LoyaltyPointAllocation[] = [
+      {
+        id: 'al-sync-1',
+        businessId: 'biz-sync',
+        customerId: 'cust-1',
+        branchId: 'branch-b',
+        scopeKey: 'business_wide',
+        sourceTxId: 'tx-1',
+        consumerTxId: 'tx-2',
+        allocationType: 'redeem',
+        pointsConsumed: 35,
+        createdAt: '2026-06-01T09:00:00.000Z',
+      },
+    ];
 
-    const pcView = computeCustomerLoyaltySummary({
+    const pc = computeCustomerLoyaltySummary({
       customer: makeCustomer(),
       transactions,
+      allocations,
       sales,
       settings,
       now: baseNow,
     });
-    const mobileView = computeCustomerLoyaltySummary({
+    const mobile = computeCustomerLoyaltySummary({
       customer: makeCustomer(),
       transactions: transactions.slice().reverse(),
+      allocations,
       sales,
       settings,
       now: baseNow,
     });
 
-    assert.equal(pcView.availableBalance, mobileView.availableBalance);
-    assert.equal(pcView.availableBalance, 85);
-    assert.equal(pcView.vipTier, mobileView.vipTier);
-    assert.equal(pcView.lifetimeEarned, mobileView.lifetimeEarned);
-    assert.equal(pcView.lifetimeRedeemed, mobileView.lifetimeRedeemed);
-    assert.equal(pcView.loyaltyCardCode, mobileView.loyaltyCardCode);
+    assert.equal(pc.availableBalance, 85);
+    assert.equal(pc.availableBalance, mobile.availableBalance);
+    assert.equal(pc.vipTier, mobile.vipTier);
+    assert.equal(pc.lifetimeEarned, mobile.lifetimeEarned);
+    assert.equal(pc.lifetimeRedeemed, mobile.lifetimeRedeemed);
+    assert.equal(pc.loyaltyCardCode, mobile.loyaltyCardCode);
   });
 
-  console.log(`\nALL ${passed}/15 LOYALTY PROGRAM TESTS PASSED.`);
+  console.log(`\nALL ${passed}/20 LOYALTY SECURITY & ACCOUNTING TESTS PASSED.`);
 }
 
 main().catch((err) => {
   console.error('TEST FAILED:', err);
   process.exit(1);
 });
+

@@ -1,5 +1,12 @@
 import React, { useEffect, useState } from 'react';
-import { LoyaltyPartialPaymentRule, LoyaltyRemainderMode, LoyaltyScope, LoyaltySettings, VipTierConfig } from '../../types/loyalty';
+import {
+  LoyaltyPartialPaymentRule,
+  LoyaltyRemainderMode,
+  LoyaltyReversalShortfallPolicy,
+  LoyaltyScope,
+  LoyaltySettings,
+  VipTierConfig,
+} from '../../types/loyalty';
 import { useTranslation } from '../../i18n';
 import { ActionButton } from '../ui';
 import { Award, Lock, Save } from 'lucide-react';
@@ -297,6 +304,33 @@ export const LoyaltySettingsPanel: React.FC<LoyaltySettingsPanelProps> = ({
               <option value="paid_only">{bi('Paid amount only', 'শুধু পরিশোধিত টাকা')}</option>
               <option value="proportional_paid">{bi('Proportional to paid', 'পরিশোধের অনুপাতে')}</option>
               <option value="full_invoice">{bi('Full invoice total', 'সম্পূর্ণ ইনভয়েস')}</option>
+            </select>
+          </div>
+        </div>
+
+        {/* Return Reversal Shortfall Policy */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+          <div className="p-3 rounded-[10px] bg-slate-50 dark:bg-[#0D1736] border border-[#DCE6F5] dark:border-[#243B70]">
+            <label className="font-bold text-[#0F172A] dark:text-white block mb-1">
+              {bi('Return After Redemption Policy', 'রিডিমের পর রিটার্ন নীতি')}
+            </label>
+            <select
+              disabled={!canEdit}
+              value={draft.reversalShortfallPolicy || 'record_debt'}
+              onChange={(e) =>
+                setDraft((p) => ({
+                  ...p,
+                  reversalShortfallPolicy: e.target.value as LoyaltyReversalShortfallPolicy,
+                }))
+              }
+              className="w-full px-2.5 py-1.5 rounded-[8px] bg-white dark:bg-[#101B3F] border border-[#DCE6F5] dark:border-[#243B70] text-[#0F172A] dark:text-white"
+            >
+              <option value="record_debt">
+                {bi('Record point debt (offset on future earns)', 'পয়েন্ট ঋণ হিসেবে রাখুন (পরবর্তী অর্জনে সমন্বয়)')}
+              </option>
+              <option value="cap_at_available">
+                {bi('Cap reversal at available balance (no debt)', 'বর্তমান ব্যালেন্স পর্যন্ত কর্তন (ঋণ নেই)')}
+              </option>
             </select>
           </div>
         </div>

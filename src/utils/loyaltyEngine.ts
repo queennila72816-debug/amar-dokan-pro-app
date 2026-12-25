@@ -2,9 +2,11 @@ import { Branch, Customer, Product, Sale } from '../types';
 import {
   CouponValidationResult,
   LoyaltyBranchPerformanceRow,
+  LoyaltyCustomerProfile,
   LoyaltyCustomerSummary,
   LoyaltyDashboardReport,
   LoyaltyEarnCalculation,
+  LoyaltyPointAllocation,
   LoyaltyRedemptionValidation,
   LoyaltyReward,
   LoyaltyRewardRedemption,
@@ -76,6 +78,7 @@ export function createDefaultLoyaltySettings(businessId = ''): LoyaltySettings {
     maxRedemptionPointsPerInvoice: null,
     maxRedemptionPercentPerInvoice: 50,
     partialPaymentRule: 'paid_only',
+    reversalShortfallPolicy: 'record_debt',
     eligiblePaymentMethods: ['cash', 'bkash', 'nagad', 'card', 'bank', 'rocket', 'mixed'],
     eligibleCategories: [],
     vipTiers: DEFAULT_VIP_TIERS.map((t) => ({ ...t })),
@@ -318,6 +321,8 @@ export function validatePointsRedemption(params: {
 export function computeCustomerLoyaltySummary(params: {
   customer: Customer;
   transactions: LoyaltyTransaction[];
+  allocations?: LoyaltyPointAllocation[];
+  profiles?: LoyaltyCustomerProfile[];
   sales: Sale[];
   settings: LoyaltySettings;
   activeBranchId?: string;
@@ -343,32 +348,97 @@ export function computeCustomerLoyaltySummary(params: {
     .sort((a, b) => {
       const diff = new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
       if (diff !== 0) return diff;
-      return txOrderRank(a.transactionType) - txOrderRank(b.transactionType);
+      const rankDiff = txOrderRank(a.transactionType) - txOrderRank(b.transactionType);
+      if (rankDiff !== 0) return rankDiff;
+      return a.id.localeCompare(b.id);
     });
 
+  const matchingProfile = params.profiles?.find(
+    (p) => p.customerId === customer.id && p.scopeKey === scopeKey
+  );
+
+  // If append-only allocations are present for this customer/scope, derive exact remaining
+  // points per source earn batch from allocations instead of mutating historical rows.
+  const scopedAllocations = (params.allocations || []).filter(
+    (a) =>
+      a.customerId === customer.id &&
+      (settings.scope === 'branch_specific' && scopeKey !== 'business_wide'
+        ? a.scopeKey === scopeKey || a.branchId === scopeKey
+        : true)
+  );
+  const useAllocations = scopedAllocations.length > 0;
+  const consumedBySourceId = new Map<string, number>();
+  if (useAllocations) {
+    for (const al of scopedAllocations) {
+      consumedBySourceId.set(
+        al.sourceTxId,
+        (consumedBySourceId.get(al.sourceTxId) || 0) + Math.max(0, Number(al.pointsConsumed || 0))
+      );
+    }
+  }
+
   // FIFO batch simulation for exact non-expired available balance
-  const activeBatches: { remaining: number; expiryMs: number | null; expiryIso: string | null }[] = [];
+  const activeBatches: {
+    id: string;
+    createdMs: number;
+    remaining: number;
+    expiryMs: number | null;
+    expiryIso: string | null;
+  }[] = [];
   let lifetimeEarned = 0;
   let lifetimeRedeemed = 0;
   let lifetimeExpired = 0;
   let lifetimeReversed = 0;
   let explicitExpiredAlready = 0;
 
+  const compareFifo = (
+    a: { id: string; createdMs: number; expiryMs: number | null },
+    b: { id: string; createdMs: number; expiryMs: number | null }
+  ) => {
+    const expDiff = (a.expiryMs ?? Infinity) - (b.expiryMs ?? Infinity);
+    if (expDiff !== 0) return expDiff;
+    if (a.createdMs !== b.createdMs) return a.createdMs - b.createdMs;
+    return a.id.localeCompare(b.id);
+  };
+
   for (const tx of scopedTx) {
+    const txMs = new Date(tx.createdAt).getTime();
     if (tx.transactionType === 'earn' || tx.transactionType === 'bonus') {
       const pts = Math.max(0, Number(tx.points || 0));
       lifetimeEarned += pts;
       const expMs = tx.expiryDate ? new Date(tx.expiryDate).getTime() : null;
-      if (!tx.isExpired && pts > 0) {
-        activeBatches.push({ remaining: pts, expiryMs: expMs, expiryIso: tx.expiryDate || null });
+      const remainingFromBatch = useAllocations
+        ? Math.max(0, pts - (consumedBySourceId.get(tx.id) || 0))
+        : tx.isExpired
+        ? 0
+        : pts;
+      if (remainingFromBatch > 0) {
+        activeBatches.push({
+          id: tx.id,
+          createdMs: txMs,
+          remaining: remainingFromBatch,
+          expiryMs: expMs,
+          expiryIso: tx.expiryDate || null,
+        });
       }
     } else if (tx.transactionType === 'manual_adjustment') {
       if (tx.points >= 0) {
         lifetimeEarned += tx.points;
-        activeBatches.push({ remaining: tx.points, expiryMs: null, expiryIso: null });
-      } else {
+        const remainingFromAdj = useAllocations
+          ? Math.max(0, tx.points - (consumedBySourceId.get(tx.id) || 0))
+          : tx.points;
+        if (remainingFromAdj > 0) {
+          activeBatches.push({
+            id: tx.id,
+            createdMs: txMs,
+            remaining: remainingFromAdj,
+            expiryMs: null,
+            expiryIso: null,
+          });
+        }
+      } else if (!useAllocations) {
         let toTake = Math.abs(tx.points);
-        activeBatches.sort((a, b) => (a.expiryMs ?? Infinity) - (b.expiryMs ?? Infinity));
+        activeBatches.sort(compareFifo);
         for (const b of activeBatches) {
           if (toTake <= 0) break;
           const take = Math.min(b.remaining, toTake);
@@ -379,30 +449,38 @@ export function computeCustomerLoyaltySummary(params: {
     } else if (tx.transactionType === 'redeem') {
       let toRedeem = Math.abs(Number(tx.points || 0));
       lifetimeRedeemed += toRedeem;
-      // Expire any batches overdue at time of redemption
-      const txMs = new Date(tx.createdAt).getTime();
-      for (const b of activeBatches) {
-        if (b.remaining > 0 && b.expiryMs !== null && b.expiryMs <= txMs) {
-          lifetimeExpired += b.remaining;
-          b.remaining = 0;
+      if (!useAllocations) {
+        // Expire any batches overdue at time of redemption
+        for (const b of activeBatches) {
+          if (b.remaining > 0 && b.expiryMs !== null && b.expiryMs <= txMs) {
+            lifetimeExpired += b.remaining;
+            b.remaining = 0;
+          }
         }
-      }
-      activeBatches.sort((a, b) => (a.expiryMs ?? Infinity) - (b.expiryMs ?? Infinity));
-      for (const b of activeBatches) {
-        if (toRedeem <= 0) break;
-        const take = Math.min(b.remaining, toRedeem);
-        b.remaining -= take;
-        toRedeem -= take;
+        activeBatches.sort(compareFifo);
+        for (const b of activeBatches) {
+          if (toRedeem <= 0) break;
+          const take = Math.min(b.remaining, toRedeem);
+          b.remaining -= take;
+          toRedeem -= take;
+        }
       }
     } else if (tx.transactionType === 'return_reversal' || tx.transactionType === 'void_reversal') {
       let toReverse = Math.abs(Number(tx.points || 0));
       lifetimeReversed += toReverse;
-      activeBatches.sort((a, b) => (b.expiryMs ?? 0) - (a.expiryMs ?? 0));
-      for (const b of activeBatches) {
-        if (toReverse <= 0) break;
-        const take = Math.min(b.remaining, toReverse);
-        b.remaining -= take;
-        toReverse -= take;
+      if (!useAllocations) {
+        activeBatches.sort((a, b) => {
+          const expDiff = (b.expiryMs ?? 0) - (a.expiryMs ?? 0);
+          if (expDiff !== 0) return expDiff;
+          if (b.createdMs !== a.createdMs) return b.createdMs - a.createdMs;
+          return b.id.localeCompare(a.id);
+        });
+        for (const b of activeBatches) {
+          if (toReverse <= 0) break;
+          const take = Math.min(b.remaining, toReverse);
+          b.remaining -= take;
+          toReverse -= take;
+        }
       }
     } else if (tx.transactionType === 'expiry') {
       const expPts = Math.abs(Number(tx.points || 0));
@@ -474,13 +552,14 @@ export function computeCustomerLoyaltySummary(params: {
     bonusMultiplier: tier.bonusMultiplier,
     tierDiscountPercent: tier.discountPercent,
     availableBalance: Math.max(0, Math.floor(availableBalance)),
+    pointDebt: Math.max(0, Math.floor(matchingProfile?.pointDebt || 0)),
     lifetimeEarned: Math.floor(lifetimeEarned),
     lifetimeRedeemed: Math.floor(lifetimeRedeemed),
     lifetimeExpired: Math.floor(lifetimeExpired),
     lifetimeReversed: Math.floor(lifetimeReversed),
     expiringSoonPoints: Math.floor(expiringSoonPoints),
     nextExpiryDate: nextExpiryIso,
-    pendingSpendCarry: 0,
+    pendingSpendCarry: Math.max(0, Number(matchingProfile?.pendingSpendCarry || 0)),
     totalPurchases,
     purchaseCount: custSales.length,
     lastPurchaseDate,
@@ -623,13 +702,15 @@ export function computeLoyaltyDashboardAndReports(params: {
   authorizedBranchIds?: string[];
   activeBranchId?: string;
   transactions: LoyaltyTransaction[];
+  allocations?: LoyaltyPointAllocation[];
+  profiles?: LoyaltyCustomerProfile[];
   redemptions: LoyaltyRewardRedemption[];
   settings: LoyaltySettings;
   dateFrom?: string;
   dateTo?: string;
   now?: Date;
 }): LoyaltyDashboardReport {
-  const { customers, sales, branches, transactions, redemptions, settings, dateFrom, dateTo } = params;
+  const { customers, sales, branches, transactions, allocations, profiles, redemptions, settings, dateFrom, dateTo } = params;
   const now = params.now || new Date();
   const fromMs = dateFrom ? new Date(`${dateFrom}T00:00:00`).getTime() : null;
   const toMs = dateTo ? new Date(`${dateTo}T23:59:59.999`).getTime() : null;
@@ -666,6 +747,8 @@ export function computeLoyaltyDashboardAndReports(params: {
     computeCustomerLoyaltySummary({
       customer,
       transactions,
+      allocations,
+      profiles,
       sales,
       settings,
       activeBranchId: selectedBranchFilter || undefined,

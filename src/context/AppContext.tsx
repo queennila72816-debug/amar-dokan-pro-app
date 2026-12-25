@@ -102,6 +102,8 @@ import {
   branchService,
 } from '../services/businessServices';
 import { comboOfferService } from '../services/comboOfferService';
+import { loyaltyService } from '../services/loyaltyService';
+import { calculateReturnReversalPoints } from '../utils/loyaltyEngine';
 import {
   belowFloorService,
   readLocalBelowFloorApprovals,
@@ -4948,6 +4950,66 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
+  // Non-fatal loyalty reversal helper (never blocks core refund/void/return if loyalty schema isn't migrated yet)
+  const reverseLoyaltyForSale = async (params: {
+    sale: Sale;
+    refundedAmount: number;
+    isFullReturnOrVoid: boolean;
+    txType: 'return_reversal' | 'void_reversal';
+    returnId?: string;
+    referenceKey: string;
+    reason: string;
+  }): Promise<void> => {
+    const { sale } = params;
+    if (!sale.customerId || !activeBusinessId) return;
+    try {
+      const bundle = await loyaltyService.loadBundle(activeBusinessId);
+      if (!bundle.settings.enabled) return;
+      const saleEarned = bundle.transactions
+        .filter(
+          t =>
+            t.saleId === sale.id &&
+            t.customerId === sale.customerId &&
+            (t.transactionType === 'earn' || t.transactionType === 'bonus')
+        )
+        .reduce((sum, t) => sum + Math.max(0, t.points), 0);
+      if (saleEarned <= 0) return;
+
+      const alreadyReversed = bundle.transactions
+        .filter(
+          t =>
+            t.saleId === sale.id &&
+            t.customerId === sale.customerId &&
+            (t.transactionType === 'return_reversal' || t.transactionType === 'void_reversal')
+        )
+        .reduce((sum, t) => sum + Math.abs(t.points), 0);
+
+      const pointsToReverse = calculateReturnReversalPoints({
+        originalPointsEarned: saleEarned,
+        originalSaleTotal: sale.total,
+        refundedAmount: params.refundedAmount,
+        isFullReturnOrVoid: params.isFullReturnOrVoid,
+        alreadyReversedPoints: alreadyReversed,
+      });
+      if (pointsToReverse <= 0) return;
+
+      await loyaltyService.reversePoints({
+        businessId: activeBusinessId,
+        customerId: sale.customerId,
+        branchId: sale.branchId,
+        saleId: sale.id,
+        returnId: params.returnId,
+        pointsToReverse,
+        txType: params.txType,
+        referenceKey: params.referenceKey,
+        settings: bundle.settings,
+        reason: params.reason,
+      });
+    } catch (loyErr) {
+      console.warn('Loyalty reversal skipped:', loyErr);
+    }
+  };
+
   // Quick Refund Sale
   const quickRefundSale = async (saleId: string, reason?: string): Promise<boolean> => {
     const sale = sales.find(s => s.id === saleId);
@@ -5083,6 +5145,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         )
       );
     }
+
+    await reverseLoyaltyForSale({
+      sale,
+      refundedAmount: sale.total,
+      isFullReturnOrVoid: true,
+      txType: 'return_reversal',
+      referenceKey: `refund:${sale.id}`,
+      reason: `Full refund reversal for ${sale.invoiceNumber}`,
+    });
 
     addAuditLog('SALE_REFUNDED', 'sale', sale.id, `Sale refunded: ${sale.invoiceNumber}`);
     return true;
@@ -5221,6 +5292,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         )
       );
     }
+
+    await reverseLoyaltyForSale({
+      sale,
+      refundedAmount: sale.total,
+      isFullReturnOrVoid: true,
+      txType: 'void_reversal',
+      referenceKey: `void:${sale.id}`,
+      reason: `Void reversal for ${sale.invoiceNumber}`,
+    });
 
     addAuditLog('SALE_VOIDED', 'sale', sale.id, `Sale voided: ${sale.invoiceNumber}`);
     return true;
@@ -5437,6 +5517,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         ...prev,
       ]);
     }
+
+    await reverseLoyaltyForSale({
+      sale,
+      refundedAmount: totalRefund,
+      isFullReturnOrVoid: (sale.refundedAmount || 0) + totalRefund >= sale.total,
+      txType: 'return_reversal',
+      returnId: dedupKey || undefined,
+      referenceKey: dedupKey ? `return:${sale.id}:${dedupKey}` : `return:${sale.id}:${totalRefund}:${now}`,
+      reason: `Partial return reversal for ${sale.invoiceNumber}`,
+    });
 
     addAuditLog('SALE_PARTIAL_RETURN', 'sale', sale.id, `Sale return: ${sale.invoiceNumber}, Refund: ৳${totalRefund}`);
   };
