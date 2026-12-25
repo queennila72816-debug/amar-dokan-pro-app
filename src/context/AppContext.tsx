@@ -5807,7 +5807,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (isSupabaseConfigured) {
       ensureCloudContext();
       try {
-        await inventoryService.adjustStock(productId, adjustedQty, reason, activeBusinessId, activeBranchId, note);
+        await inventoryService.adjustStock(productId, adjustedQty, reason, activeBusinessId, activeBranchId, note, variantId);
         const [prods, moves] = await Promise.all([
           productService.fetchProducts(activeBusinessId),
           inventoryService.fetchStockMovements(activeBusinessId),

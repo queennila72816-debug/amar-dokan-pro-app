@@ -236,10 +236,12 @@ export const salesService = {
       date: r.created_at,
       customerId: r.customer_id || undefined,
       customerName: r.customer_name || 'Walk-in Customer',
+      branchId: r.branch_id || undefined,
       items: Array.isArray(r.items)
         ? r.items.map((it: any) => ({
             productId: it.product_id || it.productId,
             productName: it.product_name || it.productName,
+            variantId: it.variant_id || it.variantId || undefined,
             quantity: Number(it.quantity || 0),
             unitPrice: Number(it.unit_price ?? it.unitPrice ?? 0),
             totalRefund: Number(it.total_refund ?? it.totalRefund ?? 0),

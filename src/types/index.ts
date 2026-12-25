@@ -180,6 +180,10 @@ export interface ProductVariant {
   purchasePrice?: number;
   salePrice?: number;
   minStockAlert?: number;
+  minOrderQty?: number;
+  packSize?: number;
+  leadTimeDays?: number;
+  safetyStockDays?: number;
   status?: 'active' | 'inactive';
   images?: string[];
 }
@@ -263,6 +267,10 @@ export interface Product {
   supplierId?: string;
   supplierName?: string;
   leadTimeDays?: number; // Days needed for reorder delivery
+  minOrderQty?: number; // Supplier MOQ when configured
+  packSize?: number; // Supplier carton/pack multiple when configured
+  safetyStockDays?: number;
+  reorderCycleDays?: number;
 
   // Electronics & Perishables
   model?: string;
@@ -403,9 +411,11 @@ export interface SaleReturn {
   date: string;
   customerId?: string;
   customerName: string;
+  branchId?: string;
   items: {
     productId: string;
     productName: string;
+    variantId?: string;
     quantity: number;
     unitPrice: number;
     totalRefund: number;
@@ -451,6 +461,8 @@ export interface Purchase {
   due: number;
   paymentMethod: PaymentMethod;
   branchId: string;
+  expectedDeliveryDate?: string;
+  receivedAt?: string;
   notes?: string;
 }
 
@@ -526,8 +538,11 @@ export interface StockMovement {
   id: string;
   productId: string;
   productName: string;
+  variantId?: string;
   date: string;
-  type: 'purchase_in' | 'sale_out' | 'purchase_return' | 'sale_return' | 'adjustment' | 'transfer';
+  receiptDate?: string;
+  unitCost?: number;
+  type: 'purchase_in' | 'sale_out' | 'purchase_return' | 'sale_return' | 'adjustment' | 'transfer' | 'transfer_in' | 'transfer_out' | 'opening' | 'purchase' | 'sale' | 'return' | 'exchange';
   quantity: number;
   previousStock: number;
   newStock: number;
@@ -552,12 +567,14 @@ export interface StockTransfer {
   date: string;
   productId: string;
   productName: string;
+  variantId?: string;
   quantity: number;
   fromBranchId: string;
   fromBranchName: string;
   toBranchId: string;
   toBranchName: string;
   transferredBy: string;
+  status?: 'draft' | 'pending' | 'in_transit' | 'completed' | 'cancelled';
   note?: string;
 }
 
@@ -1752,3 +1769,4 @@ export interface SyncBannerNotice {
   createdAt: string;
 }
 
+export * from './stockIntelligence';
