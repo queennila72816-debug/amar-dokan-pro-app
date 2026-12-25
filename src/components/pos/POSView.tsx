@@ -84,6 +84,23 @@ import { belowFloorService } from '../../services/belowFloorService';
 import { resolveConcreteBranchId } from '../../utils/dashboardMetrics';
 import { speakVoiceEvent } from '../../utils/voiceAssistant';
 import { isSupabaseConfigured } from '../../lib/supabase';
+import { loyaltyService } from '../../services/loyaltyService';
+import {
+  calculatePointsToEarn,
+  computeCustomerLoyaltySummary,
+  computeEligibleSaleAmount,
+  resolveScopeKey,
+  resolveVipTier,
+  validateCouponRedemption,
+  validatePointsRedemption,
+} from '../../utils/loyaltyEngine';
+import {
+  LoyaltyReward,
+  LoyaltyRewardRedemption,
+  LoyaltySettings,
+  LoyaltyTransaction,
+} from '../../types/loyalty';
+import { PosLoyaltyWidget } from '../loyalty/PosLoyaltyWidget';
 
 interface POSViewProps {
   onOpenMobileWirelessScanner?: () => void;
@@ -94,6 +111,7 @@ export const POSView: React.FC<POSViewProps> = ({ onOpenMobileWirelessScanner })
     products,
     categories: appCategories,
     customers,
+    sales,
     accounts,
     addCustomer,
     recordSale,
@@ -152,6 +170,41 @@ export const POSView: React.FC<POSViewProps> = ({ onOpenMobileWirelessScanner })
   const [showAddCustomerModal, setShowAddCustomerModal] = useState(false);
   const [newCustName, setNewCustName] = useState('');
   const [newCustMobile, setNewCustMobile] = useState('');
+
+  // Customer Loyalty Integration
+  const [loyaltySettings, setLoyaltySettings] = useState<LoyaltySettings | null>(null);
+  const [loyaltyTxList, setLoyaltyTxList] = useState<LoyaltyTransaction[]>([]);
+  const [loyaltyRewards, setLoyaltyRewards] = useState<LoyaltyReward[]>([]);
+  const [loyaltyRedemptions, setLoyaltyRedemptions] = useState<LoyaltyRewardRedemption[]>([]);
+  const [loyaltyPointsToRedeem, setLoyaltyPointsToRedeem] = useState<number>(0);
+  const [loyaltyCouponInput, setLoyaltyCouponInput] = useState<string>('');
+  const [appliedCoupon, setAppliedCoupon] = useState<{ reward: LoyaltyReward; discountAmount: number } | null>(null);
+  const [couponFeedback, setCouponFeedback] = useState<{ tone: 'success' | 'error'; text: string } | null>(null);
+
+  useEffect(() => {
+    if (!activeBusinessId) return;
+    let alive = true;
+    void loyaltyService
+      .loadBundle(activeBusinessId)
+      .then(bundle => {
+        if (!alive) return;
+        setLoyaltySettings(bundle.settings);
+        setLoyaltyTxList(bundle.transactions);
+        setLoyaltyRewards(bundle.rewards);
+        setLoyaltyRedemptions(bundle.redemptions);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [activeBusinessId]);
+
+  useEffect(() => {
+    setLoyaltyPointsToRedeem(0);
+    setAppliedCoupon(null);
+    setLoyaltyCouponInput('');
+    setCouponFeedback(null);
+  }, [selectedCustomerId]);
 
   const customerOptions = useMemo<ComboboxOption[]>(() => {
     const walkIn: ComboboxOption = {
@@ -1178,7 +1231,14 @@ export const POSView: React.FC<POSViewProps> = ({ onOpenMobileWirelessScanner })
 
   const subtotal = Math.round((regularSubtotal + comboPackageSubtotal) * 100) / 100;
   const itemsDiscount = cart.reduce((sum, item) => sum + item.discount, 0);
-  const totalDiscount = Math.round((itemsDiscount + (orderDiscount || 0) + comboDiscountTotal) * 100) / 100;
+  const preLoyaltyDiscount = Math.round((itemsDiscount + (orderDiscount || 0) + comboDiscountTotal) * 100) / 100;
+  const preLoyaltyTaxable = Math.max(0, Math.round((subtotal - preLoyaltyDiscount) * 100) / 100);
+  const loyaltyRedeemDiscount =
+    selectedCustomerId && loyaltySettings?.enabled && loyaltyPointsToRedeem > 0
+      ? Math.min(preLoyaltyTaxable, Math.round(loyaltyPointsToRedeem * loyaltySettings.pointRedemptionValue * 100) / 100)
+      : 0;
+  const loyaltyCouponDiscount = appliedCoupon ? Math.min(preLoyaltyTaxable - loyaltyRedeemDiscount, appliedCoupon.discountAmount) : 0;
+  const totalDiscount = Math.round((preLoyaltyDiscount + loyaltyRedeemDiscount + loyaltyCouponDiscount) * 100) / 100;
   const taxableAmount = Math.max(0, Math.round((subtotal - totalDiscount) * 100) / 100);
   const vatTaxRate = settings.vatTaxRate || 0;
   const vatTaxAmount = Math.round((taxableAmount * vatTaxRate) / 100);
@@ -1202,6 +1262,78 @@ export const POSView: React.FC<POSViewProps> = ({ onOpenMobileWirelessScanner })
 
   // Selected Customer details
   const selectedCustomer = customers.find(c => c.id === selectedCustomerId);
+
+  const selectedCustomerLoyalty = useMemo(() => {
+    if (!selectedCustomer || !loyaltySettings) return null;
+    return computeCustomerLoyaltySummary({
+      customer: selectedCustomer,
+      transactions: loyaltyTxList,
+      sales,
+      settings: loyaltySettings,
+      activeBranchId,
+    });
+  }, [selectedCustomer, loyaltySettings, loyaltyTxList, sales, activeBranchId]);
+
+  const loyaltyRedeemValidation = useMemo(() => {
+    if (!loyaltySettings || !selectedCustomerLoyalty || loyaltyPointsToRedeem <= 0) return null;
+    return validatePointsRedemption({
+      settings: loyaltySettings,
+      availableBalance: selectedCustomerLoyalty.availableBalance,
+      requestedPoints: loyaltyPointsToRedeem,
+      invoiceTotal: preLoyaltyTaxable,
+    });
+  }, [loyaltySettings, selectedCustomerLoyalty, loyaltyPointsToRedeem, preLoyaltyTaxable]);
+
+  const projectedLoyaltyEarn = useMemo(() => {
+    if (!loyaltySettings || !loyaltySettings.enabled || !selectedCustomer || !selectedCustomerLoyalty) return null;
+    const productsById = new Map(products.map(p => [p.id, p]));
+    const eligibleAmt = computeEligibleSaleAmount({
+      settings: loyaltySettings,
+      invoiceTotal: grandTotal,
+      paidAmount: effectivePaid,
+      paymentMethod,
+      items: cart.map(it => ({ productId: it.productId, total: it.total, category: it.category })),
+      productsById,
+    });
+    const scopeKey = resolveScopeKey(loyaltySettings.scope, activeBranchId);
+    const carry = loyaltyService.getLocalCarry(activeBusinessId, selectedCustomer.id, scopeKey);
+    const tier = resolveVipTier(selectedCustomerLoyalty.totalPurchases, loyaltySettings.vipTiers);
+    return calculatePointsToEarn({
+      settings: loyaltySettings,
+      eligibleAmount: eligibleAmt,
+      pendingSpendCarry: carry,
+      vipTier: tier,
+    });
+  }, [loyaltySettings, selectedCustomer, selectedCustomerLoyalty, products, grandTotal, effectivePaid, paymentMethod, cart, activeBranchId, activeBusinessId]);
+
+  const handleApplyLoyaltyCoupon = () => {
+    if (!loyaltyCouponInput.trim()) return;
+    const res = validateCouponRedemption({
+      couponCode: loyaltyCouponInput,
+      rewards: loyaltyRewards,
+      redemptions: loyaltyRedemptions,
+      customerId: selectedCustomer?.id,
+      customerAvailablePoints: selectedCustomerLoyalty?.availableBalance || 0,
+      branchId: activeBranchId !== 'all' ? activeBranchId : undefined,
+      purchaseTotal: preLoyaltyTaxable,
+    });
+    if (!res.valid || !res.reward) {
+      setAppliedCoupon(null);
+      setCouponFeedback({
+        tone: 'error',
+        text: bi(res.message || 'Invalid coupon', res.messageBn || 'অবৈধ কুপন'),
+      });
+      return;
+    }
+    setAppliedCoupon({ reward: res.reward, discountAmount: res.discountAmount });
+    setCouponFeedback({
+      tone: 'success',
+      text: bi(
+        `Applied ${res.reward.couponCode} (-${formatMoney(res.discountAmount)})`,
+        `${res.reward.couponCode} প্রয়োগ হয়েছে (-${formatMoney(res.discountAmount)})`
+      ),
+    });
+  };
 
   // Total Landed / Break-even Cost across regular items + combo components
   const allocatedComboItemsPreview = useMemo(
@@ -1255,6 +1387,14 @@ export const POSView: React.FC<POSViewProps> = ({ onOpenMobileWirelessScanner })
         bi('Customer selection required for due/credit sales!', 'বাকি/ক্রেডিট বিক্রয়ের জন্য গ্রাহক নির্বাচন আবশ্যক!')
       );
       speakVoiceEvent('customer_required');
+      return;
+    }
+
+    if (loyaltyPointsToRedeem > 0 && loyaltyRedeemValidation && !loyaltyRedeemValidation.ok) {
+      showPosNotice(
+        'warning',
+        bi(loyaltyRedeemValidation.message || 'Invalid points redemption', loyaltyRedeemValidation.messageBn || 'অবৈধ পয়েন্ট রিডিম')
+      );
       return;
     }
 
@@ -1507,6 +1647,78 @@ export const POSView: React.FC<POSViewProps> = ({ onOpenMobileWirelessScanner })
         reloadBelowFloorApprovals().catch(() => {});
       }
 
+      // Atomic Customer Loyalty redemption & points award after successful sale
+      let finalSaleForInvoice: Sale = saleRecord;
+      if (selectedCustomer && loyaltySettings?.enabled && activeBusinessId) {
+        const concreteBranch = resolveConcreteBranchId(
+          activeBranchId,
+          authorizedBranches.length > 0 ? authorizedBranches : branches
+        );
+        let awardedPts = 0;
+        let redeemedPts = 0;
+        try {
+          if (loyaltyPointsToRedeem > 0 && loyaltyRedeemValidation?.ok) {
+            await loyaltyService.redeemPoints({
+              businessId: activeBusinessId,
+              customerId: selectedCustomer.id,
+              branchId: concreteBranch,
+              saleId: saleRecord.id,
+              points: loyaltyPointsToRedeem,
+              referenceKey: `redeem:${saleRecord.id}`,
+              settings: loyaltySettings,
+              reason: `Redeemed on Invoice ${saleRecord.invoiceNumber}`,
+            });
+            redeemedPts = loyaltyPointsToRedeem;
+          }
+          if (appliedCoupon) {
+            await loyaltyService.recordCouponRedemption({
+              businessId: activeBusinessId,
+              rewardId: appliedCoupon.reward.id,
+              customerId: selectedCustomer.id,
+              branchId: concreteBranch,
+              saleId: saleRecord.id,
+              couponCode: appliedCoupon.reward.couponCode,
+              discountAmount: appliedCoupon.discountAmount,
+              pointsSpent: appliedCoupon.reward.pointsCost || 0,
+              referenceKey: `coupon:${saleRecord.id}:${appliedCoupon.reward.id}`,
+            });
+          }
+          if (projectedLoyaltyEarn && (projectedLoyaltyEarn.totalPointsEarned > 0 || projectedLoyaltyEarn.carryOut > 0)) {
+            await loyaltyService.earnPoints({
+              businessId: activeBusinessId,
+              customerId: selectedCustomer.id,
+              branchId: concreteBranch,
+              saleId: saleRecord.id,
+              paymentId: saleRecord.clientTxId || saleRecord.id,
+              eligibleAmount: projectedLoyaltyEarn.eligibleAmount,
+              pointsToAward: projectedLoyaltyEarn.totalPointsEarned,
+              carryAfter: projectedLoyaltyEarn.carryOut,
+              referenceKey: `earn:${saleRecord.id}`,
+              settings: loyaltySettings,
+              reason: `Earned on Invoice ${saleRecord.invoiceNumber}`,
+            });
+            awardedPts = projectedLoyaltyEarn.totalPointsEarned;
+          }
+          finalSaleForInvoice = {
+            ...saleRecord,
+            loyaltyPointsEarned: awardedPts,
+            loyaltyPointsRedeemed: redeemedPts,
+            loyaltyDiscountAmount: loyaltyRedeemDiscount + loyaltyCouponDiscount,
+            loyaltyCouponCode: appliedCoupon?.reward.couponCode || undefined,
+          };
+          void loyaltyService.loadBundle(activeBusinessId).then(b => {
+            setLoyaltyTxList(b.transactions);
+            setLoyaltyRewards(b.rewards);
+            setLoyaltyRedemptions(b.redemptions);
+          }).catch(() => {});
+        } catch (loyErr: any) {
+          feedback.showWarning(
+            bi('Loyalty sync notice', 'লয়্যালটি আপডেট সতর্কতা'),
+            loyErr?.message || bi('Sale completed, but loyalty points could not be synced yet.', 'বিক্রয় সম্পন্ন হয়েছে, তবে লয়্যালটি পয়েন্ট আপডেট করা যায়নি।')
+          );
+        }
+      }
+
       // Reset Form
       pendingClientTxIdRef.current = null;
       cartRef.current = [];
@@ -1525,10 +1737,14 @@ export const POSView: React.FC<POSViewProps> = ({ onOpenMobileWirelessScanner })
       setApprovedReasonText('');
       setBelowFloorReason('');
       setAppliedOffers([]);
+      setLoyaltyPointsToRedeem(0);
+      setAppliedCoupon(null);
+      setLoyaltyCouponInput('');
+      setCouponFeedback(null);
       setCreditDueDate(addDaysToIsoDate(getLocalIsoDate(), 7));
 
       // Open Invoice & Close mobile drawer (no intrusive Sale Completed popup)
-      setCompletedSale(saleRecord);
+      setCompletedSale(finalSaleForInvoice);
       setIsMobileCartOpen(false);
       setPosNotice(null);
       feedback.dismiss('pos_checkout');
@@ -2082,6 +2298,22 @@ export const POSView: React.FC<POSViewProps> = ({ onOpenMobileWirelessScanner })
               <span>{bi('Previous Due:', 'পূর্বের বকেয়া:')}</span>
               <span className="font-bold font-mono-num">{formatMoney(selectedCustomer.currentDue)}</span>
             </div>
+          )}
+
+          {selectedCustomer && (
+            <PosLoyaltyWidget
+              settings={loyaltySettings}
+              summary={selectedCustomerLoyalty}
+              projectedPointsEarned={projectedLoyaltyEarn?.totalPointsEarned || 0}
+              pointsToRedeem={loyaltyPointsToRedeem}
+              onPointsToRedeemChange={setLoyaltyPointsToRedeem}
+              redeemError={loyaltyPointsToRedeem > 0 && loyaltyRedeemValidation && !loyaltyRedeemValidation.ok ? bi(loyaltyRedeemValidation.message || '', loyaltyRedeemValidation.messageBn || '') : null}
+              couponCode={loyaltyCouponInput}
+              onCouponCodeChange={setLoyaltyCouponInput}
+              onApplyCoupon={handleApplyLoyaltyCoupon}
+              couponFeedback={couponFeedback}
+              canRedeem={isAdmin || hasPermission('pos_new_sale', 'create')}
+            />
           )}
         </div>
 
@@ -2884,6 +3116,21 @@ export const POSView: React.FC<POSViewProps> = ({ onOpenMobileWirelessScanner })
                       <span>{bi('Previous Due:', 'পূর্বের বকেয়া:')}</span>
                       <span className="font-bold font-mono-num">{formatMoney(selectedCustomer.currentDue)}</span>
                     </div>
+                  )}
+                  {selectedCustomer && (
+                    <PosLoyaltyWidget
+                      settings={loyaltySettings}
+                      summary={selectedCustomerLoyalty}
+                      projectedPointsEarned={projectedLoyaltyEarn?.totalPointsEarned || 0}
+                      pointsToRedeem={loyaltyPointsToRedeem}
+                      onPointsToRedeemChange={setLoyaltyPointsToRedeem}
+                      redeemError={loyaltyPointsToRedeem > 0 && loyaltyRedeemValidation && !loyaltyRedeemValidation.ok ? bi(loyaltyRedeemValidation.message || '', loyaltyRedeemValidation.messageBn || '') : null}
+                      couponCode={loyaltyCouponInput}
+                      onCouponCodeChange={setLoyaltyCouponInput}
+                      onApplyCoupon={handleApplyLoyaltyCoupon}
+                      couponFeedback={couponFeedback}
+                      canRedeem={isAdmin || hasPermission('pos_new_sale', 'create')}
+                    />
                   )}
                 </div>
 

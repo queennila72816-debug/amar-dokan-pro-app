@@ -380,7 +380,8 @@ export type LegacyAppModule =
   | 'users'
   | 'billing'
   | 'scanner'
-  | 'wholesale-markets';
+  | 'wholesale-markets'
+  | 'loyalty';
 
 export function mapLegacyModuleToPermissionKeys(module: LegacyAppModule): PermissionModuleKey[] {
   switch (module) {
@@ -424,6 +425,8 @@ export function mapLegacyModuleToPermissionKeys(module: LegacyAppModule): Permis
       return ['application_settings', 'accounts_transactions'];
     case 'wholesale-markets':
       return ['wholesale_market_guide'];
+    case 'loyalty':
+      return ['customer_management', 'pos_new_sale'];
     default:
       return ['dashboard'];
   }

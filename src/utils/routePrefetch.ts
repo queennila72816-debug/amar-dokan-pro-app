@@ -51,6 +51,10 @@ const ROUTE_LOADERS: Record<string, RouteLoader> = {
     import('../components/wholesale-market/WholesaleMarketGuideView').then(m => ({
       default: m.WholesaleMarketGuideView,
     })),
+  loyalty: () =>
+    import('../components/loyalty/LoyaltyProgramView').then(m => ({
+      default: m.LoyaltyProgramView,
+    })),
 };
 
 const ROUTE_TO_MODULE: Record<string, LegacyAppModule> = {
@@ -79,6 +83,7 @@ const ROUTE_TO_MODULE: Record<string, LegacyAppModule> = {
   billing: 'billing',
   'wireless-scanner': 'pos',
   'wholesale-markets': 'wholesale-markets',
+  loyalty: 'loyalty',
 };
 
 const HIGH_PRIORITY_ROUTES = [

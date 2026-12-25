@@ -402,6 +402,10 @@ export interface Sale {
   belowFloorApprovals?: BelowFloorApprovalInput[];
   belowFloorReason?: string;
   approvalToken?: string;
+  loyaltyPointsEarned?: number;
+  loyaltyPointsRedeemed?: number;
+  loyaltyDiscountAmount?: number;
+  loyaltyCouponCode?: string;
 }
 
 export interface SaleReturn {
@@ -1770,3 +1774,4 @@ export interface SyncBannerNotice {
 }
 
 export * from './stockIntelligence';
+export * from './loyalty';

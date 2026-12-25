@@ -31,7 +31,8 @@ export type ProtivaIconModuleId =
   | 'sellers'
   | 'billing'
   | 'platform-console'
-  | 'wholesale-markets';
+  | 'wholesale-markets'
+  | 'loyalty';
 
 export type ProtivaIconSizePreset = 'action' | 'sidebar' | 'header' | 'card' | 'empty';
 
@@ -332,6 +333,15 @@ export const PROTIVA_2D_ICON_META: Record<ProtivaIconModuleId, ProtivaIconMeta> 
     pastelBgDark: 'rgba(8, 145, 178, 0.24)',
     borderLight: '#A5F3FC',
     borderDark: 'rgba(34, 211, 238, 0.38)',
+  },
+  loyalty: {
+    id: 'loyalty',
+    label: 'Customer Loyalty',
+    accentHex: '#0D9488',
+    pastelBgLight: '#CCFBF1',
+    pastelBgDark: 'rgba(13, 148, 136, 0.24)',
+    borderLight: '#99F6E4',
+    borderDark: 'rgba(45, 212, 191, 0.38)',
   },
 };
 
@@ -1102,6 +1112,26 @@ export const Module2DIcon: React.FC<Module2DIconProps> = ({
             <path d="M16 9.5v17M24 12.5v17" stroke="#93C5FD" strokeWidth="1.8" />
             <path d="M20 12.5a4.5 4.5 0 014.5 4.5c0 3.4-4.5 7.5-4.5 7.5s-4.5-4.1-4.5-7.5a4.5 4.5 0 014.5-4.5z" fill={`url(#${gA})`} />
             <circle cx="20" cy="17" r="1.7" fill="#FFFFFF" />
+          </>
+        );
+
+      case 'loyalty':
+        return (
+          <>
+            <defs>
+              <linearGradient id={gBg} x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#CCFBF1" />
+                <stop offset="100%" stopColor="#FEF3C7" />
+              </linearGradient>
+              <linearGradient id={gA} x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#0D9488" />
+                <stop offset="100%" stopColor="#D97706" />
+              </linearGradient>
+            </defs>
+            {showPlate && <rect x="2" y="2" width="36" height="36" rx="11" fill={`url(#${gBg})`} />}
+            <circle cx="20" cy="17" r="7.5" fill={`url(#${gA})`} />
+            <path d="M20 12.2l1.45 2.95 3.25.47-2.35 2.29.55 3.24L20 19.62l-2.9 1.53.55-3.24-2.35-2.29 3.25-.47L20 12.2z" fill="#FFFFFF" />
+            <path d="M15.5 23.5L13 31l7-3 7 3-2.5-7.5" fill="#0F766E" opacity="0.9" />
           </>
         );
     }

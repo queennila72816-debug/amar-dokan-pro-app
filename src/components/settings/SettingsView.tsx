@@ -72,8 +72,9 @@ import {
   Bluetooth,
 } from 'lucide-react';
 import { BluetoothPrinterSettingsSection } from './BluetoothPrinterSettingsSection';
+import { LoyaltySettingsSection } from './LoyaltySettingsSection';
 
-type SettingsSectionTab = 'all' | 'preferences' | 'printers' | 'stores' | 'profile' | 'advanced' | 'voice' | 'sync' | 'about';
+type SettingsSectionTab = 'all' | 'preferences' | 'printers' | 'stores' | 'profile' | 'advanced' | 'loyalty' | 'voice' | 'sync' | 'about';
 
 class VoiceSettingsErrorBoundary extends React.Component<
   { children: React.ReactNode },
@@ -681,6 +682,7 @@ export const SettingsView: React.FC = () => {
   const showStoresSection = activeSection === 'all' || activeSection === 'stores';
   const showProfileSection = activeSection === 'all' || activeSection === 'profile';
   const showAdvancedSection = activeSection === 'all' || activeSection === 'advanced';
+  const showLoyaltySection = activeSection === 'all' || activeSection === 'loyalty';
   const showVoiceSection = activeSection === 'all' || activeSection === 'voice';
   const showSyncSection = activeSection === 'all' || activeSection === 'sync';
   const showAboutSection = activeSection === 'all' || activeSection === 'about';
@@ -729,6 +731,11 @@ export const SettingsView: React.FC = () => {
       id: 'advanced',
       label: 'Advanced Settings',
       icon: <Module2DIcon moduleId="pricing-calculator" size={18} />,
+    },
+    {
+      id: 'loyalty',
+      label: 'Customer Loyalty',
+      icon: <Module2DIcon moduleId="loyalty" size={18} />,
     },
     {
       id: 'voice',
@@ -2517,6 +2524,9 @@ export const SettingsView: React.FC = () => {
 
       {/* MOBILE BLUETOOTH THERMAL & LABEL PRINTER SETTINGS */}
       {showPrintersSection && <BluetoothPrinterSettingsSection />}
+
+      {/* CUSTOMER LOYALTY PROGRAM SETTINGS */}
+      {showLoyaltySection && <LoyaltySettingsSection />}
 
       {/* VOICE ASSISTANT SETTINGS */}
       {showVoiceSection && (

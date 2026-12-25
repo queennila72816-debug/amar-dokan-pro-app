@@ -23,6 +23,7 @@ export const NAV_ITEMS: NavItemConfig[] = [
   { id: 'inventory', label: 'Stock & Inventory', shortLabel: 'Stock', moduleKey: 'stock', group: 'Inventory & Stock' },
   { id: 'purchases', label: 'Purchases', shortLabel: 'Purchase', moduleKey: 'purchases', group: 'Supply & Parties' },
   { id: 'customers', label: 'Customers & Due Ledger', shortLabel: 'Customers', moduleKey: 'customers', group: 'Supply & Parties' },
+  { id: 'loyalty', label: 'Customer Loyalty', shortLabel: 'Loyalty', moduleKey: 'loyalty', group: 'Supply & Parties' },
   { id: 'suppliers', label: 'Suppliers', shortLabel: 'Suppliers', moduleKey: 'suppliers', group: 'Supply & Parties' },
   { id: 'accounts', label: 'Expenses & Accounts', shortLabel: 'Accounts', moduleKey: 'accounts', group: 'Finance & Reports' },
   { id: 'reports', label: 'Reports & Analytics', shortLabel: 'Reports', moduleKey: 'reports', group: 'Finance & Reports' },

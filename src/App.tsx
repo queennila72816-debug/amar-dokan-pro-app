@@ -141,6 +141,7 @@ const TAB_TO_MODULE_MAP: Record<string, LegacyAppModule> = {
   'wmg-history': 'wholesale-markets',
   'wmg-reports': 'wholesale-markets',
   'wmg-settings': 'wholesale-markets',
+  loyalty: 'loyalty',
 };
 
 const RouteModuleFallback: React.FC = () => {
@@ -699,6 +700,9 @@ const MainLayout: React.FC = () => {
 
       case 'billing':
         return renderRouteElement('billing');
+
+      case 'loyalty':
+        return renderRouteElement('loyalty');
 
       case 'wmg-dashboard':
       case 'wmg-markets':

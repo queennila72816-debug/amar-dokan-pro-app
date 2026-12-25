@@ -439,6 +439,28 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
                       <span className="font-mono-num">{formatMoney(sale.due)}</span>
                     </div>
                   )}
+                  {((sale.loyaltyPointsEarned || 0) > 0 || (sale.loyaltyPointsRedeemed || 0) > 0 || sale.loyaltyCouponCode) && (
+                    <div className="pt-1 mt-1 border-t border-dashed border-slate-300 text-[10px] text-teal-800 space-y-0.5">
+                      {(sale.loyaltyPointsEarned || 0) > 0 && (
+                        <div className="flex justify-between">
+                          <span>{bi('Points Earned:', 'অর্জিত পয়েন্ট:')}</span>
+                          <span className="font-mono-num font-bold">+{formatNum(sale.loyaltyPointsEarned || 0)}</span>
+                        </div>
+                      )}
+                      {(sale.loyaltyPointsRedeemed || 0) > 0 && (
+                        <div className="flex justify-between">
+                          <span>{bi('Points Redeemed:', 'ব্যবহৃত পয়েন্ট:')}</span>
+                          <span className="font-mono-num font-bold">-{formatNum(sale.loyaltyPointsRedeemed || 0)}</span>
+                        </div>
+                      )}
+                      {sale.loyaltyCouponCode && (
+                        <div className="flex justify-between">
+                          <span>{bi('Coupon:', 'কুপন:')}</span>
+                          <span className="font-mono font-bold">{sale.loyaltyCouponCode}</span>
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 {/* Barcode & Footer */}
@@ -715,6 +737,28 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
                       <div className="flex justify-between text-rose-700 font-bold">
                         <span>{bi('Due:', 'বাকি:')}</span>
                         <span className="font-mono-num">{formatMoney(sale.due)}</span>
+                      </div>
+                    )}
+                    {((sale.loyaltyPointsEarned || 0) > 0 || (sale.loyaltyPointsRedeemed || 0) > 0 || sale.loyaltyCouponCode) && (
+                      <div className="pt-1 mt-1 border-t border-dashed border-slate-300 text-[10.5px] text-teal-800 space-y-0.5">
+                        {(sale.loyaltyPointsEarned || 0) > 0 && (
+                          <div className="flex justify-between">
+                            <span>{bi('Loyalty Points Earned:', 'অর্জিত লয়্যালটি পয়েন্ট:')}</span>
+                            <span className="font-mono-num font-bold">+{formatNum(sale.loyaltyPointsEarned || 0)}</span>
+                          </div>
+                        )}
+                        {(sale.loyaltyPointsRedeemed || 0) > 0 && (
+                          <div className="flex justify-between">
+                            <span>{bi('Points Redeemed:', 'ব্যবহৃত পয়েন্ট:')}</span>
+                            <span className="font-mono-num font-bold">-{formatNum(sale.loyaltyPointsRedeemed || 0)}</span>
+                          </div>
+                        )}
+                        {sale.loyaltyCouponCode && (
+                          <div className="flex justify-between">
+                            <span>{bi('Applied Coupon:', 'ব্যবহৃত কুপন:')}</span>
+                            <span className="font-mono font-bold">{sale.loyaltyCouponCode}</span>
+                          </div>
+                        )}
                       </div>
                     )}
                   </div>

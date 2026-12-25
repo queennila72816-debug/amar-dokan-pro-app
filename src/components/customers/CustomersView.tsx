@@ -16,6 +16,7 @@ import { compressKycImageFile } from '../../utils/kycImageUtils';
 import { speakVoiceEvent } from '../../utils/voiceAssistant';
 import { Module2DIcon } from '../icons/Protiva2DIcons';
 import { ActionButton } from '../ui';
+import { CustomerLoyaltyProfileSection } from '../loyalty/CustomerLoyaltyProfileSection';
 import {
   Users,
   Plus,
@@ -55,6 +56,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ isAddModalOpen: pr
     settings,
     branches,
     activeBranchId,
+    activeBusinessId,
     hasPermission,
   } = useApp();
   const feedback = useActionFeedback();
@@ -1430,6 +1432,17 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ isAddModalOpen: pr
                 <span className="font-bold text-amber-800 font-mono-num">{formatCurrency(ledgerCustomer.currentDue, lang)}</span>
               </div>
             </div>
+
+            {/* Customer Loyalty Profile & Card */}
+            <CustomerLoyaltyProfileSection
+              businessId={activeBusinessId}
+              customer={ledgerCustomer}
+              sales={sales}
+              activeBranchId={activeBranchId}
+              shopName={biz.shopName}
+              branchName={biz.branchName}
+              shopMobile={biz.mobile}
+            />
 
             {/* Customer Pending Due Dates & Schedules */}
             {(() => {
