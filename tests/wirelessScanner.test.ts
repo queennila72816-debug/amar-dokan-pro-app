@@ -407,7 +407,8 @@ function runTests() {
       'utf8'
     );
     const preAuditNoComments = preAuditSql.replace(/--.*$/gm, '');
-    assert.doesNotMatch(preAuditNoComments, /\b(INSERT|UPDATE|DELETE|CREATE|ALTER|DROP|TRUNCATE|GRANT|REVOKE)\b/i);
+    const preAuditNoStrings = preAuditNoComments.replace(/'(?:''|[^'])*'/g, "''");
+    assert.doesNotMatch(preAuditNoStrings, /\b(INSERT|UPDATE|DELETE|CREATE|ALTER|DROP|TRUNCATE|GRANT|REVOKE)\b/i);
     assert.match(preAuditNoComments, /FROM pg_policies p/i);
 
     // Verify post-deployment verification SQL checks all security invariants
