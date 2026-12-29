@@ -99,6 +99,7 @@ import {
   LoyaltyRewardRedemption,
   LoyaltySettings,
   LoyaltyTransaction,
+  LoyaltyStorageMode,
 } from '../../types/loyalty';
 import { PosLoyaltyWidget } from '../loyalty/PosLoyaltyWidget';
 
@@ -178,7 +179,7 @@ export const POSView: React.FC<POSViewProps> = ({ onOpenMobileWirelessScanner })
   const [loyaltyProfiles, setLoyaltyProfiles] = useState<import('../../types/loyalty').LoyaltyCustomerProfile[]>([]);
   const [loyaltyRewards, setLoyaltyRewards] = useState<LoyaltyReward[]>([]);
   const [loyaltyRedemptions, setLoyaltyRedemptions] = useState<LoyaltyRewardRedemption[]>([]);
-  const [loyaltyStorageMode, setLoyaltyStorageMode] = useState<'supabase' | 'local_pending_migration'>('local_pending_migration');
+  const [loyaltyStorageMode, setLoyaltyStorageMode] = useState<LoyaltyStorageMode>('local_offline');
   const [loyaltyPointsToRedeem, setLoyaltyPointsToRedeem] = useState<number>(0);
   const [loyaltyCouponInput, setLoyaltyCouponInput] = useState<string>('');
   const [appliedCoupon, setAppliedCoupon] = useState<{ reward: LoyaltyReward; discountAmount: number } | null>(null);
@@ -199,11 +200,18 @@ export const POSView: React.FC<POSViewProps> = ({ onOpenMobileWirelessScanner })
         setLoyaltyRedemptions(bundle.redemptions);
         setLoyaltyStorageMode(bundle.storageMode);
       })
-      .catch(() => {});
+      .catch((err: any) => {
+        if (!alive) return;
+        setLoyaltySettings(null);
+        feedback.showWarning(
+          bi('Loyalty data unavailable', 'লয়্যালটি তথ্য পাওয়া যায়নি'),
+          err?.message || bi('Could not load loyalty balances from cloud.', 'ক্লাউড থেকে লয়্যালটি ব্যালেন্স লোড করা যায়নি।')
+        );
+      });
     return () => {
       alive = false;
     };
-  }, [activeBusinessId]);
+  }, [activeBusinessId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     setLoyaltyPointsToRedeem(0);

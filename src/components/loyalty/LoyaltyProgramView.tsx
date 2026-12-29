@@ -11,10 +11,12 @@ import {
 } from '../../utils/loyaltyEngine';
 import {
   LoyaltyCustomerSummary,
+  LoyaltyLocalSyncPreview,
   LoyaltyReward,
   LoyaltyRewardRedemption,
   LoyaltyRewardType,
   LoyaltySettings,
+  LoyaltyStorageMode,
   LoyaltyTransaction,
   VipTierKey,
 } from '../../types/loyalty';
@@ -56,7 +58,7 @@ export const LoyaltyProgramView: React.FC = () => {
 
   const isOwnerOrAdmin = currentUserRole === 'owner' || currentUserRole === 'admin';
   const availableBranches = useMemo(
-    () => (isOwnerOrAdmin ? branches : authorizedBranches.length > 0 ? authorizedBranches : branches),
+    () => (isOwnerOrAdmin ? branches : authorizedBranches),
     [isOwnerOrAdmin, branches, authorizedBranches]
   );
 
@@ -76,8 +78,10 @@ export const LoyaltyProgramView: React.FC = () => {
   const [profiles, setProfiles] = useState<import('../../types/loyalty').LoyaltyCustomerProfile[]>([]);
   const [rewards, setRewards] = useState<LoyaltyReward[]>([]);
   const [redemptions, setRedemptions] = useState<LoyaltyRewardRedemption[]>([]);
-  const [storageMode, setStorageMode] = useState<'supabase' | 'local_pending_migration'>('supabase');
+  const [storageMode, setStorageMode] = useState<LoyaltyStorageMode>('supabase');
   const [isLoading, setIsLoading] = useState(false);
+  const [localPreview, setLocalPreview] = useState<LoyaltyLocalSyncPreview | null>(null);
+  const [isSyncingLocal, setIsSyncingLocal] = useState(false);
 
   const [cardTarget, setCardTarget] = useState<LoyaltyCustomerSummary | null>(null);
 
@@ -104,6 +108,7 @@ export const LoyaltyProgramView: React.FC = () => {
       setRewards(bundle.rewards);
       setRedemptions(bundle.redemptions);
       setStorageMode(bundle.storageMode);
+      setLocalPreview(loyaltyService.inspectLocalLegacyData(activeBusinessId));
     } catch (err: any) {
       feedback.showError(
         bi('Failed to load loyalty data', 'লয়্যালটি তথ্য লোড করা যায়নি'),
@@ -118,13 +123,56 @@ export const LoyaltyProgramView: React.FC = () => {
     void loadData();
   }, [loadData]);
 
+  const handleSyncLocalToCloud = async () => {
+    if (!activeBusinessId || !isOwnerOrAdmin || isSyncingLocal) return;
+    setIsSyncingLocal(true);
+    try {
+      const res = await loyaltyService.syncLocalRecordsToCloud(activeBusinessId, {
+        isOwnerOrAdmin: true,
+        syncSettings: false,
+      });
+      const syncedTotal = res.rewardsSynced + res.transactionsSynced + res.redemptionsSynced;
+      const skippedTotal = res.rewardsSkipped + res.transactionsSkipped + res.redemptionsSkipped;
+      if (res.errors.length > 0) {
+        feedback.showWarning(
+          bi('Partial local sync completed', 'আংশিক স্থানীয় সিঙ্ক সম্পন্ন'),
+          bi(
+            `Synced ${syncedTotal}, skipped ${skippedTotal} duplicates, ${res.errors.length} issue(s). Local records were kept safe.`,
+            `${formatNum(syncedTotal)}টি সিঙ্ক হয়েছে, ${formatNum(skippedTotal)}টি ডুপ্লিকেট বাদ পড়েছে, ${formatNum(res.errors.length)}টি সমস্যা হয়েছে। স্থানীয় তথ্য সুরক্ষিত রয়েছে।`
+          )
+        );
+      } else {
+        feedback.showSuccess(
+          bi('Local records synced to cloud', 'স্থানীয় তথ্য ক্লাউডে সিঙ্ক সম্পন্ন'),
+          bi(
+            `Synced ${syncedTotal} item(s), skipped ${skippedTotal} duplicate(s). Local records were kept safe as backup.`,
+            `${formatNum(syncedTotal)}টি সিঙ্ক হয়েছে, ${formatNum(skippedTotal)}টি ডুপ্লিকেট বাদ পড়েছে। ব্যাকআপ হিসেবে স্থানীয় তথ্য সুরক্ষিত আছে।`
+          )
+        );
+      }
+      await loadData();
+    } catch (err: any) {
+      feedback.showError(
+        bi('Local sync failed', 'স্থানীয় সিঙ্ক ব্যর্থ'),
+        err?.message || bi('Please verify migrations and retry.', 'মাইগ্রেশন যাচাই করে আবার চেষ্টা করুন।')
+      );
+    } finally {
+      setIsSyncingLocal(false);
+    }
+  };
+
   const storageNotice =
-    storageMode === 'local_pending_migration'
+    storageMode === 'cloud_migration_required'
       ? bi(
-          'Pending Supabase migrations (20261225_customer_loyalty_program.sql & 20261226_corrective_customer_loyalty_program.sql). Records are stored locally until applied.',
-          'সুপাবেজ মাইগ্রেশন (20261225_customer_loyalty_program.sql ও 20261226_corrective_customer_loyalty_program.sql) অপেক্ষমান। প্রয়োগ না হওয়া পর্যন্ত তথ্য স্থানীয়ভাবে সংরক্ষিত থাকবে।'
+          'Cloud database setup required: apply 20261225_customer_loyalty_program.sql, 20261226_corrective_customer_loyalty_program.sql, and 20261229_customer_loyalty_production_hardening.sql in order. Cloud writes are paused so no records are silently saved only on this device.',
+          'ক্লাউড ডাটাবেজ সেটআপ প্রয়োজন: ক্রম অনুযায়ী 20261225, 20261226 ও 20261229 মাইগ্রেশন প্রয়োগ করুন। ভুলবশত শুধুমাত্র ডিভাইসে তথ্য সেভ হওয়া বন্ধ রাখতে ক্লাউড সংরক্ষণ সাময়িক স্থগিত রয়েছে।'
         )
-      : null;
+      : storageMode === 'local_offline'
+        ? bi(
+            'Cloud database is not configured. Loyalty records are stored locally on this device.',
+            'ক্লাউড ডাটাবেজ কনফিগার করা নেই। লয়্যালটি তথ্য এই ডিভাইসে স্থানীয়ভাবে সংরক্ষিত রয়েছে।'
+          )
+        : null;
 
   const authorizedBranchIds = useMemo(() => availableBranches.map((b) => b.id), [availableBranches]);
 
@@ -316,6 +364,33 @@ export const LoyaltyProgramView: React.FC = () => {
       {storageNotice && activeTab !== 'settings' && (
         <div className="p-3 rounded-[10px] bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/50 text-xs text-amber-800 dark:text-amber-300">
           {storageNotice}
+        </div>
+      )}
+
+      {isOwnerOrAdmin && storageMode === 'supabase' && localPreview?.hasLocalData && (localPreview.transactionCount > 0 || localPreview.rewardCount > 0 || localPreview.redemptionCount > 0) && (
+        <div className="p-3.5 rounded-[10px] bg-teal-50/70 dark:bg-[#0D1736] border border-teal-200 dark:border-[#243B70] flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div className="text-[#0F172A] dark:text-slate-200 space-y-0.5">
+            <div className="font-bold">
+              {bi('Local backup loyalty records found on this device', 'এই ডিভাইসে পূর্বের স্থানীয় লয়্যালটি তথ্য পাওয়া গেছে')}
+            </div>
+            <div className="text-[#475569] dark:text-slate-300">
+              {bi(
+                `${localPreview.transactionCount} transactions, ${localPreview.rewardCount} rewards, ${localPreview.redemptionCount} redemptions. Sync safely without deleting local backup or creating duplicates.`,
+                `${formatNum(localPreview.transactionCount)}টি লেনদেন, ${formatNum(localPreview.rewardCount)}টি রিওয়ার্ড, ${formatNum(localPreview.redemptionCount)}টি রিডিম। স্থানীয় ব্যাকআপ মুছে না ফেলে বা ডুপ্লিকেট তৈরি না করে নিরাপদে ক্লাউডে সিঙ্ক করুন।`
+              )}
+            </div>
+          </div>
+          <ActionButton
+            variant="primary"
+            size="sm"
+            onClick={() => void handleSyncLocalToCloud()}
+            disabled={isSyncingLocal}
+            icon={<RefreshCw className={`w-3.5 h-3.5 ${isSyncingLocal ? 'animate-spin' : ''}`} />}
+          >
+            {isSyncingLocal
+              ? bi('Syncing...', 'সিঙ্ক হচ্ছে...')
+              : bi('Sync Local Records to Cloud', 'ক্লাউডে সিঙ্ক করুন')}
+          </ActionButton>
         </div>
       )}
 

@@ -2,11 +2,14 @@ import { supabase, isSupabaseConfigured, sanitizeUuid } from '../lib/supabase';
 import {
   LoyaltyAllocationType,
   LoyaltyCustomerProfile,
+  LoyaltyLocalSyncPreview,
+  LoyaltyLocalSyncResult,
   LoyaltyPointAllocation,
   LoyaltyReversalShortfallPolicy,
   LoyaltyReward,
   LoyaltyRewardRedemption,
   LoyaltySettings,
+  LoyaltyStorageMode,
   LoyaltyTransaction,
   LoyaltyTransactionType,
 } from '../types/loyalty';
@@ -25,6 +28,26 @@ const PROFILES_KEY = (bizId: string) => `PROTIVA_LOYALTY_PROFILES_V1_${bizId || 
 const REWARDS_KEY = (bizId: string) => `PROTIVA_LOYALTY_REWARDS_V1_${bizId || 'default'}`;
 const REDEMPTIONS_KEY = (bizId: string) => `PROTIVA_LOYALTY_REDEMPTIONS_V1_${bizId || 'default'}`;
 const CARRY_KEY = (bizId: string) => `PROTIVA_LOYALTY_CARRY_V1_${bizId || 'default'}`;
+const SYNC_REPORT_KEY = (bizId: string) => `PROTIVA_LOYALTY_SYNC_REPORT_V1_${bizId || 'default'}`;
+
+export type LoyaltyCloudErrorCode =
+  | 'MIGRATION_REQUIRED'
+  | 'AUTH_OR_RLS_ERROR'
+  | 'NETWORK_ERROR'
+  | 'RPC_ERROR'
+  | 'VALIDATION_ERROR';
+
+export class LoyaltyCloudError extends Error {
+  public readonly code: LoyaltyCloudErrorCode;
+  public readonly causeError?: unknown;
+
+  constructor(code: LoyaltyCloudErrorCode, message: string, causeError?: unknown) {
+    super(message);
+    this.name = 'LoyaltyCloudError';
+    this.code = code;
+    this.causeError = causeError;
+  }
+}
 
 // In-process mutex to guarantee atomic sequential execution against concurrent redemptions & expiry
 const lockQueue = new Map<string, Promise<unknown>>();
@@ -61,6 +84,36 @@ function isMissingSchemaError(err: unknown): boolean {
   );
 }
 
+function toCloudError(err: unknown, context: string): LoyaltyCloudError {
+  if (err instanceof LoyaltyCloudError) return err;
+  const code = String((err as { code?: string })?.code || '');
+  const msg = String((err as { message?: string })?.message || err || 'Unknown cloud error');
+  const lower = msg.toLowerCase();
+
+  if (isMissingSchemaError(err)) {
+    return new LoyaltyCloudError(
+      'MIGRATION_REQUIRED',
+      `${context}: Required Customer Loyalty database migrations are not yet applied in Supabase (20261225, 20261226, 20261229). Changes were NOT saved locally.`,
+      err
+    );
+  }
+  if (code === '42501' || code === '401' || code === '403' || lower.includes('unauthorized') || lower.includes('permission denied') || lower.includes('row-level security')) {
+    return new LoyaltyCloudError(
+      'AUTH_OR_RLS_ERROR',
+      `${context}: Permission denied by cloud security policy (${msg}).`,
+      err
+    );
+  }
+  if (lower.includes('failed to fetch') || lower.includes('network') || lower.includes('timeout')) {
+    return new LoyaltyCloudError(
+      'NETWORK_ERROR',
+      `${context}: Network connection unavailable. Changes were NOT saved locally so your cloud ledger stays accurate.`,
+      err
+    );
+  }
+  return new LoyaltyCloudError('RPC_ERROR', `${context}: ${msg}`, err);
+}
+
 function readLocal<T>(key: string, fallback: T): T {
   try {
     if (typeof localStorage === 'undefined') return fallback;
@@ -68,6 +121,15 @@ function readLocal<T>(key: string, fallback: T): T {
     return raw ? (JSON.parse(raw) as T) : fallback;
   } catch {
     return fallback;
+  }
+}
+
+function hasLocalKey(key: string): boolean {
+  try {
+    if (typeof localStorage === 'undefined') return false;
+    return localStorage.getItem(key) !== null;
+  } catch {
+    return false;
   }
 }
 
@@ -97,7 +159,8 @@ function assertRefKeyConsistency(
     existing.scopeKey !== expectedScopeKey ||
     existing.transactionType !== expectedType
   ) {
-    throw new Error(
+    throw new LoyaltyCloudError(
+      'VALIDATION_ERROR',
       `referenceKey "${existing.referenceKey}" conflicts with an existing ${existing.transactionType} transaction for another customer or scope.`
     );
   }
@@ -163,9 +226,8 @@ function compareBatchFifo(a: LoyaltyTransaction, b: LoyaltyTransaction): number 
 }
 
 /**
- * Append-only expiry sweep in local fallback mode:
- * - Never mutates source earn/bonus rows in loyalty_transactions.
- * - Appends 'expiry' ledger entries + allocation rows consuming remaining unconsumed points.
+ * Append-only expiry sweep used ONLY in offline/unconfigured local mode (and unit tests).
+ * Never mutates source earn/bonus rows in loyalty_transactions.
  */
 function runLocalExpirySweepInternal(
   businessId: string,
@@ -381,14 +443,14 @@ export interface LoyaltyBundleResult {
   profiles: LoyaltyCustomerProfile[];
   rewards: LoyaltyReward[];
   redemptions: LoyaltyRewardRedemption[];
-  storageMode: 'supabase' | 'local_pending_migration';
+  storageMode: LoyaltyStorageMode;
 }
 
 export const loyaltyService = {
   async loadBundle(businessId: string): Promise<LoyaltyBundleResult> {
     const localSettings = readLocal<LoyaltySettings>(SETTINGS_KEY(businessId), {
       ...createDefaultLoyaltySettings(businessId),
-      storageMode: 'local_pending_migration',
+      storageMode: 'local_offline',
     });
     const localTx = readLocal<LoyaltyTransaction[]>(TX_KEY(businessId), []);
     const localAlloc = readLocal<LoyaltyPointAllocation[]>(ALLOC_KEY(businessId), []);
@@ -398,13 +460,13 @@ export const loyaltyService = {
 
     if (!isSupabaseConfigured || !businessId) {
       return {
-        settings: localSettings,
+        settings: { ...localSettings, storageMode: 'local_offline' },
         transactions: localTx,
         allocations: localAlloc,
         profiles: localProfiles,
         rewards: localRewards,
         redemptions: localRedemptions,
-        storageMode: 'local_pending_migration',
+        storageMode: 'local_offline',
       };
     }
 
@@ -436,50 +498,57 @@ export const loyaltyService = {
         .eq('business_id', businessId),
     ]);
 
-    if (
-      (settingsRes.error && isMissingSchemaError(settingsRes.error)) ||
-      (txRes.error && isMissingSchemaError(txRes.error))
-    ) {
+    const anyMissingSchema = [
+      settingsRes.error,
+      txRes.error,
+      rewardsRes.error,
+      redemptionsRes.error,
+      allocRes.error,
+      profilesRes.error,
+    ].some((e) => e && isMissingSchemaError(e));
+
+    if (anyMissingSchema) {
+      // Surface cloud_migration_required explicitly while keeping legacy local records read-only intact.
       return {
-        settings: localSettings,
+        settings: { ...localSettings, storageMode: 'cloud_migration_required' },
         transactions: localTx,
         allocations: localAlloc,
         profiles: localProfiles,
         rewards: localRewards,
         redemptions: localRedemptions,
-        storageMode: 'local_pending_migration',
+        storageMode: 'cloud_migration_required',
       };
     }
 
-    // Never mask real auth, permission, or network errors with local fallback balances.
-    if (settingsRes.error) throw settingsRes.error;
-    if (txRes.error) throw txRes.error;
-    if (rewardsRes.error && !isMissingSchemaError(rewardsRes.error)) throw rewardsRes.error;
-    if (redemptionsRes.error && !isMissingSchemaError(redemptionsRes.error)) throw redemptionsRes.error;
-    if (allocRes.error && !isMissingSchemaError(allocRes.error)) throw allocRes.error;
-    if (profilesRes.error && !isMissingSchemaError(profilesRes.error)) throw profilesRes.error;
+    // Never mask auth, permission, or network errors with local fallback balances.
+    if (settingsRes.error) throw toCloudError(settingsRes.error, 'Load loyalty settings');
+    if (txRes.error) throw toCloudError(txRes.error, 'Load loyalty transactions');
+    if (rewardsRes.error) throw toCloudError(rewardsRes.error, 'Load loyalty rewards');
+    if (redemptionsRes.error) throw toCloudError(redemptionsRes.error, 'Load loyalty redemptions');
+    if (allocRes.error) throw toCloudError(allocRes.error, 'Load loyalty allocations');
+    if (profilesRes.error) throw toCloudError(profilesRes.error, 'Load loyalty profiles');
 
     return {
-      settings: settingsRes.data ? mapSettingsRow(settingsRes.data) : localSettings,
+      settings: settingsRes.data
+        ? mapSettingsRow(settingsRes.data)
+        : { ...createDefaultLoyaltySettings(businessId), storageMode: 'supabase' },
       transactions: (txRes.data || []).map(mapTxRow),
-      allocations: allocRes.error ? [] : (allocRes.data || []).map(mapAllocationRow),
-      profiles: profilesRes.error ? [] : (profilesRes.data || []).map(mapProfileRow),
-      rewards: rewardsRes.error ? [] : (rewardsRes.data || []).map(mapRewardRow),
-      redemptions: redemptionsRes.error
-        ? []
-        : (redemptionsRes.data || []).map((r: any) => ({
-            id: r.id,
-            businessId: r.business_id,
-            rewardId: r.reward_id,
-            customerId: r.customer_id || null,
-            branchId: r.branch_id || null,
-            saleId: r.sale_id || null,
-            couponCode: r.coupon_code || null,
-            discountAmount: Number(r.discount_amount || 0),
-            pointsSpent: Number(r.points_spent || 0),
-            referenceKey: r.reference_key,
-            createdAt: r.created_at,
-          })),
+      allocations: (allocRes.data || []).map(mapAllocationRow),
+      profiles: (profilesRes.data || []).map(mapProfileRow),
+      rewards: (rewardsRes.data || []).map(mapRewardRow),
+      redemptions: (redemptionsRes.data || []).map((r: any) => ({
+        id: r.id,
+        businessId: r.business_id,
+        rewardId: r.reward_id,
+        customerId: r.customer_id || null,
+        branchId: r.branch_id || null,
+        saleId: r.sale_id || null,
+        couponCode: r.coupon_code || null,
+        discountAmount: Number(r.discount_amount || 0),
+        pointsSpent: Number(r.points_spent || 0),
+        referenceKey: r.reference_key,
+        createdAt: r.created_at,
+      })),
       storageMode: 'supabase',
     };
   },
@@ -488,24 +557,27 @@ export const loyaltyService = {
     businessId: string,
     settings: LoyaltySettings,
     isAuthorizedOwnerOrAdmin: boolean
-  ): Promise<{ data: LoyaltySettings; storageMode: 'supabase' | 'local_pending_migration' }> {
+  ): Promise<{ data: LoyaltySettings; storageMode: LoyaltyStorageMode }> {
     if (!isAuthorizedOwnerOrAdmin) {
-      throw new Error('Only authorized Owners or Super Admins can modify loyalty settings.');
+      throw new LoyaltyCloudError(
+        'AUTH_OR_RLS_ERROR',
+        'Only authorized Owners or Super Admins can modify loyalty settings.'
+      );
     }
     if (settings.earnSpendUnit <= 0 || settings.earnPointsPerUnit <= 0) {
-      throw new Error('Earning spend unit and points per unit must be greater than zero.');
+      throw new LoyaltyCloudError('VALIDATION_ERROR', 'Earning spend unit and points per unit must be greater than zero.');
     }
     if (settings.expiryMonths < 1 || settings.expiryMonths > 120) {
-      throw new Error('Point expiry must be between 1 and 120 months.');
+      throw new LoyaltyCloudError('VALIDATION_ERROR', 'Point expiry must be between 1 and 120 months.');
     }
     if (settings.pointRedemptionValue <= 0) {
-      throw new Error('Point redemption value must be greater than zero.');
+      throw new LoyaltyCloudError('VALIDATION_ERROR', 'Point redemption value must be greater than zero.');
     }
     if (settings.minRedemptionPoints < 0) {
-      throw new Error('Minimum redemption points cannot be negative.');
+      throw new LoyaltyCloudError('VALIDATION_ERROR', 'Minimum redemption points cannot be negative.');
     }
     if (settings.maxRedemptionPercentPerInvoice < 0 || settings.maxRedemptionPercentPerInvoice > 100) {
-      throw new Error('Max redemption percentage must be between 0 and 100.');
+      throw new LoyaltyCloudError('VALIDATION_ERROR', 'Max redemption percentage must be between 0 and 100.');
     }
 
     const updated: LoyaltySettings = {
@@ -517,9 +589,9 @@ export const loyaltyService = {
     };
 
     if (!isSupabaseConfigured || !businessId) {
-      const localCopy = { ...updated, storageMode: 'local_pending_migration' as const };
+      const localCopy = { ...updated, storageMode: 'local_offline' as const };
       writeLocal(SETTINGS_KEY(businessId), localCopy);
-      return { data: localCopy, storageMode: 'local_pending_migration' };
+      return { data: localCopy, storageMode: 'local_offline' };
     }
 
     const { data, error } = await supabase
@@ -552,12 +624,8 @@ export const loyaltyService = {
       .single();
 
     if (error) {
-      if (isMissingSchemaError(error)) {
-        const localCopy = { ...updated, storageMode: 'local_pending_migration' as const };
-        writeLocal(SETTINGS_KEY(businessId), localCopy);
-        return { data: localCopy, storageMode: 'local_pending_migration' };
-      }
-      throw error;
+      // NEVER silently fall back to localStorage in cloud mode.
+      throw toCloudError(error, 'Save loyalty settings');
     }
 
     return { data: mapSettingsRow(data), storageMode: 'supabase' };
@@ -596,24 +664,23 @@ export const loyaltyService = {
           p_reason: params.reason || 'Eligible purchase points',
         });
 
-        if (!error && data) {
-          return mapTxRow(data);
+        if (error || !data) {
+          // NEVER silently write production loyalty earn records locally when cloud fails.
+          throw toCloudError(error || new Error('Empty response from loyalty_earn_points'), 'Earn loyalty points');
         }
-        if (error && !isMissingSchemaError(error)) {
-          throw error;
-        }
+        return mapTxRow(data);
       }
 
-      // Append-only idempotent local fallback (pre-migration mode or unit tests)
+      // Local-offline mode ONLY (when Supabase is not configured / unit tests)
       const swept = runLocalExpirySweepInternal(params.businessId, params.customerId, scopeKey, now);
       const list = swept.txList;
+      const allocList = swept.allocList;
       const existingByRef = list.find((t) => t.referenceKey === params.referenceKey);
       if (existingByRef) {
         assertRefKeyConsistency(existingByRef, params.customerId, scopeKey, 'earn');
         return existingByRef;
       }
 
-      // Enforce duplicate (saleId, paymentId) idempotency even if caller sends a different referenceKey
       if (params.saleId && params.paymentId) {
         const existingByPayment = list.find(
           (t) =>
@@ -631,6 +698,7 @@ export const loyaltyService = {
       const profile = swept.profile;
       const debtOffset = Math.min(profile.pointDebt, grossPts);
       const netPts = grossPts - debtOffset;
+      const newBalance = Math.max(0, profile.currentBalance + netPts);
 
       const tx: LoyaltyTransaction = {
         id: nextLocalId('ltx-earn'),
@@ -641,7 +709,7 @@ export const loyaltyService = {
         saleId: params.saleId || null,
         paymentId: params.paymentId || null,
         transactionType: 'earn',
-        points: netPts,
+        points: grossPts,
         remainingPoints: netPts,
         eligibleAmount: params.eligibleAmount,
         ruleSnapshot: {
@@ -653,7 +721,7 @@ export const loyaltyService = {
           pointRedemptionValue: params.settings.pointRedemptionValue,
           debtOffsetPoints: debtOffset > 0 ? debtOffset : undefined,
         },
-        balanceAfter: Math.max(0, profile.currentBalance + netPts),
+        balanceAfter: newBalance,
         expiryDate: addMonthsIso(now, params.settings.expiryMonths),
         isExpired: false,
         referenceKey: params.referenceKey,
@@ -661,12 +729,31 @@ export const loyaltyService = {
         createdAt: now.toISOString(),
       };
 
+      const nextAllocs = allocList.slice();
+      if (debtOffset > 0) {
+        // Mirror SQL migration 20261229: record adjustment_debit allocation so offset points
+        // cannot be double-spent when computing batch availability from allocations.
+        nextAllocs.push({
+          id: nextLocalId('lal-debt'),
+          businessId: params.businessId,
+          customerId: params.customerId,
+          branchId: params.branchId || null,
+          scopeKey,
+          sourceTxId: tx.id,
+          consumerTxId: tx.id,
+          allocationType: 'adjustment_debit',
+          pointsConsumed: debtOffset,
+          createdAt: now.toISOString(),
+        });
+      }
+
       profile.pointDebt = Math.max(0, profile.pointDebt - debtOffset);
-      profile.currentBalance = Math.max(0, profile.currentBalance + netPts);
+      profile.currentBalance = newBalance;
       profile.lifetimeEarned += grossPts;
       profile.pendingSpendCarry = Math.max(0, Number(params.carryAfter ?? 0));
 
       writeLocal(TX_KEY(params.businessId), [tx, ...list]);
+      writeLocal(ALLOC_KEY(params.businessId), nextAllocs);
       saveLocalProfile(profile);
       const carries = readLocal<Record<string, number>>(CARRY_KEY(params.businessId), {});
       carries[`${params.customerId}::${scopeKey}`] = profile.pendingSpendCarry;
@@ -689,8 +776,8 @@ export const loyaltyService = {
           p_customer_id: customerId,
           p_scope_key: scopeKey,
         });
-        if (!error) return Number(data || 0);
-        if (!isMissingSchemaError(error)) throw error;
+        if (error) throw toCloudError(error, 'Expire due loyalty points');
+        return Number(data || 0);
       }
 
       const swept = runLocalExpirySweepInternal(businessId, customerId, scopeKey, now || new Date());
@@ -717,7 +804,7 @@ export const loyaltyService = {
       const now = params.now || new Date();
 
       if (pts <= 0) {
-        throw new Error('Redemption points must be greater than zero.');
+        throw new LoyaltyCloudError('VALIDATION_ERROR', 'Redemption points must be greater than zero.');
       }
 
       if (isSupabaseConfigured && params.businessId) {
@@ -732,15 +819,13 @@ export const loyaltyService = {
           p_invoice_total: params.invoiceTotal ?? null,
         });
 
-        if (!error && data) {
-          return mapTxRow(data);
+        if (error || !data) {
+          throw toCloudError(error || new Error('Empty response from loyalty_redeem_points'), 'Redeem loyalty points');
         }
-        if (error && !isMissingSchemaError(error)) {
-          throw error;
-        }
+        return mapTxRow(data);
       }
 
-      // Atomic append-only local fallback: sweep expiry first, validate limits, allocate FIFO without mutating earn rows.
+      // Local-offline mode ONLY
       const swept = runLocalExpirySweepInternal(params.businessId, params.customerId, scopeKey, now);
       const list = swept.txList;
       const allocList = swept.allocList;
@@ -772,7 +857,6 @@ export const loyaltyService = {
 
       const available = activeBatches.reduce((s, b) => s + b.available, 0);
 
-      // Server-equivalent validation (enabled, min/max pts, max %, balance, invoice payable)
       const invoiceTotal = params.invoiceTotal ?? Number.MAX_SAFE_INTEGER;
       const check = validatePointsRedemption({
         settings: params.settings,
@@ -781,12 +865,12 @@ export const loyaltyService = {
         invoiceTotal,
       });
       if (!check.ok) {
-        throw new Error(check.message || 'Redemption rejected by loyalty policy.');
+        throw new LoyaltyCloudError('VALIDATION_ERROR', check.message || 'Redemption rejected by loyalty policy.');
       }
 
       const discountAmount = Math.round(pts * params.settings.pointRedemptionValue * 100) / 100;
       if (params.invoiceTotal != null && discountAmount > params.invoiceTotal + 0.01) {
-        throw new Error('Redemption discount cannot exceed invoice payable amount.');
+        throw new LoyaltyCloudError('VALIDATION_ERROR', 'Redemption discount cannot exceed invoice payable amount.');
       }
 
       const tx: LoyaltyTransaction = {
@@ -836,13 +920,12 @@ export const loyaltyService = {
       }
 
       if (allocatedTotal !== pts) {
-        throw new Error('Atomic FIFO allocation mismatch. Redemption aborted.');
+        throw new LoyaltyCloudError('VALIDATION_ERROR', 'Atomic FIFO allocation mismatch. Redemption aborted.');
       }
 
       profile.currentBalance = Math.max(0, available - pts);
       profile.lifetimeRedeemed += pts;
 
-      // Append new rows ONLY — never mutate historical earn transactions.
       writeLocal(TX_KEY(params.businessId), [tx, ...list]);
       writeLocal(ALLOC_KEY(params.businessId), [...allocList, ...newAllocs]);
       saveLocalProfile(profile);
@@ -882,11 +965,13 @@ export const loyaltyService = {
           p_reason: params.reason || 'Sale return / void reversal',
         });
 
-        if (!error && data) return mapTxRow(data);
-        if (error && !isMissingSchemaError(error)) throw error;
+        if (error || !data) {
+          throw toCloudError(error || new Error('Empty response from loyalty_reverse_points'), 'Reverse loyalty points');
+        }
+        return mapTxRow(data);
       }
 
-      // Append-only local fallback enforcing duplicate return/void guard, earned cap, and shortfall policy
+      // Local-offline mode ONLY
       const swept = runLocalExpirySweepInternal(params.businessId, params.customerId, scopeKey, now);
       const list = swept.txList;
       const allocList = swept.allocList;
@@ -903,7 +988,7 @@ export const loyaltyService = {
           (t) =>
             t.businessId === params.businessId &&
             t.returnId === params.returnId &&
-            t.transactionType === 'return_reversal'
+            (t.transactionType === 'return_reversal' || t.transactionType === 'void_reversal')
         );
         if (existingReturn) return existingReturn;
       }
@@ -917,7 +1002,6 @@ export const loyaltyService = {
         if (existingVoid) return existingVoid;
       }
 
-      // Derive maximum reversible points from ledger when saleId is provided
       let maxReversible = requestedRev;
       if (params.saleId) {
         const saleEarned = list
@@ -957,7 +1041,6 @@ export const loyaltyService = {
           available: Math.max(0, Math.floor(batch.points - (consumed.get(batch.id) || 0))),
         }))
         .filter((e) => e.available > 0)
-        // Prefer reversing directly from the originating sale's earn batches first, then FIFO
         .sort((a, b) => {
           const aMatch = params.saleId && a.batch.saleId === params.saleId ? 0 : 1;
           const bMatch = params.saleId && b.batch.saleId === params.saleId ? 0 : 1;
@@ -1010,7 +1093,7 @@ export const loyaltyService = {
           scopeKey,
           sourceTxId: entry.batch.id,
           consumerTxId: tx.id,
-          allocationType: 'reversal',
+          allocationType: params.txType,
           pointsConsumed: take,
           createdAt: now.toISOString(),
         });
@@ -1072,20 +1155,8 @@ export const loyaltyService = {
       .select('*')
       .single();
 
-    if (error) {
-      if (isMissingSchemaError(error)) {
-        const rec: LoyaltyReward = {
-          ...reward,
-          id: nextLocalId('rew-local'),
-          businessId,
-          usageCount: 0,
-          createdAt: new Date().toISOString(),
-        };
-        const existing = readLocal<LoyaltyReward[]>(REWARDS_KEY(businessId), []);
-        writeLocal(REWARDS_KEY(businessId), [rec, ...existing]);
-        return rec;
-      }
-      throw error;
+    if (error || !data) {
+      throw toCloudError(error || new Error('Empty response creating reward'), 'Create loyalty reward');
     }
 
     return mapRewardRow(data);
@@ -1103,26 +1174,30 @@ export const loyaltyService = {
     settings?: LoyaltySettings;
     now?: Date;
   }): Promise<{ discountAmount: number; pointsSpent: number }> {
-    if (isSupabaseConfigured && params.businessId && !params.rewardId.startsWith('rew-local-')) {
+    if (isSupabaseConfigured && params.businessId) {
+      if (params.rewardId.startsWith('rew-local-')) {
+        throw new LoyaltyCloudError(
+          'VALIDATION_ERROR',
+          'This reward exists only in local storage. Sync local loyalty records to cloud before redeeming it.'
+        );
+      }
+      // Exact 7-parameter signature matching supabase/migrations/20261226 & 20261229.
       const { data, error } = await supabase.rpc('loyalty_redeem_reward', {
         p_business_id: params.businessId,
         p_reward_id: params.rewardId,
         p_customer_id: sanitizeUuid(params.customerId || undefined),
         p_branch_id: sanitizeUuid(params.branchId || undefined),
         p_sale_id: sanitizeUuid(params.saleId || undefined),
-        p_invoice_total: params.invoiceTotal,
-        p_coupon_code: params.couponCode || null,
+        p_purchase_total: params.invoiceTotal,
         p_reference_key: params.referenceKey,
       });
-      if (!error && data) {
-        return {
-          discountAmount: Number(data.discount_amount || 0),
-          pointsSpent: Number(data.points_spent || 0),
-        };
+      if (error || !data) {
+        throw toCloudError(error || new Error('Empty response from loyalty_redeem_reward'), 'Redeem loyalty reward');
       }
-      if (error && !isMissingSchemaError(error)) {
-        throw error;
-      }
+      return {
+        discountAmount: Number(data.discount_amount || 0),
+        pointsSpent: Number(data.points_spent || 0),
+      };
     }
 
     const lockKey = `${params.businessId}::${params.customerId || 'walkin'}`;
@@ -1136,7 +1211,7 @@ export const loyaltyService = {
 
       const reward = rewards.find((r) => r.id === params.rewardId && r.businessId === params.businessId);
       if (!reward) {
-        throw new Error('Reward does not exist in this business.');
+        throw new LoyaltyCloudError('VALIDATION_ERROR', 'Reward does not exist in this business.');
       }
 
       const settings = params.settings || createDefaultLoyaltySettings(params.businessId);
@@ -1160,11 +1235,10 @@ export const loyaltyService = {
         now,
       });
       if (!check.valid) {
-        throw new Error(check.message || 'Reward redemption rejected.');
+        throw new LoyaltyCloudError('VALIDATION_ERROR', check.message || 'Reward redemption rejected.');
       }
 
       if (reward.pointsCost > 0 && params.customerId) {
-        // Deduct points atomically via FIFO allocations (bypassing min-pts limit for fixed-cost rewards)
         const txList = readLocal<LoyaltyTransaction[]>(TX_KEY(params.businessId), []);
         const allocList = readLocal<LoyaltyPointAllocation[]>(ALLOC_KEY(params.businessId), []);
         const profile = getOrCreateLocalProfile(params.businessId, params.customerId, scopeKey);
@@ -1188,7 +1262,7 @@ export const loyaltyService = {
 
         const totalAvail = activeBatches.reduce((s, e) => s + e.available, 0);
         if (totalAvail < reward.pointsCost) {
-          throw new Error('Insufficient non-expired loyalty points for this reward.');
+          throw new LoyaltyCloudError('VALIDATION_ERROR', 'Insufficient non-expired loyalty points for this reward.');
         }
 
         const redTx: LoyaltyTransaction = {
@@ -1269,8 +1343,7 @@ export const loyaltyService = {
       p_business_id: businessId,
     });
     if (error) {
-      if (isMissingSchemaError(error)) return 0;
-      throw error;
+      throw toCloudError(error, 'Run loyalty expiry sweep');
     }
     return Number(data || 0);
   },
@@ -1281,5 +1354,259 @@ export const loyaltyService = {
     const carries = readLocal<Record<string, number>>(CARRY_KEY(businessId), {});
     return Number(carries[`${customerId}::${scopeKey}`] || 0);
   },
-};
 
+  /**
+   * Read-only inspection of any locally saved loyalty records for safe migration to cloud.
+   * Never deletes or modifies local records.
+   */
+  inspectLocalLegacyData(businessId: string): LoyaltyLocalSyncPreview {
+    const hasSettings = hasLocalKey(SETTINGS_KEY(businessId));
+    const txList = readLocal<LoyaltyTransaction[]>(TX_KEY(businessId), []);
+    const rewards = readLocal<LoyaltyReward[]>(REWARDS_KEY(businessId), []);
+    const redemptions = readLocal<LoyaltyRewardRedemption[]>(REDEMPTIONS_KEY(businessId), []);
+    const lastReport = readLocal<LoyaltyLocalSyncResult | null>(SYNC_REPORT_KEY(businessId), null);
+
+    const earnCount = txList.filter((t) => t.transactionType === 'earn' || t.transactionType === 'bonus').length;
+    const redeemCount = txList.filter((t) => t.transactionType === 'redeem').length;
+    const reversalCount = txList.filter(
+      (t) => t.transactionType === 'return_reversal' || t.transactionType === 'void_reversal'
+    ).length;
+
+    return {
+      businessId,
+      hasLocalData: hasSettings || txList.length > 0 || rewards.length > 0 || redemptions.length > 0,
+      hasSettings,
+      transactionCount: txList.length,
+      earnCount,
+      redeemCount,
+      reversalCount,
+      rewardCount: rewards.length,
+      redemptionCount: redemptions.length,
+      lastSyncAt: lastReport?.syncedAt,
+      lastSyncedCount: lastReport
+        ? lastReport.rewardsSynced + lastReport.transactionsSynced + lastReport.redemptionsSynced
+        : undefined,
+    };
+  },
+
+  /**
+   * Safe, duplicate-resistant Local-to-Cloud sync.
+   * Preserves ALL localStorage records untouched and replays operations in chronological
+   * order using idempotent reference keys so re-running never duplicates points or rewards.
+   */
+  async syncLocalRecordsToCloud(
+    businessId: string,
+    options: { isOwnerOrAdmin: boolean; syncSettings?: boolean }
+  ): Promise<LoyaltyLocalSyncResult> {
+    if (!options.isOwnerOrAdmin) {
+      throw new LoyaltyCloudError(
+        'AUTH_OR_RLS_ERROR',
+        'Only authorized Owners or Super Admins can sync local loyalty records to cloud.'
+      );
+    }
+    if (!isSupabaseConfigured || !businessId) {
+      throw new LoyaltyCloudError(
+        'NETWORK_ERROR',
+        'Cloud database is not configured. Local records remain safely preserved on this device.'
+      );
+    }
+
+    const bundle = await this.loadBundle(businessId);
+    if (bundle.storageMode !== 'supabase') {
+      throw new LoyaltyCloudError(
+        'MIGRATION_REQUIRED',
+        'Apply the Loyalty Program Supabase migrations (20261225, 20261226, 20261229) before syncing local records.'
+      );
+    }
+
+    const result: LoyaltyLocalSyncResult = {
+      syncedAt: new Date().toISOString(),
+      settingsSynced: false,
+      rewardsSynced: 0,
+      rewardsSkipped: 0,
+      transactionsSynced: 0,
+      transactionsSkipped: 0,
+      redemptionsSynced: 0,
+      redemptionsSkipped: 0,
+      errors: [],
+      preservedLocalRecords: true,
+    };
+
+    // 1. Optional settings sync
+    if (options.syncSettings && hasLocalKey(SETTINGS_KEY(businessId))) {
+      try {
+        const localSettings = readLocal<LoyaltySettings | null>(SETTINGS_KEY(businessId), null);
+        if (localSettings) {
+          await this.saveSettings(businessId, localSettings, true);
+          result.settingsSynced = true;
+        }
+      } catch (err: any) {
+        result.errors.push(`Settings sync failed: ${err?.message || String(err)}`);
+      }
+    }
+
+    // 2. Rewards sync (dedupe by normalized title + couponCode)
+    const cloudRewardByKey = new Map<string, LoyaltyReward>();
+    for (const r of bundle.rewards) {
+      const k = `${r.title.trim().toLowerCase()}::${(r.couponCode || '').trim().toUpperCase()}`;
+      cloudRewardByKey.set(k, r);
+    }
+    const localToCloudRewardId = new Map<string, string>();
+    const localRewards = readLocal<LoyaltyReward[]>(REWARDS_KEY(businessId), []);
+    for (const rw of localRewards) {
+      const k = `${rw.title.trim().toLowerCase()}::${(rw.couponCode || '').trim().toUpperCase()}`;
+      const existingCloud = cloudRewardByKey.get(k);
+      if (existingCloud) {
+        localToCloudRewardId.set(rw.id, existingCloud.id);
+        result.rewardsSkipped += 1;
+        continue;
+      }
+      try {
+        const created = await this.createReward(businessId, {
+          branchId: rw.branchId || null,
+          title: rw.title,
+          titleBn: rw.titleBn,
+          description: rw.description,
+          rewardType: rw.rewardType,
+          couponCode: rw.couponCode || null,
+          pointsCost: rw.pointsCost,
+          discountValue: rw.discountValue,
+          maxDiscountAmount: rw.maxDiscountAmount ?? null,
+          freeProductId: rw.freeProductId || null,
+          freeProductName: rw.freeProductName || null,
+          minPurchaseAmount: rw.minPurchaseAmount,
+          usageLimit: rw.usageLimit ?? null,
+          perCustomerLimit: rw.perCustomerLimit ?? 1,
+          validFrom: rw.validFrom || null,
+          validUntil: rw.validUntil || null,
+          isActive: rw.isActive,
+        });
+        cloudRewardByKey.set(k, created);
+        localToCloudRewardId.set(rw.id, created.id);
+        result.rewardsSynced += 1;
+      } catch (err: any) {
+        result.errors.push(`Reward "${rw.title}": ${err?.message || String(err)}`);
+      }
+    }
+
+    // 3. Transactions sync in chronological order with strict duplicate prevention
+    const cloudRefSet = new Set(bundle.transactions.map((t) => t.referenceKey));
+    const localTx = readLocal<LoyaltyTransaction[]>(TX_KEY(businessId), [])
+      .slice()
+      .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
+
+    const activeSettings = bundle.settings;
+    const typeRank = (t: LoyaltyTransactionType) =>
+      t === 'earn' || t === 'bonus' ? 0 : t === 'redeem' ? 1 : 2;
+
+    localTx.sort((a, b) => {
+      const rDiff = typeRank(a.transactionType) - typeRank(b.transactionType);
+      if (rDiff !== 0) return rDiff;
+      return new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
+    });
+
+    for (const tx of localTx) {
+      if (!tx.referenceKey || cloudRefSet.has(tx.referenceKey)) {
+        result.transactionsSkipped += 1;
+        continue;
+      }
+      try {
+        if (tx.transactionType === 'earn' || tx.transactionType === 'bonus') {
+          await this.earnPoints({
+            businessId,
+            customerId: tx.customerId,
+            branchId: tx.branchId || null,
+            saleId: tx.saleId || null,
+            paymentId: tx.paymentId || null,
+            eligibleAmount: tx.eligibleAmount,
+            pointsToAward: Math.max(0, tx.points),
+            referenceKey: tx.referenceKey,
+            settings: activeSettings,
+            reason: tx.reason || 'Migrated from local storage',
+          });
+          cloudRefSet.add(tx.referenceKey);
+          result.transactionsSynced += 1;
+        } else if (tx.transactionType === 'redeem') {
+          // Skip reward-points mirror rows because redemption sync replays them atomically
+          if (tx.rewardId) {
+            result.transactionsSkipped += 1;
+            continue;
+          }
+          await this.redeemPoints({
+            businessId,
+            customerId: tx.customerId,
+            branchId: tx.branchId || null,
+            saleId: tx.saleId || null,
+            points: Math.abs(tx.points),
+            invoiceTotal: tx.ruleSnapshot?.invoiceTotal,
+            referenceKey: tx.referenceKey,
+            settings: activeSettings,
+            reason: tx.reason || 'Migrated redemption from local storage',
+          });
+          cloudRefSet.add(tx.referenceKey);
+          result.transactionsSynced += 1;
+        } else if (
+          tx.transactionType === 'return_reversal' ||
+          tx.transactionType === 'void_reversal'
+        ) {
+          if (!tx.saleId) {
+            result.transactionsSkipped += 1;
+            continue;
+          }
+          await this.reversePoints({
+            businessId,
+            customerId: tx.customerId,
+            branchId: tx.branchId || null,
+            saleId: tx.saleId,
+            returnId: tx.returnId || null,
+            pointsToReverse: Math.abs(tx.points),
+            txType: tx.transactionType,
+            referenceKey: tx.referenceKey,
+            settings: activeSettings,
+            reason: tx.reason || 'Migrated reversal from local storage',
+          });
+          cloudRefSet.add(tx.referenceKey);
+          result.transactionsSynced += 1;
+        } else {
+          result.transactionsSkipped += 1;
+        }
+      } catch (err: any) {
+        result.errors.push(`Tx ${tx.referenceKey}: ${err?.message || String(err)}`);
+      }
+    }
+
+    // 4. Reward redemptions sync (idempotent by referenceKey)
+    const cloudRedRefSet = new Set(bundle.redemptions.map((r) => r.referenceKey));
+    const localRedemptions = readLocal<LoyaltyRewardRedemption[]>(REDEMPTIONS_KEY(businessId), []);
+    for (const rd of localRedemptions) {
+      if (!rd.referenceKey || cloudRedRefSet.has(rd.referenceKey)) {
+        result.redemptionsSkipped += 1;
+        continue;
+      }
+      const mappedRewardId = localToCloudRewardId.get(rd.rewardId) || rd.rewardId;
+      if (mappedRewardId.startsWith('rew-local-')) {
+        result.errors.push(`Redemption ${rd.referenceKey}: parent reward not yet synced.`);
+        continue;
+      }
+      try {
+        await this.redeemReward({
+          businessId,
+          rewardId: mappedRewardId,
+          customerId: rd.customerId || null,
+          branchId: rd.branchId || null,
+          saleId: rd.saleId || null,
+          invoiceTotal: Math.max(0, rd.discountAmount),
+          referenceKey: rd.referenceKey,
+          settings: activeSettings,
+        });
+        cloudRedRefSet.add(rd.referenceKey);
+        result.redemptionsSynced += 1;
+      } catch (err: any) {
+        result.errors.push(`Redemption ${rd.referenceKey}: ${err?.message || String(err)}`);
+      }
+    }
+
+    writeLocal(SYNC_REPORT_KEY(businessId), result);
+    return result;
+  },
+};

@@ -7,6 +7,7 @@ import {
   calculatePointsToEarn,
   calculateReturnReversalPoints,
   computeCustomerLoyaltySummary,
+  computeLoyaltyDashboardAndReports,
   createDefaultLoyaltySettings,
   validatePointsRedemption,
 } from '../src/utils/loyaltyEngine';
@@ -612,6 +613,20 @@ async function main() {
     const afterOffset = await loyaltyService.loadBundle('biz-debt');
     assert.equal(afterOffset.profiles[0].pointDebt, 0);
     assert.equal(afterOffset.profiles[0].currentBalance, 20);
+    // Verify adjustment_debit allocation prevents double-spend in FIFO summary
+    const offsetAlloc = afterOffset.allocations.find((a) => a.allocationType === 'adjustment_debit');
+    assert.ok(offsetAlloc, 'Expected adjustment_debit allocation for debt offset');
+    assert.equal(offsetAlloc?.pointsConsumed, 80);
+    const afterOffsetSummary = computeCustomerLoyaltySummary({
+      customer: makeCustomer(),
+      transactions: afterOffset.transactions,
+      allocations: afterOffset.allocations,
+      profiles: afterOffset.profiles,
+      sales: [],
+      settings: debtSettings,
+      now: baseNow,
+    });
+    assert.equal(afterOffsetSummary.availableBalance, 20);
 
     // Policy B: cap_at_available
     storage.clear();
@@ -1007,7 +1022,239 @@ async function main() {
     assert.equal(pc.loyaltyCardCode, mobile.loyaltyCardCode);
   });
 
-  console.log(`\nALL ${passed}/20 LOYALTY SECURITY & ACCOUNTING TESTS PASSED.`);
+  // 21. Production hardening SQL 20261229 invariants & non-destructive guarantees
+  await runTest('21. Migration 20261229 is non-destructive, scoped, and matches RPC signatures', () => {
+    const hardeningPath = path.resolve('supabase/migrations/20261229_customer_loyalty_production_hardening.sql');
+    const rawHardening = fs.readFileSync(hardeningPath, 'utf8');
+    const hardeningSql = stripSqlComments(rawHardening);
+
+    assert.doesNotMatch(hardeningSql, /\bDROP\s+(TABLE|FUNCTION|POLICY|TRIGGER|INDEX)\b/i);
+    assert.doesNotMatch(hardeningSql, /\bDELETE\s+FROM\b/i);
+    assert.doesNotMatch(hardeningSql, /\bTRUNCATE\b/i);
+    assert.match(hardeningSql, /ALTER\s+POLICY\s+loyalty_profiles_restrict_select/i);
+    assert.match(hardeningSql, /loyalty_rewards_restrict_select/i);
+    assert.match(hardeningSql, /loyalty_redemptions_restrict_select/i);
+    assert.match(hardeningSql, /v_row\.vip_tiers\s*:=/i);
+    assert.match(hardeningSql, /'adjustment_debit'/i);
+    assert.match(hardeningSql, /loyalty_discount_amount/i);
+    assert.match(hardeningSql, /p_purchase_total\s+NUMERIC/i);
+    assert.match(hardeningSql, /NOTIFY\s+pgrst,\s*'reload schema'/i);
+  });
+
+  // 22. Debt-offset points cannot be redeemed a second time
+  await runTest('22. Offset debt points cannot be double-redeemed under append-only allocations', async () => {
+    storage.clear();
+    const settings = { ...createDefaultLoyaltySettings('biz-debt-ds'), reversalShortfallPolicy: 'record_debt' as const };
+    await loyaltyService.earnPoints({
+      businessId: 'biz-debt-ds',
+      customerId: 'cust-1',
+      branchId: 'branch-a',
+      saleId: 'sale-ds1',
+      eligibleAmount: 10000,
+      pointsToAward: 100,
+      referenceKey: 'earn:ds1',
+      settings,
+      now: baseNow,
+    });
+    await loyaltyService.redeemPoints({
+      businessId: 'biz-debt-ds',
+      customerId: 'cust-1',
+      branchId: 'branch-a',
+      points: 80,
+      invoiceTotal: 500,
+      referenceKey: 'redeem:ds1',
+      settings,
+      now: baseNow,
+    });
+    await loyaltyService.reversePoints({
+      businessId: 'biz-debt-ds',
+      customerId: 'cust-1',
+      branchId: 'branch-a',
+      saleId: 'sale-ds1',
+      returnId: 'ret-ds1',
+      pointsToReverse: 100,
+      txType: 'return_reversal',
+      referenceKey: 'rev:ds1',
+      settings,
+      now: baseNow,
+    });
+    await loyaltyService.earnPoints({
+      businessId: 'biz-debt-ds',
+      customerId: 'cust-1',
+      branchId: 'branch-a',
+      saleId: 'sale-ds2',
+      eligibleAmount: 10000,
+      pointsToAward: 100,
+      referenceKey: 'earn:ds2',
+      settings,
+      now: baseNow,
+    });
+
+    await assert.rejects(
+      () =>
+        loyaltyService.redeemPoints({
+          businessId: 'biz-debt-ds',
+          customerId: 'cust-1',
+          branchId: 'branch-a',
+          points: 25,
+          invoiceTotal: 500,
+          referenceKey: 'redeem:ds-fail',
+          settings,
+          now: baseNow,
+        }),
+      /Insufficient non-expired loyalty points/i
+    );
+  });
+
+  // 23. Empty authorizedBranchIds fails closed
+  await runTest('23. Empty authorizedBranchIds fails closed in dashboard report', () => {
+    const settings = createDefaultLoyaltySettings('biz-failclosed');
+    const branches = [
+      { id: 'br-1', name: 'Main', businessId: 'biz-failclosed', isDefault: true, isActive: true, createdAt: '' },
+      { id: 'br-2', name: 'Second', businessId: 'biz-failclosed', isDefault: false, isActive: true, createdAt: '' },
+    ] as any;
+    const report = computeLoyaltyDashboardAndReports({
+      customers: [makeCustomer()],
+      sales: [],
+      branches,
+      authorizedBranchIds: [],
+      transactions: [],
+      redemptions: [],
+      settings,
+      now: baseNow,
+    });
+    assert.equal(report.branchPerformance.length, 0);
+  });
+
+  // 24. Append-only expiringBatches derives remaining points from allocations
+  await runTest('24. expiringBatches computes remaining points from allocations (ignores stale remainingPoints)', () => {
+    const settings = createDefaultLoyaltySettings('biz-exp-alloc');
+    const branches = [{ id: 'branch-a', name: 'Main', businessId: 'biz-exp-alloc', isDefault: true, isActive: true, createdAt: '' }] as any;
+    const soonIso = new Date(baseNow.getTime() + 10 * 24 * 60 * 60 * 1000).toISOString();
+    const earnTx: LoyaltyTransaction = {
+      id: 'earn-exp-1',
+      businessId: 'biz-exp-alloc',
+      customerId: 'cust-1',
+      branchId: 'branch-a',
+      scopeKey: 'business_wide',
+      transactionType: 'earn',
+      points: 100,
+      remainingPoints: 100, // unmutated append-only value
+      eligibleAmount: 10000,
+      ruleSnapshot: {},
+      balanceAfter: 100,
+      expiryDate: soonIso,
+      isExpired: false,
+      referenceKey: 'ref-exp-1',
+      createdAt: '2025-06-11T00:00:00.000Z',
+    };
+    const alloc: LoyaltyPointAllocation = {
+      id: 'al-exp-1',
+      businessId: 'biz-exp-alloc',
+      customerId: 'cust-1',
+      branchId: 'branch-a',
+      scopeKey: 'business_wide',
+      sourceTxId: 'earn-exp-1',
+      consumerTxId: 'red-exp-1',
+      allocationType: 'redeem',
+      pointsConsumed: 70,
+      createdAt: '2026-05-01T00:00:00.000Z',
+    };
+    const report = computeLoyaltyDashboardAndReports({
+      customers: [makeCustomer()],
+      sales: [],
+      branches,
+      transactions: [earnTx],
+      allocations: [alloc],
+      redemptions: [],
+      settings,
+      now: baseNow,
+    });
+    assert.equal(report.expiringBatches.length, 1);
+    assert.equal(report.expiringBatches[0].remainingPoints, 30);
+  });
+
+  // 25. Branch liability remains cumulative across date range filters
+  await runTest('25. Branch outstanding liability stays cumulative when date filter narrows period', () => {
+    const settings = createDefaultLoyaltySettings('biz-cum');
+    const branches = [{ id: 'branch-a', name: 'Main', businessId: 'biz-cum', isDefault: true, isActive: true, createdAt: '' }] as any;
+    const oldEarn: LoyaltyTransaction = {
+      id: 'earn-old',
+      businessId: 'biz-cum',
+      customerId: 'cust-1',
+      branchId: 'branch-a',
+      scopeKey: 'business_wide',
+      transactionType: 'earn',
+      points: 60,
+      remainingPoints: 60,
+      eligibleAmount: 6000,
+      ruleSnapshot: {},
+      balanceAfter: 60,
+      expiryDate: '2027-01-01T00:00:00.000Z',
+      isExpired: false,
+      referenceKey: 'cum-old',
+      createdAt: '2026-01-01T00:00:00.000Z',
+    };
+    const newEarn: LoyaltyTransaction = {
+      ...oldEarn,
+      id: 'earn-new',
+      points: 40,
+      remainingPoints: 40,
+      eligibleAmount: 4000,
+      balanceAfter: 100,
+      referenceKey: 'cum-new',
+      createdAt: '2026-05-20T00:00:00.000Z',
+    };
+    const report = computeLoyaltyDashboardAndReports({
+      customers: [makeCustomer()],
+      sales: [],
+      branches,
+      transactions: [oldEarn, newEarn],
+      redemptions: [],
+      settings,
+      dateFrom: '2026-05-01',
+      dateTo: '2026-05-31',
+      now: baseNow,
+    });
+    assert.equal(report.branchPerformance[0].pointsEarned, 40);
+    assert.equal(report.branchPerformance[0].outstandingLiabilityPoints, 100);
+    assert.equal(report.outstandingPointsLiability, 100);
+  });
+
+  // 26. Cloud error hardening parity in loyaltyService.ts
+  await runTest('26. loyaltyService aligns RPC params & allocation types and forbids silent cloud fallback', () => {
+    const svcSrc = fs.readFileSync(path.resolve('src/services/loyaltyService.ts'), 'utf8');
+    assert.match(svcSrc, /class\s+LoyaltyCloudError/);
+    assert.match(svcSrc, /p_purchase_total:\s*params\.invoiceTotal/);
+    assert.doesNotMatch(svcSrc, /p_coupon_code:/);
+    assert.doesNotMatch(svcSrc, /allocationType:\s*'reversal'/);
+    assert.doesNotMatch(svcSrc, /if\s*\(\s*error\s*&&\s*!isMissingSchemaError/);
+  });
+
+  // 27. Read-only inspectLocalLegacyData preserves local records
+  await runTest('27. inspectLocalLegacyData reports counts without modifying local records', async () => {
+    storage.clear();
+    const settings = createDefaultLoyaltySettings('biz-inspect');
+    await loyaltyService.earnPoints({
+      businessId: 'biz-inspect',
+      customerId: 'cust-1',
+      branchId: 'branch-a',
+      eligibleAmount: 1000,
+      pointsToAward: 10,
+      referenceKey: 'earn:ins-1',
+      settings,
+      now: baseNow,
+    });
+    const before = storage.getItem('PROTIVA_LOYALTY_TX_V1_biz-inspect');
+    const preview = loyaltyService.inspectLocalLegacyData('biz-inspect');
+    const after = storage.getItem('PROTIVA_LOYALTY_TX_V1_biz-inspect');
+    assert.equal(preview.hasLocalData, true);
+    assert.equal(preview.transactionCount, 1);
+    assert.equal(preview.earnCount, 1);
+    assert.equal(before, after);
+  });
+
+  console.log(`\nALL ${passed}/27 LOYALTY SECURITY & ACCOUNTING TESTS PASSED.`);
 }
 
 main().catch((err) => {

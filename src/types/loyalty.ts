@@ -6,7 +6,14 @@ export type LoyaltyPartialPaymentRule = 'paid_only' | 'proportional_paid' | 'ful
 
 export type LoyaltyReversalShortfallPolicy = 'record_debt' | 'cap_at_available';
 
-export type LoyaltyAllocationType = 'redeem' | 'expiry' | 'reversal' | 'manual_adjustment';
+export type LoyaltyAllocationType =
+  | 'redeem'
+  | 'expiry'
+  | 'return_reversal'
+  | 'void_reversal'
+  | 'adjustment_debit';
+
+export type LoyaltyStorageMode = 'supabase' | 'local_offline' | 'cloud_migration_required';
 
 export type VipTierKey = 'regular' | 'silver' | 'gold' | 'platinum';
 
@@ -61,7 +68,7 @@ export interface LoyaltySettings {
   expiryNotificationDays: number;
   updatedBy?: string;
   updatedAt?: string;
-  storageMode?: 'supabase' | 'local_pending_migration';
+  storageMode?: LoyaltyStorageMode;
 }
 
 export interface LoyaltyTransactionRuleSnapshot {
@@ -280,4 +287,31 @@ export interface CouponValidationResult {
     | 'insufficient_points';
   message?: string;
   messageBn?: string;
+}
+
+export interface LoyaltyLocalSyncPreview {
+  businessId: string;
+  hasLocalData: boolean;
+  hasSettings: boolean;
+  transactionCount: number;
+  earnCount: number;
+  redeemCount: number;
+  reversalCount: number;
+  rewardCount: number;
+  redemptionCount: number;
+  lastSyncAt?: string;
+  lastSyncedCount?: number;
+}
+
+export interface LoyaltyLocalSyncResult {
+  syncedAt: string;
+  settingsSynced: boolean;
+  rewardsSynced: number;
+  rewardsSkipped: number;
+  transactionsSynced: number;
+  transactionsSkipped: number;
+  redemptionsSynced: number;
+  redemptionsSkipped: number;
+  errors: string[];
+  preservedLocalRecords: true;
 }

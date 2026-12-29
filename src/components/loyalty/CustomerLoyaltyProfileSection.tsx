@@ -1,6 +1,13 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Customer, Sale } from '../../types';
-import { LoyaltyCustomerProfile, LoyaltyPointAllocation, LoyaltyReward, LoyaltySettings, LoyaltyTransaction } from '../../types/loyalty';
+import {
+  LoyaltyCustomerProfile,
+  LoyaltyPointAllocation,
+  LoyaltyReward,
+  LoyaltySettings,
+  LoyaltyStorageMode,
+  LoyaltyTransaction,
+} from '../../types/loyalty';
 import { loyaltyService } from '../../services/loyaltyService';
 import { computeCustomerLoyaltySummary, createDefaultLoyaltySettings } from '../../utils/loyaltyEngine';
 import { useTranslation } from '../../i18n';
@@ -33,10 +40,13 @@ export const CustomerLoyaltyProfileSection: React.FC<CustomerLoyaltyProfileSecti
   const [allocations, setAllocations] = useState<LoyaltyPointAllocation[]>([]);
   const [profiles, setProfiles] = useState<LoyaltyCustomerProfile[]>([]);
   const [rewards, setRewards] = useState<LoyaltyReward[]>([]);
+  const [storageMode, setStorageMode] = useState<LoyaltyStorageMode>('supabase');
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [cardOpen, setCardOpen] = useState(false);
 
   useEffect(() => {
     let active = true;
+    setLoadError(null);
     void loyaltyService
       .loadBundle(businessId)
       .then((bundle) => {
@@ -46,12 +56,16 @@ export const CustomerLoyaltyProfileSection: React.FC<CustomerLoyaltyProfileSecti
         setAllocations(bundle.allocations);
         setProfiles(bundle.profiles);
         setRewards(bundle.rewards.filter((r) => r.isActive));
+        setStorageMode(bundle.storageMode);
       })
-      .catch(() => {});
+      .catch((err: any) => {
+        if (!active) return;
+        setLoadError(err?.message || bi('Could not load loyalty points from cloud.', 'ক্লাউড থেকে লয়্যালটি পয়েন্ট লোড করা যায়নি।'));
+      });
     return () => {
       active = false;
     };
-  }, [businessId, customer.id]);
+  }, [businessId, customer.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const summary = useMemo(
     () =>
@@ -88,6 +102,16 @@ export const CustomerLoyaltyProfileSection: React.FC<CustomerLoyaltyProfileSecti
           {bi('Loyalty Card', 'লয়্যালটি কার্ড')}
         </ActionButton>
       </div>
+
+      {(loadError || storageMode === 'cloud_migration_required') && (
+        <div className="p-2 rounded-lg bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/50 text-[11px] text-amber-800 dark:text-amber-300">
+          {loadError ||
+            bi(
+              'Loyalty database update is pending in Supabase. Showing read-only local data.',
+              'সুপাবেজে লয়্যালটি ডাটাবেজ আপডেট অপেক্ষমান। শুধুমাত্র পঠনযোগ্য স্থানীয় তথ্য দেখানো হচ্ছে।'
+            )}
+        </div>
+      )}
 
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
         <div className="p-2 rounded-lg bg-white dark:bg-[#101B3F] border border-teal-100 dark:border-[#243B70]">

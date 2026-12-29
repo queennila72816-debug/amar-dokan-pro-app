@@ -716,7 +716,7 @@ export function computeLoyaltyDashboardAndReports(params: {
   const toMs = dateTo ? new Date(`${dateTo}T23:59:59.999`).getTime() : null;
 
   const allowedBranchIds = new Set(
-    params.authorizedBranchIds && params.authorizedBranchIds.length > 0
+    params.authorizedBranchIds !== undefined
       ? params.authorizedBranchIds
       : branches.map((b) => b.id)
   );
@@ -800,24 +800,50 @@ export function computeLoyaltyDashboardAndReports(params: {
 
   const nowMs = now.getTime();
   const soonMs = nowMs + Math.max(1, settings.expiryNotificationDays || 30) * 24 * 60 * 60 * 1000;
+
+  // Compute exact unconsumed balance per earn/bonus batch from append-only allocations
+  // (never trust mutable remainingPoints / isExpired flags when allocations exist).
+  const hasAllocations = Boolean(allocations && allocations.length > 0);
+  const consumedBySource = new Map<string, number>();
+  if (allocations) {
+    for (const al of allocations) {
+      consumedBySource.set(
+        al.sourceTxId,
+        (consumedBySource.get(al.sourceTxId) || 0) + Math.max(0, Number(al.pointsConsumed || 0))
+      );
+    }
+  }
+  const getBatchRemaining = (t: LoyaltyTransaction): number => {
+    if (t.transactionType !== 'earn' && t.transactionType !== 'bonus') return 0;
+    if (hasAllocations) {
+      return Math.max(0, Math.floor(Math.max(0, t.points) - (consumedBySource.get(t.id) || 0)));
+    }
+    return t.isExpired ? 0 : Math.max(0, Math.floor(t.remainingPoints));
+  };
+
   const expiringBatches = filteredTx
     .filter((t) => {
       if (t.transactionType !== 'earn' && t.transactionType !== 'bonus') return false;
-      if (t.isExpired || t.remainingPoints <= 0 || !t.expiryDate) return false;
+      if (!t.expiryDate) return false;
       const expMs = new Date(t.expiryDate).getTime();
-      return expMs > nowMs && expMs <= soonMs;
+      if (expMs <= nowMs || expMs > soonMs) return false;
+      return getBatchRemaining(t) > 0;
     })
     .map((t) => ({
       ...t,
+      remainingPoints: getBatchRemaining(t),
       customerName: customerMap.get(t.customerId)?.name || 'Customer',
       customerMobile: customerMap.get(t.customerId)?.mobile || '',
     }))
     .sort((a, b) => new Date(a.expiryDate!).getTime() - new Date(b.expiryDate!).getTime());
 
+  // Use all-time allowed transactions for cumulative branch liability so it matches KPI card
+  // regardless of date range filters.
   const branchPerformance: LoyaltyBranchPerformanceRow[] = branches
     .filter((b) => allowedBranchIds.has(b.id) && (!selectedBranchFilter || b.id === selectedBranchFilter))
     .map((branch) => {
       const bTx = filteredTx.filter((t) => t.branchId === branch.id);
+      const bAllTimeTx = transactions.filter((t) => t.branchId === branch.id);
       const earned = Math.floor(
         bTx.filter((t) => t.transactionType === 'earn' || t.transactionType === 'bonus').reduce((s, t) => s + Math.max(0, t.points), 0)
       );
@@ -830,7 +856,32 @@ export function computeLoyaltyDashboardAndReports(params: {
       const reversed = Math.floor(
         bTx.filter((t) => t.transactionType === 'return_reversal' || t.transactionType === 'void_reversal').reduce((s, t) => s + Math.abs(t.points), 0)
       );
-      const net = Math.max(0, earned - redeemed - expired - reversed);
+      let cumulativeLiability = 0;
+      if (hasAllocations) {
+        cumulativeLiability = Math.floor(
+          bAllTimeTx
+            .filter((t) => {
+              if (t.transactionType !== 'earn' && t.transactionType !== 'bonus') return false;
+              if (t.expiryDate && new Date(t.expiryDate).getTime() <= nowMs) return false;
+              return true;
+            })
+            .reduce((s, t) => s + getBatchRemaining(t), 0)
+        );
+      } else {
+        const allEarned = Math.floor(
+          bAllTimeTx.filter((t) => t.transactionType === 'earn' || t.transactionType === 'bonus').reduce((s, t) => s + Math.max(0, t.points), 0)
+        );
+        const allRedeemed = Math.floor(
+          bAllTimeTx.filter((t) => t.transactionType === 'redeem').reduce((s, t) => s + Math.abs(t.points), 0)
+        );
+        const allExpired = Math.floor(
+          bAllTimeTx.filter((t) => t.transactionType === 'expiry').reduce((s, t) => s + Math.abs(t.points), 0)
+        );
+        const allReversed = Math.floor(
+          bAllTimeTx.filter((t) => t.transactionType === 'return_reversal' || t.transactionType === 'void_reversal').reduce((s, t) => s + Math.abs(t.points), 0)
+        );
+        cumulativeLiability = Math.max(0, allEarned - allRedeemed - allExpired - allReversed);
+      }
       const members = new Set(bTx.map((t) => t.customerId)).size;
       return {
         branchId: branch.id,
@@ -840,8 +891,8 @@ export function computeLoyaltyDashboardAndReports(params: {
         pointsRedeemed: redeemed,
         pointsExpired: expired,
         pointsReversed: reversed,
-        outstandingLiabilityPoints: net,
-        outstandingLiabilityValue: round2(net * settings.pointRedemptionValue),
+        outstandingLiabilityPoints: cumulativeLiability,
+        outstandingLiabilityValue: round2(cumulativeLiability * settings.pointRedemptionValue),
         redemptionValue: round2(redeemed * settings.pointRedemptionValue),
       };
     });
